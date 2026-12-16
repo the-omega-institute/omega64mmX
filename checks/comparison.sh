@@ -4,6 +4,46 @@ compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
 genesis="$work/omega64mm0/spec/genesis.mm0"
 mm1="$work/reference/debug/mm0-rs"
 
+# Each mutation changes one low ID byte in the theorem unifier. The hash
+# binds the exact table layout, offsets, command widths and control body.
+run_rewire() {
+    printf 'offset %s term %s to %s\n' "$1" "$2" "$3"
+    printf "\\$(printf '%03o' "$(($3%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
+    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli --selectors \
+        "$control.o64" "$control.goal" "$control/program.mm0" "$changed" || return 1
+    instruction=$(printf 'ucmd: %X: UTerm %s\n\nunify failure at term' "$(($1-1))" "$3")
+    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/program.mm0") || {
+        printf '%s\n' "$report"
+        return 1
+    }
+    printf '%s\n' "${report%%unify failure at term*}unify failure at term"
+    printf "\\$(printf '%03o' "$(($2%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
+    checked=$((checked+1))
+}
+control="$work/planes"
+printf '%s\n' 'plane 1 0 0' 'plane 1 1 0' 'meet $0 $1 0' 'or $0 $1 0' > "$control.o64"
+printf '%s\n' 'plane 1 0 0 6148914691236517205' 'plane 1 1 0 12297829382473034410' 'meet 6148914691236517205 12297829382473034410 0 0' 'or 6148914691236517205 12297829382473034410 0 18446744073709551615' > "$control.goal"
+"$compiler_cli" --selectors "$control.o64" "$tables" "$control"
+"$mm1" compile -W -s "$control/program.mm1" "$control/program.mmb"
+printf '%s  %s\n' '68f376bd034ce7dce79ec4e04f69ae95e61d943885a23841a690c1bbc184de3a' "$control/program.mmb" | sha256sum -c -
+omega64mm0-cli --selectors "$control.o64" "$control.goal" "$control/program.mm0" "$control/program.mmb"
+mm0-c "$control/program.mmb" < "$control/program.mm0"
+changed="$work/rewired.mmb"
+cp "$control/program.mmb" "$changed"
+checked=0
+if [ "${1-}" = --k3 ]; then
+    mkdir -- "$2"
+    versions > "$2/versions"
+    cp "$control.o64" "$control.goal" "$control/program.mm0" "$control/program.mmb" "$2/"
+    rewire_cases full run_rewire > "$2/verdicts"
+    [ "$checked" = 16384 ]
+else
+    rewire_cases sample run_rewire
+    [ "$checked" = 8 ]
+fi
+cmp "$control/program.mmb" "$changed"
+printf 'paired MMB rejections %s\n' "$checked"
+
 # Output 56 of the transpose must select input 7. Change the fixed projection
 # while keeping the actual 128 -> 2^56 -> 128 goals and all applications.
 for ext in mm0 mm1; do

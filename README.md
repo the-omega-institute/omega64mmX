@@ -51,6 +51,13 @@ target and a proof for different wiring with identical values.
 
 ## Verdicts
 
+Run `sh replay.sh --k3 NEW_DIR` to check 16,384 single-byte MMB mutations
+against both independent checkers. The directory receives the pinned versions,
+four-row control and verdicts with the first changed byte and both diagnostics.
+Default replay checks the first and last positions of each row. The K3
+corpus exercises result-term binding in the binary declaration stream.
+It is separate from native errors, other command classes and performance tests.
+
 The default replay and export use sed, GNU timeout and dd for
 [production comparisons](checks/comparison.sh). Four substituted MM0
 statements go to both checkers with the original target and original MMB.

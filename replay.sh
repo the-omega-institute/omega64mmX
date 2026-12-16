@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-kernel=7d7d241e6254588c0a7f2d07571956e45bf3420f
-compiler=f715e90e08ea4f584405d56a2e8e35f1ff20c18f
+kernel=bc3a86ef5d62cad29899fe3ba9e50ecb102c057e
+compiler=6ad8dd85ecdc63c53a0e9dac510f61f98a8052cb
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
@@ -56,9 +56,9 @@ case "$#:${1-}" in
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
     0:) ;;
-    2:--export|2:--tools)
+    2:--export|2:--tools|2:--k3)
         [ -n "$2" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || exit 2 ;;
-    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --offline BUNDLE]\n' >&2; exit 2 ;;
+    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE]\n' >&2; exit 2 ;;
 esac
 
 work=$(mktemp -d)
@@ -120,7 +120,7 @@ versions > "$out/versions"
 PATH="$bin:$work:$(pwd -P)/target/release:$PATH"
 verify_bundle "$out"
 . ./checks/comparison.sh
-if [ "$#" = 2 ]; then
+if [ "${1-}" = --export ]; then
     mkdir -- "$2"
     cp -- "$out"/* "$2/"
 fi

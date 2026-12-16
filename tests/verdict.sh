@@ -29,3 +29,35 @@ for result in 0 1 2 3 124 125 126 127 137 139; do probe 1; done
 result=255
 message='wrong proof file'
 probe 1
+
+# A single changed low byte must name a different, opposite-valued
+# output bit of the same identifier width. Check independently by row.
+bit_value() {
+    case $((($1-129)/64)) in
+        0) bit=$((1-$2%2)) ;;
+        1) bit=$(($2%2)) ;;
+        2) bit=0 ;;
+        3) bit=1 ;;
+        *) exit 1 ;;
+    esac
+}
+check_case() {
+    [ "$1" -gt "$last_pos" ] || {
+        [ "$1" = "$last_pos" ] && [ "$3" -gt "$last_term" ] || exit 1
+    }
+    [ "$(($2/256))" = "$(($3/256))" ] || exit 1
+    bit_value "$2" "$(($2-129))"
+    expected=$((1-bit))
+    bit_value "$3" "$(($3-129))"
+    [ "$bit" = "$expected" ] || exit 1
+    if [ "$last_pos" != "$1" ]; then positions=$((positions+1)); fi
+    last_pos=$1
+    last_term=$3
+    total=$((total+1))
+}
+positions=0 total=0 last_pos=0
+rewire_cases full check_case
+[ "$positions" = 256 ] && [ "$total" = 16384 ] || exit 1
+positions=0 total=0 last_pos=0
+rewire_cases sample check_case
+[ "$positions" = 8 ] && [ "$total" = 8 ] || exit 1
