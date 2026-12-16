@@ -19,6 +19,15 @@ sed '11s/ 0$/ 1/' "$out/selector.goal" > "$work/false-hit.goal"
 expect_failure false-hit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$out/selector.o64" "$work/false-hit.goal" "$out/selector.mm0" "$out/selector.mmb"
 
+# Trial 64 - 1 must borrow from the next column. Leave all row results intact.
+for ext in mm0 mm1; do
+    sed '/theorem calc19n0subx64y1v63[: ]/s/sub010 bad bad bad ok/sub010 bad bad ok bad/' "$out/selector.$ext" > "$work/borrow.$ext"
+done
+expect_failure borrow-compile 1 'failed to unify' "$mm1" compile -W -s "$work/borrow.mm1" "$work/borrow.mmb"
+expect_failure borrow-rust 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$out/selector.o64" "$out/selector.goal" "$work/borrow.mm0" "$out/selector.mmb"
+expect_failure borrow-c 255 'expression mismatch' mm0-c "$out/selector.mmb" < "$work/borrow.mm0"
+
 # The subtract must read the wrapped result, even though it equals zero.
 pair="$work/carry"
 printf '%s\n' 'plus 18446744073709551615 1 0' 'minus $0 1 0' > "$pair.o64"
@@ -39,14 +48,14 @@ expect_failure carry-literal 1 'selector MM0 mismatch' omega64mm0-cli --selector
 
 # Row 54 and row 73 both select bit 5. Replacing one with the other
 # preserves all observations but changes the original proof obligation.
-sed 's/^meet \$51 \$52 0$/meet $51 $33 0/' "$out/selector.o64" > "$work/rewired.o64"
+sed 's/^meet \$72 \$73 0$/meet $72 $54 0/' "$out/selector.o64" > "$work/rewired.o64"
 "$compiler_cli" --selectors "$work/rewired.o64" "$tables" "$work/rewired"
 "$mm1" compile -W -s "$work/rewired/program.mm1" "$work/rewired.mmb"
 omega64mm0-cli --selectors "$work/rewired.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
 mm0-c "$work/rewired.mmb" < "$work/rewired/program.mm0"
 expect_failure selector-rewired 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$out/selector.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
-sed '54s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
+sed '75s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
 expect_failure selector-extra-bit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$out/selector.o64" "$work/no-direction.goal" "$out/selector.mm0" "$out/selector.mmb"
 
