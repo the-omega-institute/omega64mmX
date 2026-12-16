@@ -281,6 +281,97 @@ fn radix_four_and_binary_are_distinct_derivations() {
 }
 
 #[test]
+fn morton_syndrome_is_a_predicate_on_the_chosen_layout() {
+    let pack = |g, p| {
+        (0..3)
+            .map(|k| (2 * digit(g, 2, k) + digit(p, 2, k)) * 4u64.pow(k))
+            .sum::<u64>()
+    };
+    let syndrome = |w: u64| (w ^ (w >> 1)) & 21;
+    let (v, _, _) = trace(SOURCE);
+    let mut seen = 0u64;
+    let mut masks = [0u64; 8];
+    for index in 0..64 {
+        let (g, p) = (index / 8, index % 8);
+        let w = pack(g, p);
+        assert_eq!(seen >> w & 1, 0);
+        seen |= 1 << w;
+        assert_eq!(syndrome(w), pack(0, g ^ p));
+        assert_eq!(syndrome(w) == 0, v[0] >> index & 1 == 1);
+        assert_eq!(syndrome(w) != 0, v[1] >> index & 1 == 1);
+        assert_eq!(v[59] >> w & 1 == 1, (g, p) == (7, 0));
+        let cell = calc("cell", [g, p, 0]);
+        let swapped = calc("conj", [cell, 0, 0]);
+        assert_eq!(cell == swapped, g == p);
+        assert_eq!(calc("shell", [cell, 0, 0]), (g ^ p).count_ones() as u64);
+        let label = |c, k| 2 * digit(c / 8, 2, k) + digit(c % 8, 2, k);
+        let square = |t: u64| [0, 1, 3, 2][t as usize];
+        for k in 0..3 {
+            let t = [0, 2, 3, 1][digit(w, 4, k) as usize];
+            assert_eq!(t, label(cell, k));
+            assert_eq!(square(t), label(swapped, k));
+        }
+        for axes in 0..8 {
+            let keep = (g ^ p) & axes == 0;
+            assert_eq!(syndrome(w) & pack(0, axes) == 0, keep);
+            let mut trace_zero = true;
+            let mut commutes = true;
+            for k in 0..3 {
+                if digit(axes, 2, k) == 1 {
+                    let t = label(cell, k);
+                    trace_zero &= (square(t) ^ t) == 0;
+                    commutes &= t / 2 == 0;
+                }
+            }
+            assert_eq!(keep, trace_zero);
+            assert_eq!(keep, commutes);
+            if keep {
+                masks[axes as usize] |= 1 << w;
+            }
+        }
+    }
+    assert_eq!(seen, u64::MAX);
+    assert_eq!(masks.map(u64::count_ones), [64, 32, 32, 16, 32, 16, 16, 8]);
+    for i in 0..8 {
+        for j in 0..8 {
+            assert_eq!(masks[i] & masks[j], masks[i | j]);
+        }
+    }
+    let raw = word(|w| (0..3).all(|i| digit(w, 4, i) < 2));
+    assert_eq!(raw.count_ones(), 8);
+    assert_eq!(raw & masks[7], 1);
+    assert_eq!(raw >> 3 & 1, 0);
+    assert_eq!(masks[7] >> 3 & 1, 1);
+    assert_eq!(pack(7, 0), 42);
+    assert_eq!(pack(0, 7), 21);
+    assert_eq!(pack(5, 2), 38);
+    assert_eq!(syndrome(42), 21);
+    assert_eq!(syndrome(21), 21);
+    assert_eq!(masks[7] & v[72], 0);
+    assert_eq!(word(|w| syndrome(w) == 21).count_ones(), 8);
+}
+
+#[test]
+fn pauli_expansion_and_dephasing_on_matrix_units() {
+    // Row major, with real iY so all coefficients are exact integers.
+    let id = [1, 0, 0, 1];
+    let z = [1, 0, 0, -1];
+    let x = [0, 1, 1, 0];
+    let iy = [0, 1, -1, 0];
+    for (unit, (a, b, sign)) in [(id, z, 1), (x, iy, 1), (x, iy, -1), (id, z, -1)]
+        .into_iter()
+        .enumerate()
+    {
+        for k in 0..4 {
+            let twice = a[k] + sign * b[k];
+            assert_eq!(twice, 2 * i32::from(k == unit));
+            let conjugated = z[3 * (k / 2)] * twice * z[3 * (k % 2)];
+            assert_eq!(twice + conjugated, 4 * i32::from(k == unit && k % 3 == 0));
+        }
+    }
+}
+
+#[test]
 fn finite_boundaries() {
     for i in 0..64 {
         let input = 1u64 << i;
@@ -305,6 +396,20 @@ fn finite_boundaries() {
         }
     }
     assert_eq!(n, 86528);
+    assert_eq!(n, 169 * 512);
+    assert_eq!(calc("shadow", [u64::MAX, 0, 0]), 0x0e38_e38e_38e3_8e38);
+    let (rows, _, _) = trace(SOURCE);
+    let value = |word| {
+        [2u64, 3, 5, 7, 11, 13]
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| p.pow(digit(word, 1024, i as u32) as u32))
+            .product::<u64>()
+    };
+    assert_eq!(value(0x5000_0000_0000_0402), 12);
+    assert_eq!(value(rows[9]), 130);
+    assert_eq!(rows[10], 0);
+    assert_eq!(rows[11], rows[9]);
     let mut live = u64::MAX;
     for (m, v, expected) in [(1, 0, 32), (1, 0, 32), (2, 0, 16), (1, 1, 0)] {
         live &= calc("plane", [m, v, 0]);
