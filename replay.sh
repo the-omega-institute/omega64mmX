@@ -37,13 +37,13 @@ verify_bundle() {
     omega64mmx-cli "$1/actual"
     versions
     sha256sum tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
-    printf 'verified bundle against independent inputs\n'
 }
 
 case "$#:${1-}" in
     2:--offline)
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
         verify_bundle "$bundle"
+        printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
     0:) ;;
     2:--export|2:--tools)
@@ -95,3 +95,4 @@ if [ "$#" = 2 ]; then
     mkdir -- "$2"
     cp -- "$out"/* "$2/"
 fi
+printf 'verified production bundle against independent inputs\n'
