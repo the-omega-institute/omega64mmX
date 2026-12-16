@@ -91,6 +91,7 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --quiet --manifest-path "$src/mm0
 versions > "$out/versions"
 PATH="$bin:$work:$(pwd -P)/target/release:$PATH"
 verify_bundle "$out"
+. ./checks/comparison.sh
 if [ "$#" = 2 ]; then
     mkdir -- "$2"
     cp -- "$out"/* "$2/"

@@ -5,6 +5,7 @@ case "$#:${1-}" in
     0:|1:--verify-only) ;;
     *) exit 2 ;;
 esac
+sh tests/verdict.sh
 cargo test --locked --workspace
 cargo build --release --locked --workspace
 if [ "$#" = 0 ]; then
