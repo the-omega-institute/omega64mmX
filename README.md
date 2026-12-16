@@ -35,3 +35,18 @@ the pinned evaluator, while the program runs standalone arithmetic. Independent 
 and finite enumerations provide the cross-check. The MM0 theorems are conditional
 bit conversions. Verus checks the byte comparator. The host template follows
 omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-harness/USAGE.md).
+
+## Verdicts
+
+The default replay and export use sed, GNU timeout and dd for
+[production comparisons](checks/comparison.sh). Four substituted MM0
+statements go to both checkers with the original target and original MMB.
+Compare the exact row and failure class. The weaker program also has to pass
+on its own, including its independent numerical target. Its extra bit 40
+disappears on shifting by 42. A false observation with a matching change mask
+can satisfy both conditional checks and still fail the closed arithmetic rule.
+
+Keep the two MM1 failures, the two MMB-specific failures and native graph
+and arithmetic failures separate. Mock tests check process classification
+and never run the real tools. A timeout, a missing tool or a crash cannot
+establish rejection. See the [counts and inputs](README.zh-CN.md#判决对照).
