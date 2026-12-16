@@ -889,6 +889,18 @@
       ]
     },
     {
+      "path": "spec/replay.sha256",
+      "owner": "omega-certificate",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        }
+      ]
+    },
+    {
       "path": "replay.sh",
       "owner": "omega-certificate",
       "surface": "test",
