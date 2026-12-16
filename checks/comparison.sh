@@ -66,3 +66,51 @@ expect_failure open-mmb 3 'error: some theorems used sorry' mm0-c "$work/open.mm
 cp "$out/program.mmb" "$work/version.mmb"
 printf '\000' | dd of="$work/version.mmb" bs=1 seek=4 conv=notrunc status=none
 expect_failure mmb-version 255 'Wrong version' mm0-c "$work/version.mmb" < "$out/program.mm0"
+
+# Submit corruptions to the independent trajectory checker directly so that
+# a manifest mismatch cannot hide a missing semantic check.
+damaged="$work/damaged"
+cp -R "$out" "$damaged"
+reject_trace() {
+    expect_failure "$1" 1 "unexpected $damaged/$2 at byte" omega64mmx-cli --trajectory "$damaged"
+}
+for variant in missing repeat swap state cutoff; do
+    case "$variant" in
+        missing) sed '2d' "$out/trajectory" ;;
+        repeat) sed '2p' "$out/trajectory" ;;
+        swap) sed -n '1p; 2h; 3{p; x; p;}' "$out/trajectory" ;;
+        state) sed '2s/129 1/128 1/' "$out/trajectory" ;;
+        cutoff) sed '2s/continue/halt/' "$out/trajectory" ;;
+    esac > "$damaged/trajectory"
+    reject_trace "$variant" trajectory
+done
+cp "$out/trajectory" "$damaged/trajectory"
+sed '3s/ 0$/ 1/' "$out/part2.actual" > "$damaged/part2.actual"
+reject_trace conclusion part2.actual
+cp "$out/part2.actual" "$damaged/part2.actual"
+sed '1d' "$out/part1.o64" > "$damaged/part1.o64"
+reject_trace guard part1.o64
+sed -n '1h; 2{p; x; p;}; 3,$p' "$out/part1.o64" > "$damaged/part1.o64"
+reject_trace order part1.o64
+cp "$out/part1.o64" "$damaged/part1.o64"
+
+# An alternative last denominator still misses and produces the same
+# terminal state. Its own closed and conditional proofs must pass.
+sed 's/^0 2$/0 3/' tests/ordered.rules > "$work/other.rules"
+"$compiler_cli" --ordered "$work/other.rules" "$genesis" "$work/other"
+cmp "$work/other/trajectory" "$out/trajectory"
+rustc --edition=2021 -D warnings "$work/other/part2.rs" -o "$work/alternate"
+"$work/alternate" > "$work/other/part2.actual"
+"$mm1" compile -W "$work/other/part2.mm1" "$work/other/part2.mmb"
+omega64mm0-cli --closed "$work/other/part2.o64" "$work/other/part2.actual" \
+    "$work/other/part2.mm0" "$work/other/part2.o64p"
+mm0-c "$work/other/part2.mmb" < "$work/other/part2.mm0"
+cp "$work/other/part2."* "$damaged/"
+reject_trace same-name part2.o64
+expect_failure foreign-part 1 'part2.o64: FAILED' sh replay.sh --offline "$damaged"
+cp "$out/part2."* "$damaged/"
+cp "$damaged/part1.o64p" "$damaged/.extra"
+expect_failure undeclared 1 'expected 33 regular files, got 34' sh replay.sh --offline "$damaged"
+mv "$damaged/.extra" "$work/extra"
+mv "$damaged/part1.o64p" "$work/missing"
+expect_failure absent-proof 1 'expected 33 regular files, got 32' sh replay.sh --offline "$damaged"
