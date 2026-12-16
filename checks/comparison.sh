@@ -39,9 +39,11 @@ compare_statement op 0 "$work/op.mm0"
 sed '/^theorem row0:/s/d10/d11/' "$out/program.mm0" > "$work/delta.mm0"
 compare_statement delta 0 "$work/delta.mm0"
 
-# The warning leaves bytes in a private path. No such file may be published.
+# A pending goal is an error. A declaration without a proof is a warning.
 sed "/^pub theorem row0 /s/= 'h;/= '?;/" "$out/program.mm1" > "$work/open.mm1"
-expect_failure open-mm1 1 'proof uses sorry' "$mm1" compile -W "$work/open.mm1" "$work/open.mmb"
+expect_failure hole-mm1 1 '|- (observe' "$mm1" compile -W "$work/open.mm1" "$work/hole.mmb"
+sed "/^pub theorem row0 /s/ = 'h;/;/" "$out/program.mm1" > "$work/warn.mm1"
+expect_failure warning-mm1 1 'theorem declaration missing value' "$mm1" compile -W "$work/warn.mm1" "$work/open.mmb"
 expect_failure open-mmb 3 'error: some theorems used sorry' mm0-c "$work/open.mmb" < "$out/program.mm0"
 cp "$out/program.mmb" "$work/version.mmb"
 printf '\000' | dd of="$work/version.mmb" bs=1 seek=4 conv=notrunc status=none
