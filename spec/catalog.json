@@ -25,7 +25,12 @@
     ],
     "38.25": [
       40,
-      48
+      74
     ]
+  },
+  "uniqueness": {
+    "radix4": [49, 59],
+    "binary": [60, 74],
+    "beforeDirection": 72
   }
 }

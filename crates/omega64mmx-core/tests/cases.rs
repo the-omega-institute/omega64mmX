@@ -70,3 +70,299 @@ fn record_shells_and_euclidean_clock() {
     }
     assert_eq!(champions, [(55, 34, vec![1, 1, 1, 1, 1, 1, 1, 2])]);
 }
+
+// Numerical oracle for the fixed, well-formed inputs. Does not call the checker.
+fn pow(x: u64, i: u32) -> u64 {
+    x.pow(i)
+}
+fn digit(x: u64, base: u64, i: u32) -> u64 {
+    (x / pow(base, i)) % base
+}
+fn word(set: impl Fn(u64) -> bool) -> u64 {
+    (0..64).filter(|&i| set(i)).map(|i| 1u64 << i).sum()
+}
+fn steps(mut a: u64, mut b: u64) -> u64 {
+    let mut t = 0;
+    while b > 0 {
+        let q = a / b;
+        (a, b) = (b, a - q * b);
+        t += 1;
+    }
+    t
+}
+fn product(x: u64, y: u64, conj: bool) -> [i128; 4] {
+    let split = |u| [3, 2, 1, 0].map(|i| digit(u, 65536, i) as i16 as i128);
+    let a = split(x);
+    let b = split(y);
+    let mut r = [0; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            let sign = if i == 0 || j == 0 || matches!((i, j), (1, 2) | (2, 3) | (3, 1)) {
+                1
+            } else {
+                -1
+            };
+            r[i ^ j] += a[i] * b[j] * sign * if conj && i != 0 { -1 } else { 1 };
+        }
+    }
+    r
+}
+
+fn division(x: u64, y: u64, positive: bool) -> Option<(u64, u64)> {
+    if y == 0 || (positive && x == 0) {
+        return None;
+    }
+    let (q, r) = (x / y, x % y);
+    Some(if positive && r == 0 {
+        (q - 1, y)
+    } else {
+        (q, r)
+    })
+}
+fn prime(x: u64, y: u64, z: u64) -> Option<(bool, u64)> {
+    let lane = |u, i| digit(u, 1024, i);
+    if y >> 60 != 0 || z >> 60 != 0 || [x, y, z].iter().any(|v| (0..6).any(|i| lane(*v, i) > 511)) {
+        return None;
+    }
+    if (0..6).any(|i| lane(x, i) < lane(z, i)) {
+        return Some((false, x));
+    }
+    let mut out = (x >> 60) << 60;
+    for i in 0..6 {
+        let n = lane(x, i) - lane(z, i) + lane(y, i);
+        if n > 511 {
+            return None;
+        }
+        out += n * pow(1024, i);
+    }
+    Some((true, out))
+}
+fn calc(op: &str, [x, y, z]: [u64; 3]) -> u64 {
+    match op {
+        "pinch" | "coherence" => {
+            word(|i| digit(x, 2, i as u32) == 1 && (i / 8 == i % 8) == (op == "pinch"))
+        }
+        "count" => format!("{x:b}").matches('1').count() as u64,
+        "transpose" => word(|i| digit(x, 2, (8 * (i % 8) + i / 8) as u32) == 1),
+        "eyes" => (0..30).filter(|&i| digit(x, 4, i) == 0).count() as u64,
+        "zoom" => {
+            let head = (x >> 60) ^ 8;
+            (head << 60)
+                + y
+                + (0..9)
+                    .map(|i| digit(x, 64, i) * pow(64, i + 1))
+                    .sum::<u64>()
+        }
+        "step" => prime(x, y, z).unwrap().1,
+        "hit" => prime(x, y, z).unwrap().0 as u64,
+        "dot" | "spin" | "mulq" => product(x, y, op != "mulq")[z as usize] as u64,
+        "plus" => x + y,
+        "minus" => x - y,
+        "times" => x * y,
+        "div" | "quot" => division(x, y, op == "quot").unwrap().0,
+        "mod" | "rem" => division(x, y, op == "rem").unwrap().1,
+        "crt" => (0..60)
+            .find(|v| v % 3 == x && v % 4 == y && v % 5 == z)
+            .unwrap(),
+        "tick" => steps(x, y),
+        "plane" => word(|w| (0..6).all(|i| digit(x, 2, i) * digit(w, 2, i) == digit(y, 2, i))),
+        "or" => word(|i| digit(x, 2, i as u32) + digit(y, 2, i as u32) > 0),
+        "meet" => word(|i| digit(x, 2, i as u32) * digit(y, 2, i as u32) == 1),
+        "no11" => word(|i| !format!("{i:06b}").contains("11")),
+        "cell" => 8 * (x ^ y) + x,
+        "conj" => {
+            let r = x % 8;
+            let c = (x / 8) ^ r;
+            8 * (c ^ r) + c
+        }
+        "shell" => format!("{:03b}", x / 8).matches('1').count() as u64,
+        "shadow" => (0..10)
+            .map(|i| (digit(x, 64, i) / 8) * 8 * pow(64, i))
+            .sum(),
+        "shr" => x / pow(2, y as u32),
+        _ => panic!("unexpected operation {op}"),
+    }
+}
+
+fn trace(s: &str) -> (Vec<u64>, String, Vec<(usize, usize, usize)>) {
+    use std::collections::BTreeSet;
+    let mut edges = Vec::new();
+    let mut outputs = Vec::new();
+    let mut ops = BTreeSet::new();
+    let mut result = String::new();
+
+    for l in s.lines() {
+        let f: Vec<_> = l.split('#').next().unwrap().split_whitespace().collect();
+        if f.is_empty() {
+            continue;
+        }
+        let [op, a, b, c] = f[..] else { panic!() };
+        let [x, y, z] = [(0, a), (1, b), (2, c)].map(|(slot, t)| {
+            if let Some(k) = t.strip_prefix('$') {
+                edges.push((outputs.len(), slot, k.parse().unwrap()));
+                outputs[k.parse::<usize>().unwrap()]
+            } else if let Some(h) = t.strip_prefix("0x") {
+                u64::from_str_radix(h, 16).unwrap()
+            } else {
+                t.parse().unwrap()
+            }
+        });
+        if outputs.len() == 49 {
+            assert_eq!(ops.len(), 28);
+        }
+        let v = calc(op, [x, y, z]);
+        result.push_str(&format!("{op} {x} {y} {z} {v}\n"));
+        outputs.push(v);
+        ops.insert(op);
+    }
+
+    (outputs, result, edges)
+}
+const SOURCE: &str = include_str!("../../../tests/ch38.o64");
+
+#[test]
+fn replay_all_observations_independently() {
+    let (v, text, edges) = trace(SOURCE);
+    assert_eq!(v.len(), 75);
+    assert_eq!(edges.iter().filter(|e| e.0 < 49).count(), 23);
+    assert_eq!(edges.len(), 47);
+    assert_eq!(text, include_str!("../../../tests/ch38.goal"));
+    for (i, _, j) in &edges {
+        if *i >= 49 {
+            assert!(*j >= if *i >= 60 { 60 } else { 49 });
+        }
+    }
+    let rewritten = SOURCE.replace("meet $72 $73 0", "meet $72 $54 0");
+    let (_, other, wires) = trace(&rewritten);
+    assert_eq!(text, other);
+    assert_ne!(edges, wires);
+    assert!(wires.contains(&(74, 1, 54)));
+}
+
+#[test]
+fn radix_four_and_binary_are_distinct_derivations() {
+    let (v, _, _) = trace(SOURCE);
+    let mut seen = 0u64;
+    for w in 0u64..64 {
+        let z = [w % 4, w / 4 % 4, w / 16];
+        assert_eq!(w, z[0] + 4 * z[1] + 16 * z[2]);
+        let a = z == [2, 2, 2];
+        let (q, d) = (w >> 3, w & 7);
+        let valid = !format!("{w:06b}").contains("11");
+        let both = q + d == 7 && valid;
+        let b = both && q > d;
+        for (row, predicate) in [
+            (56, z.iter().all(|u| u % 2 == 0)),
+            (58, z.iter().all(|u| *u >= 2)),
+            (59, a),
+            (70, q + d == 7),
+            (71, valid),
+            (72, both),
+            (74, b),
+        ] {
+            assert_eq!(v[row] >> w & 1, predicate as u64, "row {row}, w={w}");
+        }
+        assert_eq!(a, w == 42);
+        assert_eq!(b, w == 42);
+        seen |= 1 << w;
+    }
+    assert_eq!(seen, u64::MAX);
+    let without_witness = seen ^ (1 << 42);
+    assert_eq!(v[59] & without_witness, 0);
+    assert_eq!(v[74] & without_witness, 0);
+    assert_eq!(v[72], (1 << 21) | (1 << 42));
+    assert_eq!(v[72] & !v[73], 1 << 21);
+    let weak = calc("plane", [61, 40, 0]) & v[71];
+    assert_eq!(weak, (1 << 40) | (1 << 42));
+    assert_eq!(weak >> 42, 1);
+    assert_ne!(weak, v[74]);
+    assert_eq!(v[71], 0x73700370737);
+    assert_ne!(v[71], 0x73700003737);
+}
+
+#[test]
+fn finite_boundaries() {
+    for i in 0..64 {
+        let input = 1u64 << i;
+        let t = calc("transpose", [input, 0, 0]);
+        assert_eq!(t, 1u64 << (8 * (i % 8) + i / 8));
+        assert_eq!(calc("transpose", [t, 0, 0]), input);
+        let b = calc("cell", [i / 8, i % 8, 0]);
+        assert_eq!(calc("conj", [b, 0, 0]), calc("cell", [i % 8, i / 8, 0]));
+        assert_eq!(calc("conj", [calc("conj", [b, 0, 0]), 0, 0]), b);
+    }
+    for i in 0..60 {
+        assert_eq!(calc("crt", [i % 3, i % 4, i % 5]), i);
+    }
+    assert!((0..24).all(|i| (i % 2, i % 4, i % 6) != (0, 1, 2)));
+    for j in 0..10 {
+        assert_eq!(calc("shadow", [56 << (6 * j), 0, 0]), 56 << (6 * j));
+    }
+    let mut n = 0;
+    for t in 0..64u64.pow(3) {
+        if (0..3).any(|i| digit(t, 64, i) < 8) {
+            n += 1;
+        }
+    }
+    assert_eq!(n, 86528);
+    let mut live = u64::MAX;
+    for (m, v, expected) in [(1, 0, 32), (1, 0, 32), (2, 0, 16), (1, 1, 0)] {
+        live &= calc("plane", [m, v, 0]);
+        assert_eq!(live.count_ones(), expected);
+    }
+    let extreme = 0x8000_8000_8000_8000;
+    assert_eq!(product(extreme, extreme, true), [1i128 << 32, 0, 0, 0]);
+    let z = |x| calc("zoom", [x, 21, 0]);
+    assert_eq!(z(0), z(1 << 54));
+    assert_eq!(z(z(0x3018555555555555)), 0x3555555555555555);
+    for i in 0..6 {
+        let unit = 1024u64.pow(i);
+        let others = (0..6)
+            .filter(|j| *j != i)
+            .map(|j| 511 * 1024u64.pow(j))
+            .sum();
+        assert_eq!(prime(others, 0, unit), Some((false, others)));
+        assert_eq!(prime(511 * unit, unit, 0), None);
+        assert_eq!(prime(511 * unit, unit, unit), Some((true, 511 * unit)));
+    }
+    assert_eq!(division(64, 8, true), Some((7, 8)));
+    assert_eq!(division(64, 8, false), Some((8, 0)));
+    for pos in [true, false] {
+        assert_eq!(division(12, 0, pos), None);
+    }
+    assert_eq!(division(0, 1, true), None);
+}
+
+#[test]
+fn support_and_purity_do_not_fix_a_gate_readout() {
+    let w = [1, 1, -1, -1, -1, -1, -1, -1];
+    for (s, prob, neg) in [
+        ([1i64; 8], 296, false),
+        ([1, 1, 1, 1, 1, 1, -1, -1], 200, true),
+    ] {
+        let m = |i: usize, j: usize| i64::from(i == j) + s[i] * s[j];
+        let (mut support, mut purity, mut quad, mut p) = (0u64, 0, 0, 0);
+        for i in 0..8 {
+            assert_eq!(m(i, i), 2);
+            for j in 0..8 {
+                if m(i, j) != 0 {
+                    support |= 1 << (8 * i + j);
+                }
+                purity += m(i, j) * m(j, i);
+                quad += w[i] * m((j & 4) | (i & 3), (i & 4) | (j & 3)) * w[j];
+            }
+            if i & 2 == 0 {
+                for a in [0, 2] {
+                    for b in [0, 2] {
+                        let u = |x| if x == 0 { 3 } else { 4 };
+                        p += u(a) * m(i | a, i | b) * u(b);
+                    }
+                }
+            }
+        }
+        assert_eq!(support, u64::MAX);
+        assert_eq!(purity, 88);
+        assert_eq!(p, prob);
+        assert_eq!(quad, if neg { -24 } else { 24 });
+    }
+}
