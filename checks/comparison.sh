@@ -40,7 +40,7 @@ sed '/^theorem row0:/s/d10/d11/' "$out/program.mm0" > "$work/delta.mm0"
 compare_statement delta 0 "$work/delta.mm0"
 
 # The warning leaves bytes in a private path. No such file may be published.
-sed "/^pub theorem row0 /s/= 'h;/= ':sorry;/" "$out/program.mm1" > "$work/open.mm1"
+sed "/^pub theorem row0 /s/= 'h;/= '?;/" "$out/program.mm1" > "$work/open.mm1"
 expect_failure open-mm1 1 'proof uses sorry' "$mm1" compile -W "$work/open.mm1" "$work/open.mmb"
 expect_failure open-mmb 3 'error: some theorems used sorry' mm0-c "$work/open.mmb" < "$out/program.mm0"
 cp "$out/program.mmb" "$work/version.mmb"
