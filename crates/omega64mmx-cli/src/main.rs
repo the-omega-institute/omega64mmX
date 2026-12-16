@@ -64,8 +64,9 @@ fn trajectory(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// Keep the complete suffix of ch38. Only references within it may be rebased.
-// verus-boundary ba4acbf10e08faaa7d164f8f6e823ed4495659295a2468a129d8c8cdb1f06c7d Decodes the fixed ch38 program and canonicalizes local references for the two proof inputs.
+// Keep complete groups with local references. The extra rows probe the
+// reverse direction and word boundaries absent from the book program.
+// verus-boundary c6afad8463a2560aad9c73ceece7ae2288d6c1e69c504c65d2c544a8a6e6d971 Selects complete book groups, rebases earlier references and appends fixed boundary cases. Verification of the resulting certificate is separate.
 fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
     use std::fmt::Write;
     let mut source = String::new();
@@ -75,10 +76,12 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
         .map(|line| line.split('#').next().unwrap().trim())
         .filter(|s| !s.is_empty());
     let mut outputs = goals.lines();
+    let mut indices = [None; 75];
+    let mut local = 0usize;
     for i in 0..75usize {
         let line = ops.next().ok_or("missing node")?;
         let goal = outputs.next().ok_or("missing goal")?;
-        if i < 49 {
+        if !matches!(i, 0..=8 | 31..=46 | 49..=74) {
             continue;
         }
         let mut parts = line.split_ascii_whitespace();
@@ -92,11 +95,13 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
             source.push(' ');
             if let Some(raw) = token.strip_prefix('$') {
                 let k = raw.parse::<usize>().map_err(|_| "bad reference")?;
-                if !(49..i).contains(&k) {
-                    return Err(format!("external selector reference at {i}"));
-                }
+                let index = indices
+                    .get(k)
+                    .copied()
+                    .flatten()
+                    .ok_or_else(|| format!("external selector reference at {i}"))?;
                 source.push('$');
-                write!(source, "{}", k - 49).unwrap();
+                write!(source, "{index}").unwrap();
             } else {
                 source.push_str(token);
             }
@@ -106,9 +111,32 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
         }
         source.push('\n');
         writeln!(target, "{goal}").unwrap();
+        indices[i] = Some(local);
+        local += 1;
     }
     if ops.next().is_some() || outputs.next().is_some() {
         return Err("unexpected ch38 length".into());
+    }
+    for (node, goal) in [
+        ("neg 1 0 0", "neg 1 0 0 18446744073709551615"),
+        ("neg 0 0 0", "neg 0 0 0 0"),
+        (
+            "count 18446744073709551615 0 0",
+            "count 18446744073709551615 0 0 64",
+        ),
+        ("eyes 0 0 0", "eyes 0 0 0 30"),
+        ("plane 32 0 0", "plane 32 0 0 4294967295"),
+        ("meet $48 $55 0", "meet 4398048608256 4294967295 0 2097152"),
+        ("and 3 6 0", "and 3 6 0 2"),
+        ("xor 3 6 0", "xor 3 6 0 5"),
+        ("shl 1 63 0", "shl 1 63 0 9223372036854775808"),
+        (
+            "plus 18446744073709551615 1 0",
+            "plus 18446744073709551615 1 0 0",
+        ),
+    ] {
+        writeln!(source, "{node}").unwrap();
+        writeln!(target, "{goal}").unwrap();
     }
     Ok((source, target))
 }
@@ -145,9 +173,25 @@ mod selector_tests {
     #[test]
     fn both_directions_and_full_words() {
         let (src, goal) = selector_inputs(SRC, GOAL).unwrap();
-        assert_eq!(src.lines().count(), 26);
-        assert_eq!(src.lines().last(), Some("meet $23 $24 0"));
-        for (i, mask) in [(10, 1u64 << 42), (23, (1 << 21) | (1 << 42)), (25, 1 << 42)] {
+        assert_eq!(src.lines().count(), 61);
+        assert_eq!(src.lines().nth(50), Some("meet $48 $49 0"));
+        assert_eq!(src.lines().nth(56), Some("meet $48 $55 0"));
+        for (i, mask) in [
+            (2, 8),
+            (3, 56),
+            (12, 1),
+            (13, 42),
+            (14, 47),
+            (15, 2),
+            (35, 1u64 << 42),
+            (48, (1 << 21) | (1 << 42)),
+            (50, 1 << 42),
+            (53, 64),
+            (54, 30),
+            (56, 1 << 21),
+            (59, 1 << 63),
+            (60, 0),
+        ] {
             assert_eq!(
                 goal.lines()
                     .nth(i)
@@ -165,6 +209,7 @@ mod selector_tests {
     fn only_backward_local_references() {
         for end in [
             "meet $48 $73 0",
+            "meet $9 $73 0",
             "meet $74 $73 0",
             "meet $75 $73 0",
             "meet $72 $73 0 0",

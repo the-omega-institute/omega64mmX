@@ -24,14 +24,14 @@ expect_failure carry-literal 1 'selector MM0 mismatch' omega64mm0-cli --selector
 
 # Row 54 and row 73 both select bit 5. Replacing one with the other
 # preserves all observations but changes the original proof obligation.
-sed 's/^meet \$23 \$24 0$/meet $23 $5 0/' "$out/selector.o64" > "$work/rewired.o64"
+sed 's/^meet \$48 \$49 0$/meet $48 $30 0/' "$out/selector.o64" > "$work/rewired.o64"
 "$compiler_cli" --selectors "$work/rewired.o64" "$tables" "$work/rewired"
 "$mm1" compile -W -s "$work/rewired/program.mm1" "$work/rewired.mmb"
 omega64mm0-cli --selectors "$work/rewired.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
 mm0-c "$work/rewired.mmb" < "$work/rewired/program.mm0"
 expect_failure selector-rewired 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$out/selector.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
-sed '26s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
+sed '51s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
 expect_failure selector-extra-bit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$out/selector.o64" "$work/no-direction.goal" "$out/selector.mm0" "$out/selector.mmb"
 

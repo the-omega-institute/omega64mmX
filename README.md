@@ -38,8 +38,9 @@ omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-
 
 ## Two selectors for 42
 
-The research checker takes rows 49 through 74 from the original program,
-renumbers their references locally and checks the 26 goals and recorded
+The research checker takes rows 0 to 8, 31 to 46 and 49 to 74 from the original
+program and renumbers their references locally. Ten extra rows include reverse
+selection of 21 and word boundaries. It checks all 61 goals and recorded
 outputs. The six selector files carry source, goals, output, MM0, MM1 and
 stripped MMB. The Rust checker reconstructs the statement from the source
 and goals and verifies the MMB. The C checker checks it against the same
