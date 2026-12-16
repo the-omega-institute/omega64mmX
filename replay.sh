@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 kernel=fcc7a0ff832af87ae61b381b93c5464664c9449f
-compiler=5b5c12e1c0bab4f6a1de9e85b3ffb35cd466e1fb
+compiler=341ea2a98f3f62f1c5ddf27c11fb2c1cf3fb403f
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {

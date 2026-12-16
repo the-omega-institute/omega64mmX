@@ -4,6 +4,24 @@ compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
 genesis="$work/omega64mm0/spec/genesis.mm0"
 mm1="$work/reference/debug/mm0-rs"
 
+# The subtract must read the wrapped result, even though it equals zero.
+pair="$work/carry"
+printf '%s\n' 'plus 18446744073709551615 1 0' 'minus $0 1 0' > "$pair.o64"
+printf '%s\n' 'plus 18446744073709551615 1 0 0' 'minus 0 1 0 18446744073709551615' > "$pair.goal"
+"$compiler_cli" --selectors "$pair.o64" "$tables" "$pair"
+rustc --edition=2021 -D warnings "$pair/program.rs" -o "$pair.exe"
+"$pair.exe" > "$pair.actual"
+cmp "$pair.goal" "$pair.actual"
+"$mm1" compile -W -s "$pair/program.mm1" "$pair.mmb"
+omega64mm0-cli --selectors "$pair.o64" "$pair.goal" "$pair/program.mm0" "$pair.mmb"
+mm0-c "$pair.mmb" < "$pair/program.mm0"
+sed '2s/18446744073709551615$/0/' "$pair.goal" > "$pair.wrong"
+expect_failure carry-wrong 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$pair.o64" "$pair.wrong" "$pair/program.mm0" "$pair.mmb"
+sed '2s/\$0/0/' "$pair.o64" > "$pair.literal"
+expect_failure carry-literal 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$pair.literal" "$pair.goal" "$pair/program.mm0" "$pair.mmb"
+
 # Row 54 and row 73 both select bit 5. Replacing one with the other
 # preserves all observations but changes the original proof obligation.
 sed 's/^meet \$23 \$24 0$/meet $23 $5 0/' "$out/selector.o64" > "$work/rewired.o64"
