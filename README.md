@@ -2,6 +2,11 @@
 
 [中文](README.zh-CN.md) · [Inputs](tests/ch38.o64) · [Expected observations](tests/ch38.goal) · [Book sections](spec/catalog.json)
 
+The first 49 observations keep their original indices. Rows 49 to 59 test
+three radix-four digits. Rows 60 to 74 test two three-bit fields on the same
+six-bit domain. Each program yields the singleton at bit 42. The independent
+[Rust oracle](crates/omega64mmx-core/tests/cases.rs) checks both truth tables.
+
 Run `sh verify.sh` on Linux with Rust, Cargo, Git, gcc, curl, tar and coreutils.
 [Replay](replay.sh) fetches the pinned [kernel](https://github.com/the-omega-institute/omega64mm0)
 and [compiler](https://github.com/the-omega-institute/omega64lang) and checks the reference MM0 source archive digest.
