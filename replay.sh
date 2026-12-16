@@ -4,8 +4,8 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-kernel=4d4d83550b84ce282ac4b01a09e9dccea3d8145a
-compiler=d75fb79434b70c4d72bdd45f256148d3303c45c8
+kernel=26b2a574c333c776a60af796955f7d7079e31cdb
+compiler=eb881f24569cec0293d4e9b86b2130491126f9a1
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 fetch_source() {
@@ -17,12 +17,14 @@ fetch_source() {
 }
 unset CARGO_TARGET_DIR
 fetch_source omega64mm0 "$kernel"
+(cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
 fetch_source omega64lang "$compiler"
 cargo build --locked --release
 bin="$work/omega64mm0/target/release"
 out="$work/observations"
 "$work/omega64lang/target/release/omega64lang-cli" tests/ch38.o64 "$work/omega64mm0/spec/genesis.mm0" "$out"
-"$bin/omega64mm0-cli" tests/ch38.goal "$out/program.mm0" "$out/program.o64p"
+"$bin/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$out/program.mm0" "$out/program.o64p"
+"$bin/omega64mm0-cli" --conditional tests/ch38.goal "$out/program.mm0"
 rustc --edition=2021 --extern "omega64mm0_core=$bin/libomega64mm0_core.rlib" "$out/program.rs" -o "$work/native"
 "$work/native" > "$work/actual"
 target/release/omega64mmx-cli "$work/actual"
@@ -35,4 +37,7 @@ gcc -O2 "$src/mm0-c/main.c" -o "$work/mm0-c"
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --quiet --manifest-path "$src/mm0-rs/Cargo.toml" --target-dir "$work/reference" --no-default-features --bin mm0-rs
 "$work/reference/debug/mm0-rs" compile -W "$out/program.mm1" "$work/program.mmb"
 "$work/mm0-c" "$work/program.mmb" < "$out/program.mm0"
-sha256sum tests/ch38.goal "$out/program.mm0" "$out/program.o64p" "$work/program.mmb"
+printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
+sha256sum tests/ch38.o64 tests/ch38.goal spec/catalog.json
+(cd "$out" && sha256sum program.nodes program.rs program.mm0 program.mm1 program.o64p)
+(cd "$work" && sha256sum program.mmb actual)

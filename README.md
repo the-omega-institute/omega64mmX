@@ -14,10 +14,13 @@ Generated files expire with this run. A nonzero exit rejects the replay.
 
 ```text
 ch38.o64 -> compiler -> Rust execution -> compare all lines with ch38.goal
-                     -> MM0 + native proof + ch38.goal -> native checker
+ch38.o64 + ch38.goal -> MM0 + native proof -> K1 closed checker
+ch38.goal + MM0 -> conditional conversion with an open hypothesis per row
                      -> MM1 -> MMB + same MM0 -> mm0-c
 ```
 
+The native checker receives a separate source and ordered goals. It checks
+the raw reference edges and 33 fixed rules without using the producer evaluator.
 The compiler and generated Rust share the evaluator. Independent expectations
 and finite enumerations provide the cross-check. The MM0 theorems are conditional
 bit conversions. Verus checks the byte comparator. The host template follows
