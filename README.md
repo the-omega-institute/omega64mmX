@@ -17,7 +17,7 @@ Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
 checkers without fetching the language compiler. Keep them outside the bundle.
 With NEW_BIN on PATH, run `sh replay.sh --offline BUNDLE` from the checkout.
 Use a stable read-only bundle and trusted PATH. Offline verification checks
-the 33 regular files, original target and proof, then compares recorded
+the 39 regular files, original target and proof, then compares recorded
 Rust output. Only production compiles and executes Rust. Retain one export
 until the receiving revision finishes validation. The owner can then remove it.
 
@@ -35,6 +35,17 @@ the pinned evaluator, while the program runs standalone arithmetic. Independent 
 and finite enumerations provide the cross-check. The MM0 theorems are conditional
 bit conversions. Verus checks the byte comparator. The host template follows
 omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-harness/USAGE.md).
+
+## Two selectors for 42
+
+The research checker takes rows 49 through 74 from the original program,
+renumbers their references locally and checks the 26 goals and recorded
+outputs. The six selector files carry source, goals, output, MM0, MM1 and
+stripped MMB. The Rust checker reconstructs the statement from the source
+and goals and verifies the MMB. The C checker checks it against the same
+MM0. Both routes yield bit 42 under a fixed board premise. Omitting the
+direction leaves bits 21 and 42. Production replay rejects that larger
+target and a proof for different wiring with identical values.
 
 ## Verdicts
 

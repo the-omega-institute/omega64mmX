@@ -4,6 +4,19 @@ compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
 genesis="$work/omega64mm0/spec/genesis.mm0"
 mm1="$work/reference/debug/mm0-rs"
 
+# Row 54 and row 73 both select bit 5. Replacing one with the other
+# preserves all observations but changes the original proof obligation.
+sed 's/^meet \$23 \$24 0$/meet $23 $5 0/' "$out/selector.o64" > "$work/rewired.o64"
+"$compiler_cli" --selectors "$work/rewired.o64" "$tables" "$work/rewired"
+"$mm1" compile -W -s "$work/rewired/program.mm1" "$work/rewired.mmb"
+omega64mm0-cli --selectors "$work/rewired.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
+mm0-c "$work/rewired.mmb" < "$work/rewired/program.mm0"
+expect_failure selector-rewired 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$out/selector.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
+sed '26s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
+expect_failure selector-extra-bit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$out/selector.o64" "$work/no-direction.goal" "$out/selector.mm0" "$out/selector.mmb"
+
 # Drop bit 1 from the mask at index 41. Both complete words now contain 40 and 42.
 sed 's/^plane 42 42 0$/plane 40 40 0/' tests/ch38.o64 > "$work/weak.o64"
 sed '42c\
@@ -110,7 +123,7 @@ reject_trace same-name part2.o64
 expect_failure foreign-part 1 'part2.o64: FAILED' sh replay.sh --offline "$damaged"
 cp "$out/part2."* "$damaged/"
 cp "$damaged/part1.o64p" "$damaged/.extra"
-expect_failure undeclared 1 'expected 33 regular files, got 34' sh replay.sh --offline "$damaged"
+expect_failure undeclared 1 'expected 39 regular files, got 40' sh replay.sh --offline "$damaged"
 mv "$damaged/.extra" "$work/extra"
 mv "$damaged/part1.o64p" "$work/missing"
-expect_failure absent-proof 1 'expected 33 regular files, got 32' sh replay.sh --offline "$damaged"
+expect_failure absent-proof 1 'expected 39 regular files, got 38' sh replay.sh --offline "$damaged"

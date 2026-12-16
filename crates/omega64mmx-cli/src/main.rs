@@ -64,10 +64,133 @@ fn trajectory(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// verus-boundary acadeaa9b56093920c9181cfb37d92ee0ee22bb8bbb3f28d00ddd36cb188b9ae Reads Rust output and reports the position returned by the verified comparison.
+// Keep the complete suffix of ch38. Only references within it may be rebased.
+// verus-boundary ba4acbf10e08faaa7d164f8f6e823ed4495659295a2468a129d8c8cdb1f06c7d Decodes the fixed ch38 program and canonicalizes local references for the two proof inputs.
+fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
+    use std::fmt::Write;
+    let mut source = String::new();
+    let mut target = String::new();
+    let mut ops = src
+        .lines()
+        .map(|line| line.split('#').next().unwrap().trim())
+        .filter(|s| !s.is_empty());
+    let mut outputs = goals.lines();
+    for i in 0..75usize {
+        let line = ops.next().ok_or("missing node")?;
+        let goal = outputs.next().ok_or("missing goal")?;
+        if i < 49 {
+            continue;
+        }
+        let mut parts = line.split_ascii_whitespace();
+        let op = parts.next().ok_or("missing opcode")?;
+        if goal.split_ascii_whitespace().next() != Some(op) {
+            return Err(format!("opcode mismatch at {i}"));
+        }
+        source.push_str(op);
+        for _ in 0..3 {
+            let token = parts.next().ok_or("missing slot")?;
+            source.push(' ');
+            if let Some(raw) = token.strip_prefix('$') {
+                let k = raw.parse::<usize>().map_err(|_| "bad reference")?;
+                if !(49..i).contains(&k) {
+                    return Err(format!("external selector reference at {i}"));
+                }
+                source.push('$');
+                write!(source, "{}", k - 49).unwrap();
+            } else {
+                source.push_str(token);
+            }
+        }
+        if parts.next().is_some() {
+            return Err("extra slot".into());
+        }
+        source.push('\n');
+        writeln!(target, "{goal}").unwrap();
+    }
+    if ops.next().is_some() || outputs.next().is_some() {
+        return Err("unexpected ch38 length".into());
+    }
+    Ok((source, target))
+}
+
+// verus-boundary 22934d42c0d539b747ed129f9cd1f9f470f385741c66cdef3b543ec4d30e21b0 Writes fresh selector input files or compares submitted files against the local source and goals.
+fn selectors(root: &Path, produce: bool) -> Result<(), String> {
+    let (source, goal) = selector_inputs(
+        include_str!("../../../tests/ch38.o64"),
+        include_str!("../../../tests/ch38.goal"),
+    )?;
+    for (name, data) in [("selector.o64", &source), ("selector.goal", &goal)] {
+        let file = root.join(name);
+        if produce {
+            use std::io::Write;
+            fs::File::create_new(file)
+                .and_then(|mut f| f.write_all(data.as_bytes()))
+                .map_err(|e| e.to_string())?;
+        } else {
+            compare(&file, data)?;
+        }
+    }
+    if !produce {
+        compare(&root.join("selector.actual"), &goal)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod selector_tests {
+    use super::selector_inputs;
+    const SRC: &str = include_str!("../../../tests/ch38.o64");
+    const GOAL: &str = include_str!("../../../tests/ch38.goal");
+
+    #[test]
+    fn both_directions_and_full_words() {
+        let (src, goal) = selector_inputs(SRC, GOAL).unwrap();
+        assert_eq!(src.lines().count(), 26);
+        assert_eq!(src.lines().last(), Some("meet $23 $24 0"));
+        for (i, mask) in [(10, 1u64 << 42), (23, (1 << 21) | (1 << 42)), (25, 1 << 42)] {
+            assert_eq!(
+                goal.lines()
+                    .nth(i)
+                    .unwrap()
+                    .split_whitespace()
+                    .last()
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap(),
+                mask
+            );
+        }
+    }
+    #[test]
+    fn only_backward_local_references() {
+        for end in [
+            "meet $48 $73 0",
+            "meet $74 $73 0",
+            "meet $75 $73 0",
+            "meet $72 $73 0 0",
+            "",
+        ] {
+            assert!(selector_inputs(&SRC.replace("meet $72 $73 0", end), GOAL).is_err());
+        }
+        assert!(selector_inputs(SRC, &format!("{GOAL}\nextra")).is_err());
+    }
+}
+
+// verus-boundary 09506ee40b545756957478e8a628b746d802a8809991a3a6fda0a5d6e25009ed Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
+    let mode = first.as_deref().and_then(|s| s.to_str());
+    if matches!(mode, Some("--selector-inputs" | "--selectors")) {
+        let (Some(root), None) = (args.next(), args.next()) else {
+            return ExitCode::from(2);
+        };
+        if let Err(error) = selectors(Path::new(&root), mode == Some("--selector-inputs")) {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     if first.as_deref() == Some(std::ffi::OsStr::new("--trajectory")) {
         let (Some(root), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);
