@@ -4,8 +4,8 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-kernel=26b2a574c333c776a60af796955f7d7079e31cdb
-compiler=eb881f24569cec0293d4e9b86b2130491126f9a1
+kernel=7c9ba32dce394837b7baa8e90f552ea255fc823a
+compiler=e2f75fcebe27816f8c5e0b4a8ead7ed7d6f7a8c6
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 fetch_source() {
@@ -25,7 +25,9 @@ out="$work/observations"
 "$work/omega64lang/target/release/omega64lang-cli" tests/ch38.o64 "$work/omega64mm0/spec/genesis.mm0" "$out"
 "$bin/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$out/program.mm0" "$out/program.o64p"
 "$bin/omega64mm0-cli" --conditional tests/ch38.goal "$out/program.mm0"
-rustc --edition=2021 --extern "omega64mm0_core=$bin/libomega64mm0_core.rlib" "$out/program.rs" -o "$work/native"
+rustc --version
+rustc --edition=2021 -D warnings "$out/program.rs" -o "$work/native"
+printf 'standalone Rust compiled\n'
 "$work/native" > "$work/actual"
 target/release/omega64mmx-cli "$work/actual"
 
