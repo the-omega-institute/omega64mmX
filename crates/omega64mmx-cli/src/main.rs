@@ -66,7 +66,7 @@ fn trajectory(dir: &Path) -> Result<(), String> {
 
 // Keep complete groups with local references. The extra rows probe the
 // reverse direction and word boundaries absent from the book program.
-// verus-boundary c6afad8463a2560aad9c73ceece7ae2288d6c1e69c504c65d2c544a8a6e6d971 Selects complete book groups, rebases earlier references and appends fixed boundary cases. Verification of the resulting certificate is separate.
+// verus-boundary e612e9b3d5196cfeb41633ade79ccee78471dcc612f4333eec2b86993609df13 Selects complete book groups, rebases earlier references and appends fixed boundary cases. Verification of the resulting certificate is separate.
 fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
     use std::fmt::Write;
     let mut source = String::new();
@@ -81,7 +81,7 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
     for i in 0..75usize {
         let line = ops.next().ok_or("missing node")?;
         let goal = outputs.next().ok_or("missing goal")?;
-        if !matches!(i, 0..=8 | 31..=46 | 49..=74) {
+        if !matches!(i, 0..=11 | 31..=46 | 49..=74) {
             continue;
         }
         let mut parts = line.split_ascii_whitespace();
@@ -126,7 +126,7 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
         ),
         ("eyes 0 0 0", "eyes 0 0 0 30"),
         ("plane 32 0 0", "plane 32 0 0 4294967295"),
-        ("meet $48 $55 0", "meet 4398048608256 4294967295 0 2097152"),
+        ("meet $51 $58 0", "meet 4398048608256 4294967295 0 2097152"),
         ("and 3 6 0", "and 3 6 0 2"),
         ("xor 3 6 0", "xor 3 6 0 5"),
         ("shl 1 63 0", "shl 1 63 0 9223372036854775808"),
@@ -134,6 +134,10 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
             "plus 18446744073709551615 1 0",
             "plus 18446744073709551615 1 0 0",
         ),
+        ("hit 511 1 1024", "hit 511 1 1024 0"),
+        ("step 511 1 1024", "step 511 1 1024 511"),
+        ("hit 256 255 1", "hit 256 255 1 1"),
+        ("step 256 255 1", "step 256 255 1 510"),
     ] {
         writeln!(source, "{node}").unwrap();
         writeln!(target, "{goal}").unwrap();
@@ -173,24 +177,30 @@ mod selector_tests {
     #[test]
     fn both_directions_and_full_words() {
         let (src, goal) = selector_inputs(SRC, GOAL).unwrap();
-        assert_eq!(src.lines().count(), 61);
-        assert_eq!(src.lines().nth(50), Some("meet $48 $49 0"));
-        assert_eq!(src.lines().nth(56), Some("meet $48 $55 0"));
+        assert_eq!(src.lines().count(), 68);
+        assert_eq!(src.lines().nth(10), Some("hit $9 0x4000000100000 0x401"));
+        assert_eq!(src.lines().nth(11), Some("step $9 0x4000000100000 0x401"));
+        assert_eq!(src.lines().nth(53), Some("meet $51 $52 0"));
+        assert_eq!(src.lines().nth(59), Some("meet $51 $58 0"));
         for (i, mask) in [
             (2, 8),
             (3, 56),
-            (12, 1),
-            (13, 42),
-            (14, 47),
-            (15, 2),
-            (35, 1u64 << 42),
-            (48, (1 << 21) | (1 << 42)),
-            (50, 1 << 42),
-            (53, 64),
-            (54, 30),
-            (56, 1 << 21),
-            (59, 1 << 63),
-            (60, 0),
+            (15, 1),
+            (16, 42),
+            (17, 47),
+            (18, 2),
+            (38, 1u64 << 42),
+            (51, (1 << 21) | (1 << 42)),
+            (53, 1 << 42),
+            (56, 64),
+            (57, 30),
+            (59, 1 << 21),
+            (62, 1 << 63),
+            (63, 0),
+            (64, 0),
+            (65, 511),
+            (66, 1),
+            (67, 510),
         ] {
             assert_eq!(
                 goal.lines()
@@ -209,7 +219,7 @@ mod selector_tests {
     fn only_backward_local_references() {
         for end in [
             "meet $48 $73 0",
-            "meet $9 $73 0",
+            "meet $12 $73 0",
             "meet $74 $73 0",
             "meet $75 $73 0",
             "meet $72 $73 0 0",
