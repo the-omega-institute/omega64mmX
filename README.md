@@ -21,7 +21,8 @@ ch38.goal + MM0 -> conditional conversion with an open hypothesis per row
 
 The native checker receives a separate source and ordered goals. It checks
 the raw reference edges and 33 fixed rules without using the producer evaluator.
-The compiler and generated Rust share the evaluator. Independent expectations
+The generated Rust compiles without linking the kernel. The compiler uses
+the pinned evaluator, while the program runs standalone arithmetic. Independent expectations
 and finite enumerations provide the cross-check. The MM0 theorems are conditional
 bit conversions. Verus checks the byte comparator. The host template follows
 omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-harness/USAGE.md).
