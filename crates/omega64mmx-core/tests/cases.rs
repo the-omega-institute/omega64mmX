@@ -276,6 +276,18 @@ fn radix_four_and_binary_are_distinct_derivations() {
     assert_eq!(weak, (1 << 40) | (1 << 42));
     assert_eq!(weak >> 42, 1);
     assert_ne!(weak, v[74]);
+    let (other, _, _) = trace(&SOURCE.replace("plane 42 42 0", "plane 40 40 0"));
+    assert_eq!(other[41], 18374966855136706560);
+    for i in [42, 45] {
+        assert_eq!(v[i], 1 << 42);
+        assert_eq!(other[i], weak);
+    }
+    assert_eq!(other[46], 1);
+    assert_eq!(v[46], 1);
+    assert_eq!(other.len(), v.len());
+    for i in 0..v.len() {
+        assert_eq!(v[i] != other[i], matches!(i, 41 | 42 | 45));
+    }
     assert_eq!(v[71], 0x73700370737);
     assert_ne!(v[71], 0x73700003737);
 }
