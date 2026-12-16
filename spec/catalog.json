@@ -1,0 +1,31 @@
+{
+  "source": "trureturing-books@2a28ce49200e421bbfefea1506c11244b571390f",
+  "program": "tests/ch38.o64",
+  "expected": "tests/ch38.goal",
+  "rowsZeroBasedInclusive": {
+    "38.20": [
+      0,
+      18
+    ],
+    "38.21": [
+      19,
+      22
+    ],
+    "38.22": [
+      23,
+      28
+    ],
+    "38.23": [
+      29,
+      34
+    ],
+    "38.24": [
+      35,
+      39
+    ],
+    "38.25": [
+      40,
+      48
+    ]
+  }
+}
