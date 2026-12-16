@@ -106,7 +106,6 @@ mv "$trace"/* "$out/"
 versions > "$out/versions"
 PATH="$bin:$work:$(pwd -P)/target/release:$PATH"
 verify_bundle "$out"
-(CDPATH='' cd "$out" && sha256sum trajectory part*)
 . ./checks/comparison.sh
 if [ "$#" = 2 ]; then
     mkdir -- "$2"

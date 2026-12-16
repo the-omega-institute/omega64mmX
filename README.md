@@ -17,7 +17,7 @@ Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
 checkers without fetching the language compiler. Keep them outside the bundle.
 With NEW_BIN on PATH, run `sh replay.sh --offline BUNDLE` from the checkout.
 Use a stable read-only bundle and trusted PATH. Offline verification checks
-the eight regular files, original target and proof, then compares recorded
+the 33 regular files, original target and proof, then compares recorded
 Rust output. Only production compiles and executes Rust. Retain one export
 until the receiving revision finishes validation. The owner can then remove it.
 
@@ -50,3 +50,12 @@ Keep the two MM1 failures, the two MMB-specific failures and native graph
 and arithmetic failures separate. Mock tests check process classification
 and never run the real tools. A timeout, a missing tool or a crash cannot
 establish rejection. See the [counts and inputs](README.zh-CN.md#判决对照).
+
+The bundle includes three ordered parts for [3 × 2^256](tests/ordered.rules).
+The rules divide by 3, 2 and 4 in order of priority. The independently
+computed exponent states are 1280, 129, 1 and 0 at the four boundaries.
+Part lengths are 383, 384 and 6 rows. The final scan tries all three rules.
+The research checker compares the index, local references, node records
+and 773 recorded observations before using the records as native goals.
+A different last rule can give the same final state. The replay checks its
+own proof and requires rejection when substituted under the original name.

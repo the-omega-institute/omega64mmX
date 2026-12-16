@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::{env, fs, io::Read, path::Path, process::ExitCode};
 
+// verus-boundary 7601b985a3a6fe0085c33807b95c6acba1df89ff8382e6bea4ee4ffec7a3584d Opens bounded files and reports the first difference returned by the verified comparator.
 fn compare(path: &Path, expected: &str) -> Result<(), String> {
     let mut bytes = Vec::new();
     fs::File::open(path)
@@ -14,6 +15,7 @@ fn compare(path: &Path, expected: &str) -> Result<(), String> {
 
 // 3*2^256 loses its single factor of 3, then one factor of 2 per step.
 // Division by 4 is never tried until neither 3 nor 2 divides the state.
+// verus-boundary e2173062c1277874e1918603078fa638b148acf22c9616401030a006a51ad545 Renders the independently specified powers of two and three as source, node table and output bytes. This finite fixture is checked by integer reasoning, mutation and replay, not a general proof.
 fn trajectory(dir: &Path) -> Result<(), String> {
     compare(Path::new("tests/ordered.rules"), "1280\n0 1024\n0 1\n0 2\n")?;
     compare(
@@ -62,7 +64,7 @@ fn trajectory(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// verus-boundary 57fbe1774863eed27b9f9dc869dccd783139c9969eeb7691bd99c362a2ba6915 Reads Rust output and reports the position returned by the verified comparison.
+// verus-boundary acadeaa9b56093920c9181cfb37d92ee0ee22bb8bbb3f28d00ddd36cb188b9ae Reads Rust output and reports the position returned by the verified comparison.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
