@@ -31,7 +31,7 @@ expect_failure weak-graph 1 'closed proof rejected Graph(41)' omega64mm0-cli --c
 compare_statement() {
     expect_failure "$1-rust" 1 "MM0 target mismatch at row $2" \
         omega64mm0-cli --conditional tests/ch38.goal "$3"
-    expect_failure "$1-c" 255 'unify failure at term' mm0-c "$out/program.mmb" < "$3"
+    expect_failure "$1-c" 255 "at row$2: unify failure at term" mm0-c "$out/program.mmb" < "$3"
 }
 compare_statement weak 41 "$weak/program.mm0"
 sed '/^theorem row0:/s/observe ( hi/observe ( lo/g' "$out/program.mm0" > "$work/op.mm0"
@@ -40,8 +40,8 @@ sed '/^theorem row0:/s/d10/d11/' "$out/program.mm0" > "$work/delta.mm0"
 compare_statement delta 0 "$work/delta.mm0"
 
 # The warning leaves bytes in a private path. No such file may be published.
-sed "/^pub theorem row0 /s/= 'h;/= 'sorry;/" "$out/program.mm1" > "$work/open.mm1"
-expect_failure open-mm1 1 'sorry' "$mm1" compile -W "$work/open.mm1" "$work/open.mmb"
+sed "/^pub theorem row0 /s/= 'h;/= ':sorry;/" "$out/program.mm1" > "$work/open.mm1"
+expect_failure open-mm1 1 'proof uses sorry' "$mm1" compile -W "$work/open.mm1" "$work/open.mmb"
 expect_failure open-mmb 3 'error: some theorems used sorry' mm0-c "$work/open.mmb" < "$out/program.mm0"
 cp "$out/program.mmb" "$work/version.mmb"
 printf '\000' | dd of="$work/version.mmb" bs=1 seek=4 conv=notrunc status=none
