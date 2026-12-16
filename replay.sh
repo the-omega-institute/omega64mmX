@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 kernel=7c9ba32dce394837b7baa8e90f552ea255fc823a
-compiler=f71d2f76ca7b0ec48256d97b1ee8b98b78aaad1e
+compiler=18ffbe26d20fb2ab4a42056afa31829a7dea9a88
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
@@ -24,8 +24,8 @@ verify_bundle() {
             [ -f "$f" ] || exit 1
             count=$((count+1))
         done
-        if [ "$count" != 8 ]; then
-            printf 'expected eight regular files, got %s\n' "$count" >&2
+        if [ "$count" != 33 ]; then
+            printf 'expected 33 regular files, got %s\n' "$count" >&2
             exit 1
         fi
         versions | cmp - versions
@@ -35,8 +35,15 @@ verify_bundle() {
     omega64mm0-cli --conditional tests/ch38.goal "$1/program.mm0"
     mm0-c "$1/program.mmb" < "$1/program.mm0"
     omega64mmx-cli "$1/actual"
+    omega64mmx-cli --trajectory "$1"
+    for segment in part0 part1 part2; do
+        base="$1/$segment"
+        omega64mm0-cli --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p"
+        omega64mm0-cli --conditional "$base.actual" "$base.mm0"
+        mm0-c "$base.mmb" < "$base.mm0"
+    done
     versions
-    sha256sum tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
+    sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
 }
 
 case "$#:${1-}" in
@@ -88,9 +95,18 @@ printf 'standalone Rust compiled\n'
 
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --quiet --manifest-path "$src/mm0-rs/Cargo.toml" --target-dir "$work/reference" --no-default-features --bin mm0-rs
 "$work/reference/debug/mm0-rs" compile -W "$out/program.mm1" "$out/program.mmb"
+trace="$work/ordered"
+"$work/omega64lang/target/release/omega64lang-cli" --ordered tests/ordered.rules "$work/omega64mm0/spec/genesis.mm0" "$trace"
+for part in part0 part1 part2; do
+    rustc --edition=2021 -D warnings "$trace/$part.rs" -o "$work/$part"
+    "$work/$part" > "$trace/$part.actual"
+    "$work/reference/debug/mm0-rs" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
+done
+mv "$trace"/* "$out/"
 versions > "$out/versions"
 PATH="$bin:$work:$(pwd -P)/target/release:$PATH"
 verify_bundle "$out"
+(CDPATH='' cd "$out" && sha256sum trajectory part*)
 . ./checks/comparison.sh
 if [ "$#" = 2 ]; then
     mkdir -- "$2"

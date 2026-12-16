@@ -877,6 +877,18 @@
       ]
     },
     {
+      "path": "tests/ordered.rules",
+      "owner": "omega-certificate",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        }
+      ]
+    },
+    {
       "path": "tests/ch38.goal",
       "owner": "omega-certificate",
       "surface": "test",
