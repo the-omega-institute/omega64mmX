@@ -4,6 +4,16 @@ compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
 genesis="$work/omega64mm0/spec/genesis.mm0"
 mm1="$work/reference/debug/mm0-rs"
 
+# Output 56 of the transpose must select input 7. Change the fixed projection
+# while keeping the actual 128 -> 2^56 -> 128 goals and all applications.
+for ext in mm0 mm1; do
+    sed '/^def transpose56 /s/_b6 b7/b6 _b7/; /^def transpose56 /s/\$ b7 /$ b6 /' "$out/selector.$ext" > "$work/swapped.$ext"
+done
+expect_failure transpose-compile 1 'failed to unify' "$mm1" compile -W -s "$work/swapped.mm1" "$work/swapped.mmb"
+expect_failure transpose-rust 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$out/selector.o64" "$out/selector.goal" "$work/swapped.mm0" "$out/selector.mmb"
+expect_failure transpose-c 255 'expression mismatch' mm0-c "$out/selector.mmb" < "$work/swapped.mm0"
+
 # The subtract must read the wrapped result, even though it equals zero.
 pair="$work/carry"
 printf '%s\n' 'plus 18446744073709551615 1 0' 'minus $0 1 0' > "$pair.o64"
