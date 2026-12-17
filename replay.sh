@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+. ./checks/verdict.sh
 kernel=ee4e277afd063eae6163cc66d45ac1f9530cf5c8
 compiler=a94644e1636eadfb922409200ab98e8990e2b887
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
@@ -8,9 +9,17 @@ versions() {
     printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
 }
 
+prepare_checkers() {
+    mkdir -- "$1"
+    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli "$1/"
+    checker_record "$1" > "$1/checker.receipt"
+}
+
 # The consumer supplies this checkout, its manifest and its own checker binaries.
 verify_bundle() {
     [ -d "$1" ] && [ ! -L "$1" ] || return 2
+    check_local_tools "$tools"
+    before=$record
     root=$(pwd -P)
     (
         CDPATH='' cd -P "$1"
@@ -31,29 +40,34 @@ verify_bundle() {
         versions | cmp - versions
         sha256sum --strict -c "$root/spec/replay.sha256"
     )
-    omega64mm0-cli --closed tests/ch38.o64 tests/ch38.goal "$1/program.mm0" "$1/program.o64p"
-    omega64mm0-cli --conditional tests/ch38.goal "$1/program.mm0"
-    mm0-c "$1/program.mmb" < "$1/program.mm0"
-    omega64mmx-cli "$1/actual"
-    omega64mmx-cli --selectors "$1"
-    omega64mm0-cli --selectors "$1/selector.o64" "$1/selector.goal" "$1/selector.mm0" "$1/selector.mmb"
-    mm0-c "$1/selector.mmb" < "$1/selector.mm0"
-    omega64mmx-cli --trajectory "$1"
+    "$tools/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$1/program.mm0" "$1/program.o64p"
+    "$tools/omega64mm0-cli" --conditional tests/ch38.goal "$1/program.mm0"
+    "$tools/mm0-c" "$1/program.mmb" < "$1/program.mm0"
+    "$tools/omega64mmx-cli" "$1/actual"
+    "$tools/omega64mmx-cli" --selectors "$1"
+    "$tools/omega64mm0-cli" --selectors "$1/selector.o64" "$1/selector.goal" "$1/selector.mm0" "$1/selector.mmb"
+    "$tools/mm0-c" "$1/selector.mmb" < "$1/selector.mm0"
+    "$tools/omega64mmx-cli" --trajectory "$1"
     for segment in part0 part1 part2; do
         base="$1/$segment"
-        omega64mm0-cli --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p"
-        omega64mm0-cli --conditional "$base.actual" "$base.mm0"
-        mm0-c "$base.mmb" < "$base.mm0"
+        "$tools/omega64mm0-cli" --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p"
+        "$tools/omega64mm0-cli" --conditional "$base.actual" "$base.mm0"
+        "$tools/mm0-c" "$base.mmb" < "$base.mm0"
         verify_part_selectors "$base"
     done
-    versions
+    check_local_tools "$tools"
+    if [ "$before" != "$record" ]; then
+        printf 'checker identity changed during replay\n' >&2
+        return 1
+    fi
+    printf '%s\n' "$record"
     sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
 }
 
 # The trajectory checker binds source and actual before the receiver uses them.
 verify_part_selectors() {
-    omega64mm0-cli --selectors "$1.o64" "$1.actual" "$1.selector.mm0" "$1.selector.mmb"
-    mm0-c "$1.selector.mmb" < "$1.selector.mm0"
+    "$tools/omega64mm0-cli" --selectors "$1.o64" "$1.actual" "$1.selector.mm0" "$1.selector.mmb"
+    "$tools/mm0-c" "$1.selector.mmb" < "$1.selector.mm0"
 }
 
 build_part_selectors() {
@@ -69,6 +83,9 @@ build_part_selectors() {
 case "$#:${1-}" in
     2:--offline)
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
+        checker=$(command -v omega64mm0-cli) || exit 1
+        case "$checker" in /*) ;; *) checker=./$checker ;; esac
+        tools=${checker%/*}
         verify_bundle "$bundle"
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
@@ -99,10 +116,11 @@ tar -xzf "$work/mm0.tar.gz" -C "$work"
 src="$work/mm0-$reference"
 gcc -O2 "$src/mm0-c/main.c" -o "$work/mm0-c"
 if [ "${1-}" = --tools ]; then
-    mkdir -- "$2"
-    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli "$2/"
+    case "$2" in /*) tools=$2 ;; *) tools=./$2 ;; esac
+    prepare_checkers "$tools"
+    check_local_tools "$tools"
     printf 'checker sources %s %s\n' "$kernel" "$reference"
-    sha256sum -- "$2/omega64mm0-cli" "$2/mm0-c" "$2/omega64mmx-cli"
+    printf '%s\n' "$record"
     exit 0
 fi
 fetch_source omega64lang "$compiler"
@@ -137,7 +155,9 @@ for part in part0 part1 part2; do
 done
 mv "$trace"/* "$out/"
 versions > "$out/versions"
-PATH="$bin:$work:$(pwd -P)/target/release:$PATH"
+tools="$work/checkers"
+prepare_checkers "$tools"
+PATH="$tools:$PATH"
 verify_bundle "$out"
 . ./checks/comparison.sh
 if [ "${1-}" = --export ]; then

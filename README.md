@@ -15,8 +15,16 @@ For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 The verifier obtains this repository and [manifest](spec/replay.sha256) separately.
 Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
 checkers without fetching the language compiler. Keep them outside the bundle.
-With NEW_BIN on PATH, run `sh replay.sh --offline BUNDLE` from the checkout.
-Use a stable read-only bundle and trusted PATH. Offline verification checks
+Keep the local `checker.receipt` from that build alongside the executables.
+For an older directory without a receipt, rebuild with `--tools` in a fresh
+directory. Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE`
+from the checkout. The receiver locates omega64mm0-cli once and invokes all
+three checkers from its directory. Before and after replay it compares the
+pinned versions, local Rust inputs and three executable SHA-256 hashes with
+the receipt and requires both observations to agree. This detects stale or
+mixed tools. The receiver controls the checkout, build, directory and PATH.
+The local receipt cannot authenticate simultaneous replacement of the build
+and its record. Keep the tools and bundle stable and read-only. Replay checks
 the 48 regular files, original target and proof, then compares recorded
 Rust output. Only production compiles and executes Rust. Retain one export
 until the receiving revision finishes validation. The owner can then remove it.

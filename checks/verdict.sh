@@ -1,3 +1,31 @@
+# Record the three locally built checkers, independently of the supplied bundle.
+checker_record() (
+    versions || exit 1
+    sha256sum Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml \
+        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-cli/Cargo.toml \
+        crates/omega64mmx-cli/src/main.rs tests/ch38.o64 tests/ch38.goal || exit 1
+    CDPATH='' cd -P "$1" || exit 1
+    for name in omega64mm0-cli mm0-c omega64mmx-cli; do
+        [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
+            printf 'invalid local checker %s\n' "$name" >&2
+            exit 1
+        }
+    done
+    sha256sum omega64mm0-cli mm0-c omega64mmx-cli
+)
+
+check_local_tools() {
+    if [ ! -f "$1/checker.receipt" ] || [ -L "$1/checker.receipt" ]; then
+        printf 'missing local checker receipt\n' >&2
+        return 1
+    fi
+    record=$(checker_record "$1") || return 1
+    printf '%s\n' "$record" | cmp - "$1/checker.receipt" || {
+        printf 'local checker identity mismatch\n' >&2
+        return 1
+    }
+}
+
 # Only the requested failure at the requested layer counts as rejection.
 expect_failure() (
     label=$1 code=$2 diagnostic=$3

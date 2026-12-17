@@ -1,6 +1,19 @@
 # Shared checks run only with the already built and pinned tools of replay.sh.
-. ./checks/verdict.sh
 genesis="$work/omega64mm0/spec/genesis.mm0"
+
+# Use the same valid proof package for every receiver identity check.
+(
+    local_bin="$work/swapped-checkers"
+    cp -R "$tools" "$local_bin"
+    PATH="$local_bin:$PATH"
+    mv "$local_bin/checker.receipt" "$work/original.receipt"
+    expect_failure no-receipt 1 'missing local checker receipt' sh replay.sh --offline "$out"
+    sed '1s/^kernel /kernel old-/' "$work/original.receipt" > "$local_bin/checker.receipt"
+    expect_failure stale-receipt 1 'local checker identity mismatch' sh replay.sh --offline "$out"
+    cp "$work/original.receipt" "$local_bin/checker.receipt"
+    cp "$tools/mm0-c" "$local_bin/omega64mm0-cli"
+    expect_failure swapped-checker 1 'local checker identity mismatch' sh replay.sh --offline "$out"
+)
 
 # Each mutation changes one low ID byte in the theorem unifier. The hash
 # binds the exact table layout, offsets, command widths and control body.

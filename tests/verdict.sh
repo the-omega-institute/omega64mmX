@@ -2,6 +2,22 @@
 set -eu
 . ./checks/verdict.sh
 
+# A partial digest listing must fail even if the command prints output.
+(
+    versions() { printf 'kernel pinned\n'; }
+    sha256sum() {
+        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs tests/ch38.o64 tests/ch38.goal' ] || return 98
+        printf 'partial digest\n'
+        printf 'missing input\n' >&2
+        return 1
+    }
+    status=0
+    report=$(checker_record . 2>&1) || status=$?
+    [ "$status" = 1 ] && [ "$report" = 'kernel pinned
+partial digest
+missing input' ] || exit 1
+)
+
 # Intercept the whole command boundary, including its deadline and stdin.
 timeout() {
     [ "$#" = 5 ] && [ "$1" = -k ] && [ "$2" = 2 ] && [ "$3" = 30 ] &&
