@@ -215,3 +215,38 @@ cross-part link by checking both boundaries against the ordered rules.
 Replacing the last divisor 4 with 8 preserves the final state. Its proofs
 must pass against its own target and fail against the original. Offline
 replay also rejects a missing or swapped part proof.
+
+## Independent arithmetic questions
+
+Build the receiver's checker with
+`cargo build --locked --release --bin omega64mmx-question`.
+Call it with a receiver-selected genesis, the receiver's ordered request file,
+and the submitted MM0 target.
+
+```sh
+target/release/omega64mmx-question RECEIVER_GENESIS.mm0 spec/arithmetic.requests TARGET.mm0
+```
+
+Each request line has five fields in the order `name add|sub left right result`.
+Names start with a lowercase ASCII letter and use lowercase ASCII letters,
+digits or underscores. Each name is unique. The three unsigned decimal words
+cover the full u64 range. Operands are ordered. The reference request file
+selects four cases, including carry and borrow out of the most significant bit.
+Acquire the genesis and requests independently of the submitted bundle.
+
+The checker reconstructs both the witness and sound theorem for every request.
+It visits all 64 columns from low to high, starts with carry or borrow zero,
+and checks the requested result. It compares the complete MM0 byte sequence,
+including the selected genesis, fixed `board(64*ok)` premise, declaration
+order and end of file. Each column has a single `ok` slot. Exit 0 establishes
+this question binding. Exit 1 reports a rejection and exit 2 reports usage.
+Requests and genesis each have a 512 KiB limit, with at most 4,096 requests and
+a 16 MiB target limit.
+
+The receiver then gives the identical target bytes and corresponding MMB to
+the pure MM0 verifier, using the same receiver-selected genesis when its
+interface requires it. Keep the inputs stable across both checks. The
+arithmetical column equations and column links are verified in Verus. The
+text serialization and CLI boundary are covered by Rust tests and comparisons
+against real MM0 bytes. Whole-graph selection and archive integration are
+tracked in [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).

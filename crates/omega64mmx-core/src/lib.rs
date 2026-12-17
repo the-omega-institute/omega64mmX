@@ -4,6 +4,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+extern crate alloc;
+
+pub mod arithmetic_question;
 pub mod claims;
 
 /// Return the first differing byte, including missing or trailing data.
