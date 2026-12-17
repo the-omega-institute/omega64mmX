@@ -4,6 +4,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub mod claims;
+
 /// Return the first differing byte, including missing or trailing data.
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures r.is_none() <==> (a.len()==b.len() && forall |k:int| 0<=k<a.len() ==> a@[k]==b@[k]),

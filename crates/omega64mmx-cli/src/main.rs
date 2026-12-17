@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+mod claims;
+mod finite;
+mod progress;
 use std::{env, fs, io::Read, path::Path, process::ExitCode};
 
 // verus-boundary 7601b985a3a6fe0085c33807b95c6acba1df89ff8382e6bea4ee4ffec7a3584d Opens bounded files and reports the first difference returned by the verified comparator.
@@ -15,8 +18,8 @@ fn compare(path: &Path, expected: &str) -> Result<(), String> {
 
 // 3*2^256 loses its single factor of 3, then one factor of 2 per step.
 // Division by 4 is never tried until neither 3 nor 2 divides the state.
-// verus-boundary e2173062c1277874e1918603078fa638b148acf22c9616401030a006a51ad545 Renders the independently specified powers of two and three as source, node table and output bytes. This finite fixture is checked by integer reasoning, mutation and replay, not a general proof.
-fn trajectory(dir: &Path) -> Result<(), String> {
+// verus-boundary a3790918abdeee38e1824f7b9ac5350d977676dff0d1d66ce8026bafcde27881 Renders the independently specified powers of two and three as source, node table and output bytes. This finite fixture is checked by integer reasoning, mutation and replay, not a general proof.
+fn trajectory(dir: &Path, prepare: bool) -> Result<(), String> {
     compare(Path::new("tests/ordered.rules"), "1280\n0 1024\n0 1\n0 2\n")?;
     compare(
         &dir.join("trajectory"),
@@ -57,16 +60,28 @@ fn trajectory(dir: &Path) -> Result<(), String> {
                 row += 1;
             }
         }
+        if prepare {
+            use std::io::Write;
+            fs::File::create_new(dir.join(format!("part{part}.goal")))
+                .and_then(|mut file| file.write_all(goals.as_bytes()))
+                .map_err(|e| e.to_string())?;
+        }
         for (ext, expected) in [("o64", source), ("nodes", nodes), ("actual", goals)] {
+            if prepare && ext == "actual" {
+                continue;
+            }
             compare(&dir.join(format!("part{part}.{ext}")), &expected)?;
         }
+    }
+    if !prepare {
+        progress::verify(dir, include_str!("../../../tests/ordered.rules"))?;
     }
     Ok(())
 }
 
 // Preserve every book row and reference. The extra rows probe the
 // reverse direction and word boundaries absent from the book program.
-// verus-boundary a58db3fed516f74e5eeda1027e0c32be31806d88be3628382a3fc4a0184d7893 Preserves every original row and backward reference, then appends independently chosen arithmetic and direction cases.
+// verus-boundary ba66c5d42bcf5c9ebf8cde38c4b00bd89aea76f721972656f9625bd15859b263 Preserves every original row and backward reference, then appends independently chosen arithmetic and direction cases.
 fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
     use std::fmt::Write;
     let mut source = String::new();
@@ -148,10 +163,11 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
         writeln!(source, "{node}").unwrap();
         writeln!(target, "{goal}").unwrap();
     }
+    claims::verify(&source, &target)?;
     Ok((source, target))
 }
 
-// verus-boundary 22934d42c0d539b747ed129f9cd1f9f470f385741c66cdef3b543ec4d30e21b0 Writes fresh selector input files or compares submitted files against the local source and goals.
+// verus-boundary c0dfd49e2fbc01387273509703d22524496ba4c0f7b00955c5013d009ce19e95 Writes fresh selector input files or compares submitted files against the local source and goals.
 fn selectors(root: &Path, produce: bool) -> Result<(), String> {
     let (source, goal) = selector_inputs(
         include_str!("../../../tests/ch38.o64"),
@@ -170,6 +186,14 @@ fn selectors(root: &Path, produce: bool) -> Result<(), String> {
     }
     if !produce {
         compare(&root.join("selector.actual"), &goal)?;
+        let mask = goal
+            .lines()
+            .nth(71)
+            .and_then(|row| row.split_ascii_whitespace().nth(4))
+            .and_then(|word| word.parse::<u64>().ok())
+            .ok_or("missing No11 mask")?;
+        let addresses: Vec<_> = (0..64).filter(|i| mask & (1u64 << i) != 0).collect();
+        println!("No11 node 71 = {addresses:?}");
     }
     Ok(())
 }
@@ -179,6 +203,34 @@ mod selector_tests {
     use super::selector_inputs;
     const SRC: &str = include_str!("../../../tests/ch38.o64");
     const GOAL: &str = include_str!("../../../tests/ch38.goal");
+
+    #[test]
+    fn contract_is_independent_of_candidate_targets() {
+        let (src, goal) = selector_inputs(SRC, GOAL).unwrap();
+        let rewired = src.replace("meet $72 $73 0", "meet $72 $54 0");
+        assert!(selector_inputs(
+            &rewired.lines().take(75).collect::<Vec<_>>().join("\n"),
+            include_str!("../../../tests/ch38.goal")
+        )
+        .unwrap_err()
+        .contains("node 74"));
+        let reversed = SRC.replace("plane 32 32 0\nmeet $72 $73", "plane 32 0 0\nmeet $72 $73");
+        let changed = include_str!("../../../tests/ch38.goal").replace(
+            "meet 4398048608256 18446744069414584320 0 4398046511104",
+            "meet 4398048608256 4294967295 0 2097152",
+        );
+        assert!(selector_inputs(&reversed, &changed).is_err());
+        let weak = goal.replace("4398046511104\n", "5497558138880\n");
+        assert_eq!(
+            super::claims::verify(&src, &weak).unwrap_err(),
+            "node 59 first disagreement at address 40"
+        );
+        assert!(
+            super::claims::verify(&src.lines().take(75).collect::<Vec<_>>().join("\n"), &goal)
+                .unwrap_err()
+                .contains("node 79")
+        );
+    }
 
     #[test]
     fn both_directions_and_full_words() {
@@ -257,11 +309,21 @@ mod selector_tests {
     }
 }
 
-// verus-boundary 09506ee40b545756957478e8a628b746d802a8809991a3a6fda0a5d6e25009ed Dispatches the supplied bundle paths and reports external comparison failures.
+// verus-boundary 020538fd08a8280c766674fc1d7a0c3316cacd7eb9ef0adb8deb1410f0bead2d Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
     let mode = first.as_deref().and_then(|s| s.to_str());
+    if mode == Some("--finite-inputs") {
+        let (Some(root), None) = (args.next(), args.next()) else {
+            return ExitCode::from(2);
+        };
+        if let Err(e) = finite::write(Path::new(&root)) {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     if matches!(mode, Some("--selector-inputs" | "--selectors")) {
         let (Some(root), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);
@@ -272,15 +334,17 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
-    if first.as_deref() == Some(std::ffi::OsStr::new("--trajectory")) {
+    if matches!(mode, Some("--trajectory" | "--trajectory-inputs")) {
         let (Some(root), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);
         };
-        if let Err(error) = trajectory(Path::new(&root)) {
+        if let Err(error) = trajectory(Path::new(&root), mode == Some("--trajectory-inputs")) {
             eprintln!("{error}");
             return ExitCode::FAILURE;
         }
-        println!("3 ordered parts, 773 rows, 257 transitions, 516 guards, final state 0");
+        if mode == Some("--trajectory") {
+            println!("3 ordered parts, 773 rows, 257 transitions, 516 guards, final state 0");
+        }
         return ExitCode::SUCCESS;
     }
     let (Some(path), None) = (first, args.next()) else {

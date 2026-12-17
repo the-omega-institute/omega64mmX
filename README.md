@@ -37,7 +37,7 @@ Rust output. Only production compiles and executes Rust. Retain one export
 until the receiving revision finishes validation. The owner can then remove it.
 
 ```text
-ch38.o64 -> compiler -> Rust execution -> compare all lines with ch38.goal
+ch38.o64 -> compiler -> independent structural audit -> Rust execution -> compare all lines with ch38.goal
 ch38.o64 + ch38.goal -> MM0 + native proof -> K1 closed checker
 ch38.goal + MM0 -> conditional conversion with an open hypothesis per row
                      -> MM1 -> MMB + same MM0 -> mm0-c
@@ -53,6 +53,32 @@ Independent goals, the frozen checker and finite enumerations catch shared
 errors. See the [adoption record](https://github.com/the-omega-institute/omega64mmX/issues/19). The MM0 theorems are conditional
 bit conversions. Verus checks the byte comparator. The host template follows
 omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-harness/USAGE.md).
+
+## What a successful replay establishes
+
+Before each business compilation, the pinned language auditor checks the
+emitted Rust against the source edges, independent goals and a runtime prefix
+from a manifest-checked program. This covers the main program, selector and
+three segments in each generation. It assumes an isolated workspace with
+stable files. The offline receiver checks the delivered bytes, targets and
+proofs. It does not rebuild the compiler or run the selector Rust.
+
+The [mask checker](crates/omega64mmx-core/src/claims.rs) proves with Verus
+that a witness lies inside the nonempty domain and no allowed address has
+unequal output bits on acceptance. It reports the first disagreement.
+The fixed graph, file parsing, generation of the expected masks, and replay
+control are independently reviewed Rust outside that proof. The frozen
+theorem still requires its fixed board. These checks do not establish the
+semantics of all generated Rust or the correctness of rustc.
+
+Production checks 729 legal planes, 60 CRT triples, 2,016 Euclidean pairs
+and all 64 cell and shadow inputs. Each of six additional batches uses one
+active lane, x in 0..511 inclusive, and add and need in {0,1}. Overflow,
+a guard bit and a miss in another lane are checked separately. Other packed
+words have no exhaustive claim. The count 86,528/262,144 in the independent
+history test assumes three equally weighted six-bit indices. An address
+in two three-bit blocks changes under Morton interleaving (56 maps to 42,
+42 maps to 38).
 
 ## Two selectors for 42
 

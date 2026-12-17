@@ -2,8 +2,11 @@
 checker_record() (
     versions || exit 1
     sha256sum Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml \
-        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-cli/Cargo.toml \
-        crates/omega64mmx-cli/src/main.rs tests/ch38.o64 tests/ch38.goal || exit 1
+        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs \
+        crates/omega64mmx-cli/Cargo.toml \
+        crates/omega64mmx-cli/src/main.rs \
+        crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
+        tests/ordered.rules tests/ch38.o64 tests/ch38.goal || exit 1
     CDPATH='' cd -P "$1" || exit 1
     for name in omega64mm0-cli mm0-c omega64mmx-cli; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
@@ -208,13 +211,20 @@ bounded_run() (
     timeout -k 2 30 "$@" < /dev/null
 )
 
-compile_rust() {
+compile_rust() (
+    [ "$#" = 4 ] || return 2
+    [ "$(bootstrap_digest "$business_audit")" = "$audit_digest" ] || return 125
+    [ "$(bootstrap_digest "$trusted_program")" = "$trusted_digest" ] || return 125
+    observed=$(bootstrap_digest "$1") || return 1
+    bounded_run env -i LC_ALL=C PATH= "$business_audit" --business "$3" "$4" "$1" "$trusted_program" || return $?
+    [ "$(bootstrap_digest "$1")" = "$observed" ] || return 125
     [ "$(bootstrap_digest "$boot_rustc")" = "$boot_rustc_digest" ] ||
         { bootstrap_error 'rustc identity changed'; return 1; }
     sha256sum "$1" >> "$boot_log" || return 1
     bounded_run env -i LC_ALL=C PATH=/usr/bin:/bin TMPDIR="$work" \
-        "$boot_rustc" --edition=2021 -D warnings "$1" -o "$2"
-}
+        "$boot_rustc" --edition=2021 -D warnings "$1" -o "$2" || return $?
+    [ "$(bootstrap_digest "$1")" = "$observed" ] || return 125
+)
 
 run_rust() {
     sha256sum "$1" >> "$boot_log" || return 1
