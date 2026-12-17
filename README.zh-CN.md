@@ -116,7 +116,7 @@ Rust 须退出 1 并报告 MMB 表达式不匹配，标准 C 须退出 255 并�
 
 `program.nodes` 的 `tick` 行在原十二列后追加普通余数序列，末项为零。接收者按独立源码和目标解析前行引用，绑定节点号、物理行号、操作和实参，逐步检查余数、除数严格下降、最大公约数不变以及自然停在零。生产 `--finite-check` 同时读取实际 `finite.nodes`、有限批源码、目标和观察结果，复算 2,016 对输入的 6,404 步。只有 `(55,34)` 需要八步。离线复验交付主图零基节点 25、26 的九步，节点 25 从节点 24 取被除数。这些具体轨迹由 Rust 独立重放。
 
-[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/530d94cf379514a612d7e99cb2019195b661175b/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/530d94cf379514a612d7e99cb2019195b661175b/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。源码解析、字段提取、运行时重建与提取、打印和外部工具仍在 Verus 证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与冻结检查共同核对实际轨迹。
+[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/0e5bcf562702c408cba1a3f8fb8c4d08d34522a1/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/0e5bcf562702c408cba1a3f8fb8c4d08d34522a1/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。源码解析、字段提取、运行时重建与提取、打印和外部工具仍在 Verus 证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与冻结检查共同核对实际轨迹。
 
 ## 三段有序轨迹
 
