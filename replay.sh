@@ -3,7 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=22c3fdbfe3638f8fa4744c3cf61ed2797c40b076
+compiler=49b91b1b16f2af3156c7473266eaf4f846efffd2
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
@@ -156,7 +156,13 @@ finite_cases() (
         "$tools/omega64mm0-cli" --closed "$input" "$expected" "$output/program.mm0" "$output/program.o64p"
         compile_rust "$output/program.rs" "$output/native" "$input" "$expected"
         run_rust "$output/native" > "$output/actual"
-        cmp "$expected" "$output/actual"
+        if [ "$batch" = finite ]; then
+            mv "$output/actual" "$corpus/finite.actual"
+            "$tools/omega64mmx-cli" --finite-check "$corpus"
+            cmp "$expected" "$corpus/finite.actual"
+        else
+            cmp "$expected" "$output/actual"
+        fi
         printf '%s checked %s\n' "$generation" "$batch"
     done
     for lane in 0 1 2 3 4 5; do

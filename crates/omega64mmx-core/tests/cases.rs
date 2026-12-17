@@ -529,3 +529,28 @@ fn equality_is_restricted_to_an_independent_nonempty_domain() {
         assert_eq!(check_equivalence(live, 0, !live, 42), Ok(()));
     }
 }
+
+#[test]
+fn progress_counts_each_exponent_and_preserves_the_header() {
+    use omega64mmx_core::claims::{packed_rank, ranked_transition};
+    for tag in [0, 5, 15] {
+        let header = tag << 60;
+        for i in 0..6 {
+            let unit = 1u64 << (10 * i);
+            let before = header | (511 * unit);
+            assert_eq!(packed_rank(before), 511);
+            assert!(ranked_transition(before, header | (510 * unit), 0, unit));
+            assert!(!ranked_transition(before, before, 0, unit));
+            assert!(!ranked_transition(
+                before,
+                (header ^ (1 << 60)) | (510 * unit),
+                0,
+                unit
+            ));
+        }
+    }
+    assert_eq!(packed_rank(u64::MAX), 6 * 1023);
+    assert!(!ranked_transition(1, 1, 1, 1));
+    assert!(!ranked_transition(1024, 1, 0, 1));
+    assert!(!ranked_transition(1025, 1, 0, 1));
+}

@@ -309,16 +309,21 @@ mod selector_tests {
     }
 }
 
-// verus-boundary 020538fd08a8280c766674fc1d7a0c3316cacd7eb9ef0adb8deb1410f0bead2d Dispatches the supplied bundle paths and reports external comparison failures.
+// verus-boundary 9b334b03425df0969c674854e0c25c169515ed88fb34aa586ed7c8e7698e9dd0 Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
     let mode = first.as_deref().and_then(|s| s.to_str());
-    if mode == Some("--finite-inputs") {
+    if matches!(mode, Some("--finite-inputs" | "--finite-check")) {
         let (Some(root), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);
         };
-        if let Err(e) = finite::write(Path::new(&root)) {
+        let result = if mode == Some("--finite-inputs") {
+            finite::write(Path::new(&root)).map_err(|e| e.to_string())
+        } else {
+            finite::verify(Path::new(&root))
+        };
+        if let Err(e) = result {
             eprintln!("{e}");
             return ExitCode::FAILURE;
         }

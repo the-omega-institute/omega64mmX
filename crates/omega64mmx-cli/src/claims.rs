@@ -1,4 +1,31 @@
-use omega64mmx_core::claims::{check_equivalence, DomainError};
+use omega64mmx_core::claims::{check_equivalence, first_mismatch, DomainError};
+
+// verus-boundary 6e7113b46f86b71d9eaa5d750adadfb83299bba20446e1f1b8727124382c1fd5 Validates the receiver's explicit iterator for range, repetition, and coverage before handing its word to the core.
+pub(super) fn cover_points(
+    width: u8,
+    points: impl IntoIterator<Item = u64>,
+) -> Result<u64, String> {
+    if !(1..=6).contains(&width) {
+        return Err(format!("unsupported domain width {width}"));
+    }
+    let size = 1u64 << width;
+    let universe = u64::MAX >> (64 - size);
+    let mut covered = 0;
+    for point in points {
+        if point >= size {
+            return Err(format!("domain point {point} outside {width}-bit domain"));
+        }
+        let bit = 1u64 << point;
+        if covered & bit != 0 {
+            return Err(format!("duplicate domain point {point}"));
+        }
+        covered |= bit;
+    }
+    if let Some(point) = first_mismatch(covered, universe) {
+        return Err(format!("missing domain point {point}"));
+    }
+    Ok(covered)
+}
 
 // Exact graph premises of file::section_38_25 at k=49 and k=60.
 // The receiver fixes these independently of both the source and its goals.
