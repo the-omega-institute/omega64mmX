@@ -3,8 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-# Fill with the adopted, merged omega64lang commit.
-compiler=
+compiler=f78de25d2029b490adb7175f2796e5d29e2723f6
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
