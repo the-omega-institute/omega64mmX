@@ -340,3 +340,20 @@ run_rewire() {
     printf "\\$(printf '%03o' "$(($2%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
     checked=$((checked+1))
 }
+
+# libtest also succeeds when the filter selects nothing.
+check_genesis_reference() (
+    name=genesis_reference_checks_each_body_and_its_source
+    status=0
+    output=$("$1" --exact "$name" --format pretty --color=never) || status=$?
+    printf '%s\n' "$output"
+    [ "$status" = 0 ] || exit "$status"
+    case "
+$output
+" in
+        *"
+test $name ... ok
+"*) ;;
+        *) exit 1 ;;
+    esac
+)

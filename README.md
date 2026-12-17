@@ -317,9 +317,13 @@ target and proof. Exit 0 requires both to succeed and the proof to have
 exactly two theorems per source row.
 
 The registered core check proves the success equivalence of `pair_results`.
-[verify.sh](verify.sh) uses jq on locked Cargo metadata to locate the
-actual MM0 library, verifies both libraries and imports their contracts
-to check the joint assertion on the returned verdict. This establishes
+[verify.sh](verify.sh) reads the source and rlib paths from one
+locked Cargo release artifact. It links the upstream genesis reference
+test to that rlib, then requires the exact test to run and pass. This checks
+the fixed tables with an independent meet proof for this build. A missing,
+ignored or renamed test fails the check. Verus verifies the two libraries
+and imports their contracts to check the joint assertion on the returned
+verdict. This establishes
 `bound_graph` and `checked` for the same target and the compiled genesis.
 File selection, the producer's parser and emitter, compilation of every
 valid input, the link to the checker's internal column layout and archive

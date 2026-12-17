@@ -136,4 +136,4 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 
 命令行只读一次目标。`check_graph` 逐行核对源码与目标。`verify_strict` 只接收创世规格、同一份目标和不超过 32 MiB 的 MMB。双方都通过且定理数恰好是行数的两倍，才会返回成功。
 
-Verus 在接收端证明配对判决的充要条件。`verify.sh` 从 Cargo 锁定的依赖取得实际内核，分别验证两个库并导入它们的契约，检查[接收入口](crates/omega64mmx-cli/src/joint.rs)返回时的联合断言。成功能推出同一目标满足 `bound_graph` 与 `checked`，且创世规格与内置字节相同。文件选择、生产编译器的解析和生成、所有有效输入的可编译性、内部列布局对应以及交付包采用仍待证明或验收。这里固定的是核验候选提交，冻结状态不变。
+Verus 在接收端证明配对判决的充要条件。`verify.sh` 从同一条 Cargo 发布产物记录取得内核源码和库文件，把上游参考用例链接到这份库，用独立的 meet 证明核对固定创世表。用例缺失、改名或被忽略都判失败。Verus 分别验证两个库并导入它们的契约，检查[接收入口](crates/omega64mmx-cli/src/joint.rs)返回时的联合断言。成功能推出同一目标满足 `bound_graph` 与 `checked`，且创世规格与内置字节相同。文件选择、生产编译器的解析和生成、所有有效输入的可编译性、内部列布局对应以及交付包采用仍待证明或验收。这里固定的是核验候选提交，冻结状态不变。

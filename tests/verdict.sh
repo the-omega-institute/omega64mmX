@@ -212,7 +212,7 @@ B compiler identity changed during invocation' ] || exit 1
             while IFS= read -r line; do
                 case "$line" in
                     'rem 64 8 0 8') line='rem 64 8 0 0' ;;
-                    'mod 64 8 0 0') line='mod 64 8 0 8' ;;
+                    'mod 64 8 0 0') printf '%s\n' 'mod 64 8 0 8'; break ;;
                 esac
                 printf '%s\n' "$line"
             done < "$expected"
@@ -305,5 +305,31 @@ rustc' ]; else [ "$report" = audit ]; fi
         status=0
         report=$(compile_rust '/a b.rs' /bin/out /source /goal) || status=$?
         [ "$status" = 125 ] && [ -z "$report" ] || exit 1
+    done
+)
+
+# libtest returns success even when an exact filter selects no cases.
+(
+    reference_runner() {
+        [ "$#" = 5 ] && [ "$1 $2 $3 $4 $5" = '--exact genesis_reference_checks_each_body_and_its_source --format pretty --color=never' ] || return 97
+        printf '%s\n' "$output"
+        return "$runner_exit"
+    }
+    pass='test genesis_reference_checks_each_body_and_its_source ... ok'
+    for scenario in valid missing wrong ignored failed timeout; do
+        runner_exit=0
+        output=$pass
+        expected=1
+        case "$scenario" in
+            valid) expected=0 ;;
+            missing) output='running 0 tests' ;;
+            wrong) output='test different ... ok' ;;
+            ignored) output='test genesis_reference_checks_each_body_and_its_source ... ignored' ;;
+            failed) runner_exit=101; expected=101 ;;
+            timeout) runner_exit=124; expected=124 ;;
+        esac
+        status=0
+        report=$(check_genesis_reference reference_runner) || status=$?
+        [ "$status" = "$expected" ] && [ "$report" = "$output" ] || exit 1
     done
 )

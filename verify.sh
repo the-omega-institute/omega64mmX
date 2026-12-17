@@ -7,17 +7,28 @@ case "$#:${1-}" in
 esac
 sh tests/verdict.sh
 cargo test --locked --workspace
-cargo build --release --locked --workspace
 # Export both actual libraries for the protocol call. The standalone core
 # check has no --export, and its rlib alone does not carry Verus contracts.
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-cargo metadata --locked --format-version 1 > "$dir/metadata.json"
-kernel=$(jq -er '
-    [.packages[] | select(.name == "omega64mm0-core") | .targets[]
-     | select(.kind == ["lib"]) | .src_path]
-    | if length == 1 then .[0] else error("expected one MM0 library") end
-' "$dir/metadata.json")
+. ./checks/verdict.sh
+cargo build --release --locked --workspace --message-format=json-render-diagnostics > "$dir/release.json"
+artifact() {
+    jq -ser --arg field "$1" '
+        [.[] | select(.reason == "compiler-artifact" and
+            .target.name == "omega64mm0_core" and .target.kind == ["lib"])]
+        | if length == 1 then .[0] else error("expected one built MM0 library") end
+        | if $field == "source" then .target.src_path else
+            [.filenames[] | select(endswith(".rlib"))]
+            | if length == 1 then .[0] else error("expected one MM0 rlib") end end
+    ' "$dir/release.json"
+}
+kernel=$(artifact source)
+library=$(artifact library)
+# Link the independent meet proof to the receiver's release artifact.
+rustc --edition=2021 --test "${kernel%/src/lib.rs}/tests/cases.rs" \
+    --extern "omega64mm0_core=$library" -o "$dir/reference"
+check_genesis_reference "$dir/reference"
 prove() {
     .chrono-harness/bin/verus --crate-type=lib --edition=2021 --no-cheating \
         --no-external-by-default --num-threads 2 --compile "$@"
