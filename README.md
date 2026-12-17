@@ -325,6 +325,15 @@ ignored or renamed test fails the check. Verus verifies the two libraries
 and imports their contracts to check the joint assertion on the returned
 verdict. This establishes
 `bound_graph` and `checked` for the same target and the compiled genesis.
+For every valid parse of those source bytes, one sequence of strictly
+increasing offsets partitions the target after genesis into consecutive
+witness and sound pairs, all the way to EOF. Each pair uses the same
+64 columns. The receiver's bit shifts agree with the kernel's successive
+division by two. The 65 flags start at zero and connect each column to
+the next. The input and output slots satisfy the kernel's column equations.
+This statement concerns the receiver's serialization. Identifying each
+slice with the corresponding internal MM0 row remains open.
+
 File selection, the producer's parser and emitter, compilation of every
 valid input, the link to the checker's internal column layout and archive
 adoption remain open. The candidate pin grants no freeze status.
