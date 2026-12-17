@@ -112,14 +112,16 @@ replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
 independent Rust replay of these concrete inputs.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/58e0ca05f807ecb8a49e0cc674437a46d6b04d9e/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/530d94cf379514a612d7e99cb2019195b661175b/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/58e0ca05f807ecb8a49e0cc674437a46d6b04d9e/crates/omega64lang-core/src/business_render.rs)
-binds each parsed operand to the checked entry bytes. The auditor also
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/530d94cf379514a612d7e99cb2019195b661175b/crates/omega64lang-core/src/business_render.rs)
+proves that the complete Rust file consists of the receiver's prefix up to
+the unique entry in the reference file and the exact statements for the
+parsed operands. The auditor also
 reconstructs the runtime from the pinned `.o64` predicates, machine and
 row wrapper, then compares it with both the generated Rust and the verified
 implementation. Input parsing, field extraction, runtime reconstruction and
