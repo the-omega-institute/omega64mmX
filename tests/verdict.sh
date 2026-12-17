@@ -77,3 +77,131 @@ rewire_cases full check_case
 positions=0 total=0 last_pos=0
 rewire_cases sample check_case
 [ "$positions" = 8 ] && [ "$total" = 8 ] || exit 1
+
+# Bootstrap tests intercept external commands. They exercise dispatch and
+# rejection behavior without constructing compiler deliverables.
+(
+
+    hash=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    delivery_manifest() {
+        for path in B/compiler B/program.rs B/program.nodes C/compiler C/program.rs C/program.nodes D/program.rs D/program.nodes compiler.o64; do
+            [ "$path" != "${omit:-}" ] || continue
+            printf '%s  %s\n' "$hash" "$path"
+        done
+        [ -z "${extra:-}" ] || printf '%s  %s\n' "$hash" "$extra"
+    }
+    delivery_manifest | bootstrap_manifest
+    omit=C/compiler
+    if delivery_manifest | bootstrap_manifest; then exit 1; fi
+    omit=
+    for extra in B/compiler ../compiler B/../compiler arbitrary 'B/compiler B/program.rs'; do
+        if delivery_manifest | bootstrap_manifest; then exit 1; fi
+    done
+    extra=
+    kernel=frozen-kernel
+    tag=285211a729b2eb6c3c6dc62510348105273ae7ab
+    provenance() {
+        printf 'kernel %s\ntag %s\nsource %s\nseed %s\nrustc 1.100.1\n' "$1" "$tag" "$hash" "$hash"
+    }
+    provenance "$kernel" | bootstrap_provenance "$hash" 'rustc 1.100.1'
+    if provenance stale | bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
+    if provenance "$kernel" | bootstrap_provenance "$hash" 'rustc 1.100.2'; then exit 1; fi
+    if { provenance "$kernel"; printf 'tag %s\n' "$tag"; } |
+        bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
+    hash=not-a-digest
+    if delivery_manifest | bootstrap_manifest; then exit 1; fi
+
+    generation=B boot_compiler='/stage B/compiler' boot_digest=pinned
+    boot_log=/dev/null
+    work=$PWD
+    bootstrap_executable_digest() { [ "$1" = "$boot_compiler" ] && printf '%s\n' "$binary_digest"; }
+    sha256sum() { [ "$*" = '/source with space.o64 /fixed/genesis.mm0' ]; }
+    timeout() {
+        [ "$*" = '-k 2 30 env -i LC_ALL=C PATH= /stage B/compiler /source with space.o64 /fixed/genesis.mm0 /output B' ] &&
+            [ "$8" = "$boot_compiler" ] && [ "$9" = '/source with space.o64' ] || return 98
+        [ "$PWD" = "$work" ] && [ "$(ulimit -f)" = 131072 ] || return 97
+        if IFS= read -r unexpected; then return 96; fi
+        printf 'compiler output\n'
+        printf 'compiler diagnostic\n' >&2
+        return "$mock_exit"
+    }
+    binary_digest=pinned
+    for mock_exit in 0 1 124 137; do
+        status=0
+        report=$(compile_input '/source with space.o64' /fixed/genesis.mm0 '/output B' 2>&1) || status=$?
+        [ "$status" = "$mock_exit" ] && [ "$report" = 'compiler output
+compiler diagnostic' ] || exit 1
+    done
+    binary_digest=changed
+    status=0
+    report=$(compile_input '/source with space.o64' /fixed/genesis.mm0 '/output B' 2>&1) || status=$?
+    [ "$status" = 125 ] && [ "$report" = 'B compiler identity changed before invocation' ] || exit 1
+
+    bootstrap_executable_digest() { [ "$1" = "$boot_compiler" ] && IFS= read -r observed <&3 && printf '%s\n' "$observed"; }
+    mock_exit=1
+    status=0
+    report=$(compile_input '/source with space.o64' /fixed/genesis.mm0 '/output B' 2>&1 3<<'EOF'
+pinned
+substituted
+EOF
+    ) || status=$?
+    [ "$status" = 125 ] && [ "$report" = 'compiler output
+compiler diagnostic
+B compiler identity changed during invocation' ] || exit 1
+
+    (
+        genesis=/fixed/genesis.mm0
+        work=/dev/null
+        compile_input() {
+            [ "$#" = 3 ] && [ "$1" = '/reject case.o64' ] && [ "$2" = "$genesis" ] &&
+                [ "$3" = "$work/reject-case" ] || return 98
+            printf '%s\n' "$message" >&2
+            return "$mock_exit"
+        }
+        message='parse rejected'
+        mock_exit=1
+        expect_compiler_rejection case 'parse rejected' '/reject case.o64' > /dev/null
+        for mock_exit in 0 124 125 137; do
+            if expect_compiler_rejection case 'parse rejected' '/reject case.o64' > /dev/null 2>&1; then exit 1; fi
+        done
+        mock_exit=1
+        message='unrelated failure'
+        if expect_compiler_rejection case 'parse rejected' '/reject case.o64' > /dev/null 2>&1; then exit 1; fi
+    )
+
+    expected=tests/ch38.goal
+    for generation in B C; do
+        status=0
+        report=$(check_remainders "$expected" < "$expected" 2>&1) || status=$?
+        [ "$status" = 0 ] && [ -z "$report" ] || exit 1
+        status=0
+        report=$( (
+            while IFS= read -r line; do
+                case "$line" in
+                    'rem 64 8 0 8') line='rem 64 8 0 0' ;;
+                    'mod 64 8 0 0') line='mod 64 8 0 8' ;;
+                esac
+                printf '%s\n' "$line"
+            done < "$expected"
+        ) | check_remainders "$expected" 2>&1) || status=$?
+        [ "$status" = 1 ] || exit 1
+        [ "$report" = "$generation goal row 21 (source line 26): expected rem 64 8 0 8; got rem 64 8 0 0
+$generation goal row 29 (source line 35): expected mod 64 8 0 0; got mod 64 8 0 8" ] || exit 1
+    done
+
+    simulated_generation() {
+        printf 'observe %s\n' "$1"
+        [ "$1" != B ] || (exit 124)
+        printf 'finished %s\n' "$1"
+    }
+    # Run outside a conditional so errexit behaves as in production.
+    result=$(run_bootstrap_pair simulated_generation; printf 'pair %s\n' "$pair_status")
+    [ "$result" = 'B started
+observe B
+B exit 124
+C started
+observe C
+finished C
+C exit 0
+pair 124' ] || exit 1
+)

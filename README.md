@@ -11,6 +11,12 @@ Run `sh verify.sh` on Linux with Rust, Cargo, Git, gcc, curl, tar and coreutils.
 [Replay](replay.sh) fetches the pinned [kernel](https://github.com/the-omega-institute/omega64mm0)
 and [compiler](https://github.com/the-omega-institute/omega64lang) and checks the reference MM0 source archive digest.
 Temporary files expire with this run. A nonzero exit rejects the replay.
+Use `sh replay.sh --bootstrap B1_DELIVERY NEW_DIR` with the trusted language
+bootstrap delivery to run B and C separately. The result saves both bundles,
+process records and verdicts. A replay receipt requires both runs to pass
+and both cross-generation bundle swaps to be rejected. The offline commands
+below verify the frozen baseline bundle.
+
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 The verifier obtains this repository and [manifest](spec/replay.sha256) separately.
 Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
