@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
 
 use omega64mmx_core::arithmetic_question::{
-    evaluate, graph_name, is_name, match_target, GraphOp, Operand, Operation, PairError, Question, TargetError,
+    is_name, match_target, Operation, PairError, Question, TargetError,
 };
 #[cfg(test)]
 use omega64mmx_core::arithmetic_question::columns;
-use std::borrow::Cow;
+use omega64mmx_core::arithmetic_source::{check_graph, Error, GraphError, Problem, LIMIT as MAX_QUESTIONS};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 #[cfg(test)]
@@ -17,17 +17,16 @@ use std::process::ExitCode;
 
 const SOURCE_LIMIT: usize = 512 * 1024;
 const TARGET_LIMIT: usize = 16 * 1024 * 1024;
-const MAX_QUESTIONS: usize = 4096;
 
 struct Request<'a> {
-    name: Cow<'a, str>,
+    name: &'a str,
     op: Operation,
     left: u64,
     right: u64,
     result: u64,
 }
 
-// verus-boundary 3e05422f63565c6633c84c2c0428cd160d06d69068c090d60a3357e8d4300156 将接收端控制的行转换为有序算术请求，拒绝非法名称、重复名称与超额输入。
+// verus-boundary 3fd7bc3dc9ea86fad41f08fe6471c5dc6a7f5294e0c1dfe37b2b0b4c5d5604de 将接收端控制的行转换为有序算术请求，拒绝非法名称、重复名称与超额输入。
 fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     let mut seen = BTreeSet::new();
     let mut selected = Vec::new();
@@ -49,7 +48,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
             _ => return Err(invalid()),
         };
         selected.push(Request {
-            name: Cow::Borrowed(name),
+            name,
             op,
             left: left.parse().map_err(|_| invalid())?,
             right: right.parse().map_err(|_| invalid())?,
@@ -62,87 +61,30 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary 26085fe74000469d044b487e16b8c010784e28e7ddf0b3137c9e54c85ed706fe 解析接收端槽中的十进制引用、十进制字面量或十六进制字面量。
-fn graph_operand(text: &str) -> Option<Operand> {
-    let (digits, radix, reference) = if let Some(digits) = text.strip_prefix('$') {
-        (digits, 10, true)
-    } else if let Some(digits) = text.strip_prefix("0x") {
-        (digits, 16, false)
-    } else {
-        (text, 10, false)
-    };
-    if !digits.bytes().all(|byte| byte.is_ascii_digit() || (radix == 16 && byte.is_ascii_hexdigit())) {
-        return None;
+// verus-boundary f21d370a5cb985c530ac9dfc3080976afbec2f8e32c27a6b3a3d9653eda3f9bd 显示已证解析器的物理行号及拒绝原因。
+fn source_error(Error { line, problem }: Error) -> String {
+    match problem {
+        Problem::Empty => "receiver source has no arithmetic rows".into(),
+        Problem::Size => "receiver source exceeds 524288 bytes".into(),
+        Problem::Limit => format!("receiver source row limit on line {line}"),
+        Problem::Operation => format!("unsupported receiver operation on line {line}"),
+        Problem::Operand(slot) => format!("invalid receiver operand {slot} on line {line}"),
+        Problem::Reference(slot) => format!("invalid receiver reference at operand {slot} on line {line}"),
+        Problem::Extra => format!("extra receiver operand on line {line}"),
+        Problem::Padding => format!("receiver operand 3 must be literal zero on line {line}"),
+        Problem::NegPadding => format!("receiver neg operand 2 must be literal zero on line {line}"),
     }
-    let word = u64::from_str_radix(digits, radix).ok()?;
-    Some(if reference { Operand::Prior(word) } else { Operand::Literal(word) })
 }
 
-// verus-boundary 9eb490e04dc556d4b9c21dd789dcde12f211fd8bb6c685c4233de49f2460e8b6 从独立源码提取原槽和引用标志，将已解析的操作数送给已证求值函数，保留物理行的诊断。
-fn graph_requests(source: &str) -> Result<Vec<Request<'_>>, String> {
-    let mut selected = Vec::new();
-    let mut prior = Vec::new();
-    for (index, line) in source.lines().enumerate() {
-        let code = line.split('#').next().unwrap_or_default();
-        let mut fields = code.split_ascii_whitespace();
-        let Some(mnemonic) = fields.next() else { continue };
-        let row = selected.len();
-        let line = index + 1;
-        if row == MAX_QUESTIONS {
-            return Err(format!("receiver source row limit on line {line}"));
-        }
-        let op = match mnemonic {
-            "plus" => GraphOp::Plus,
-            "minus" => GraphOp::Minus,
-            "neg" => GraphOp::Neg,
-            _ => return Err(format!("unsupported receiver operation on line {line}")),
-        };
-        let mut slots = [Operand::Literal(0); 3];
-        for (slot, operand) in slots.iter_mut().enumerate() {
-            let word = fields.next().and_then(graph_operand)
-                .ok_or_else(|| format!("invalid receiver operand {} on line {line}", slot + 1))?;
-            if matches!(word, Operand::Prior(n) if n >= row as u64) {
-                return Err(format!("invalid receiver reference at operand {} on line {line}", slot + 1));
-            }
-            *operand = word;
-        }
-        if fields.next().is_some() {
-            return Err(format!("extra receiver operand on line {line}"));
-        }
-        if !matches!(slots[2], Operand::Literal(0)) {
-            return Err(format!("receiver operand 3 must be literal zero on line {line}"));
-        }
-        let value = evaluate(op, slots[0], slots[1], &prior)
-            .ok_or_else(|| format!("receiver neg operand 2 must be literal zero on line {line}"))?;
-        let name = String::from_utf8(graph_name(row as u64, op, slots[0], slots[1]))
-            .map_err(|_| format!("invalid receiver name on line {line}"))?;
-        selected.push(Request {
-            name: Cow::Owned(name),
-            op: value.operation,
-            left: value.left,
-            right: value.right,
-            result: value.result,
-        });
-        prior.push(value.result);
-    }
-    if selected.is_empty() {
-        return Err("receiver source has no arithmetic rows".into());
-    }
-    Ok(selected)
-}
-
-// verus-boundary b7d1f3ce9f219bc554dfa5688ec99bcfcc35cd630e356e3f35db2530a54432b0 借用请求名和字段，调用已证的整份目标检查，将错误行和相对位置转成 CLI 诊断。
-fn check_requests(genesis: &[u8], selected: &[Request<'_>], target: &[u8]) -> Result<usize, String> {
-    let questions: Vec<_> = selected.iter().map(|r| Question {
-        name: r.name.as_bytes(), op: r.op, left: r.left, right: r.right, result: r.result,
-    }).collect();
-    match_target(genesis, &questions, target).map_err(|error| match error {
+// verus-boundary fd4c328821f9f43de3b7ffc2d8aa313af9127ae4839d264181453371e7a53719 由核验器的行号取诊断用的题名，显示目标文件的首差位置。
+fn target_error(error: TargetError, name_at: impl FnOnce(usize) -> String) -> String {
+    match error {
         TargetError::InvalidGenesis => "invalid receiver genesis".into(),
         TargetError::Empty => "receiver requests are empty".into(),
         TargetError::Genesis(at) => format!("target MM0 genesis differs at byte {at}"),
         TargetError::Trailing(at) => format!("target MM0 trailing bytes at byte {at}"),
         TargetError::Pair { row, start, error } => {
-            let name = &selected[row].name;
+            let name = name_at(row);
             match error {
                 PairError::Name => format!("invalid receiver name on row {row}"),
                 PairError::Arithmetic => format!("receiver request {name}: result disagrees with arithmetic"),
@@ -152,7 +94,16 @@ fn check_requests(genesis: &[u8], selected: &[Request<'_>], target: &[u8]) -> Re
                 }
             }
         }
-    })
+    }
+}
+
+// verus-boundary 572eef5f88ce06260bc85ccca0922eb6c2daeafa88d286759d9df193c58d661f 借用请求名和字段，调用已证的整份目标检查，将错误行和相对位置转成 CLI 诊断。
+fn check_requests(genesis: &[u8], selected: &[Request<'_>], target: &[u8]) -> Result<usize, String> {
+    let questions: Vec<_> = selected.iter().map(|r| Question {
+        name: r.name.as_bytes(), op: r.op, left: r.left, right: r.right, result: r.result,
+    }).collect();
+    match_target(genesis, &questions, target)
+        .map_err(|e| target_error(e, |row| selected[row].name.into()))
 }
 
 // verus-boundary 56e3d7554e03734bec37f5ac1e33ed947ff26a3cb3ea24f2bb9d8a5c68c39b78 将接收方字面请求转换后的记录传给 MM0 字节核对入口。
@@ -160,9 +111,12 @@ fn check(genesis: &[u8], request_text: &str, target: &[u8]) -> Result<usize, Str
     check_requests(genesis, &requests(request_text)?, target)
 }
 
-// verus-boundary 7677f8a7f7560e9dd36bc4bc894478dade8c562229a7ec48e3acfdf79fd652f9 将接收方图源码转换后的记录传给同一个 MM0 字节核对入口。
+// verus-boundary 34b2c948c241153e6e3ef8f3b2d7de4b2dc2b1fa9a2d0a712e8b0e262bc21f42 直接转交原始源码、创世规格和完整目标，转换核验错误以便命令行显示。
 fn check_o64(genesis: &[u8], source: &str, target: &[u8]) -> Result<usize, String> {
-    check_requests(genesis, &graph_requests(source)?, target)
+    check_graph(genesis, source.as_bytes(), target).map_err(|err| match err {
+        GraphError::Source(e) => source_error(e),
+        GraphError::Target(e, rows) => target_error(e, |i| String::from_utf8_lossy(&rows[i].name).into_owned()),
+    })
 }
 
 // verus-boundary ec7a86865c3d983e6f68b0cadfd424b9e2d5b436d088f6b12ec2f8957f1fbf73 读取指定文件至多 limit + 1 字节，把 I/O 和超量转成独立错误。
@@ -290,13 +244,13 @@ fn graph_checks_raw_wiring_even_when_both_prior_words_are_zero() {
 fn graph_keeps_physical_lines_and_semantic_slots_distinct() {
     let input = "# heading\r\n\nplus\t0xFFFFffffFFFFffff\x0c01 0 # wraps\r\n\
                  minus $00 1 0\nneg $1 0 0";
-    let rows = graph_requests(input).unwrap();
+    let rows = omega64mmx_core::arithmetic_source::parse(input.as_bytes()).unwrap();
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0].name, "row0op22ref0x18446744073709551615y1z0");
+    assert_eq!(rows[0].name, b"row0op22ref0x18446744073709551615y1z0");
     assert_eq!(rows[0].result, 0);
-    assert_eq!(rows[1].name, "row1op24ref1x0y1z0");
+    assert_eq!(rows[1].name, b"row1op24ref1x0y1z0");
     assert_eq!(rows[1].result, u64::MAX);
-    assert_eq!(rows[2].name, "row2op32ref1x1y0z0");
+    assert_eq!(rows[2].name, b"row2op32ref1x1y0z0");
     assert_eq!(rows[2].op, Operation::Sub);
     assert_eq!((rows[2].left, rows[2].right, rows[2].result), (0, u64::MAX, 1));
 }
@@ -314,11 +268,11 @@ fn graph_rejects_out_of_range_references_and_nonzero_padding() {
         ("plus 0 0 0 0", "extra receiver operand"),
         ("# empty", "no arithmetic rows"),
     ] {
-        let Err(error) = graph_requests(source) else { panic!("accepted {source}") };
+        let error = check_o64(b"fixed\n", source, b"").unwrap_err();
         assert!(error.contains(message), "{error}");
     }
     let source = "plus 0 0 0\n".repeat(MAX_QUESTIONS);
-    assert_eq!(graph_requests(&source).unwrap().len(), MAX_QUESTIONS);
-    let Err(error) = graph_requests(&(source + "plus 0 0 0")) else { panic!("accepted extra row") };
+    assert_eq!(omega64mmx_core::arithmetic_source::parse(source.as_bytes()).unwrap().len(), MAX_QUESTIONS);
+    let Err(error) = check_o64(b"fixed\n", &(source + "plus 0 0 0"), b"") else { panic!("accepted extra row") };
     assert!(error.contains("line 4097"), "{error}");
 }
