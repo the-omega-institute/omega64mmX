@@ -286,7 +286,21 @@ For these three operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
-the literal or reference tag. Parsing, the CLI's choice of fields,
-correspondence to the kernel's internal layout and reuse of identical files
-across commands remain outside the proof. Tests compare real generator output and reject
-swapped references even when both earlier results are zero.
+the literal or reference tag.
+
+In graph mode the CLI validates UTF-8 and passes the original source bytes
+to [check_graph](crates/omega64mmx-core/src/arithmetic_source.rs). Verus
+proves that success accounts for every source line and matches exactly
+the supplied genesis and all ordered theorem pairs through EOF. Blank lines
+and comments contribute no results. The source relation checks each numeric
+token against its mathematical value, resolves references from earlier
+results and requires every unused slot to be a literal zero. The
+`recover_questions` theorem shows that any valid parse of the same
+source bytes yields the same row count, names, operations, inputs and
+results for the matching target. The receiver checks padding in operand
+order before reporting extra fields.
+
+This is a receiver success theorem. It does not prove that compilation
+succeeds for every valid source. File selection, the producer's own parser
+and emitter, the kernel's internal layout and reuse of identical bytes across
+commands still need independent evidence.

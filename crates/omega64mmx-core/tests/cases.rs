@@ -634,3 +634,28 @@ fn identity_preserves_slots_and_reference_mask() {
     assert_eq!(graph_name(2, Plus, Prior(0), Prior(1)), b"row2op22ref3x0y1z0");
     assert_ne!(graph_name(2, Plus, Prior(0), Prior(1)), graph_name(2, Plus, Prior(1), Prior(0)));
 }
+
+#[test]
+fn raw_graph_bytes_bind_the_arithmetic_target() {
+    use omega64mmx_core::arithmetic_source::{check_graph, parse};
+    let genesis = b"fixed\n";
+    let source = b"# first\r\n\x0cplus\t0x00 000 0#skip\n\nneg $00 0 0";
+    let row = |s: &str, op: &str| {
+        let p = " ok".repeat(64);
+        let a = " ( sum000 ok bad )".repeat(64);
+        let b = format!(" ( {op}000 ok bad bad bad )").repeat(64);
+        format!("theorem {s}_witness: $ board{p} $ > $ board{a} $;\ntheorem {s}_sound: $ board{p} $ > $ board{b} $;\n")
+    };
+    let first = row("row0op22ref0x0y0z0", "add");
+    let second = row("row1op32ref1x0y0z0", "sub");
+    let target = format!("fixed\n{first}{second}");
+    assert_eq!(check_graph(genesis, source, target.as_bytes()).unwrap(), 2);
+    assert!(check_graph(genesis, b"plus 0 0 0\nneg 0 0 0", target.as_bytes()).is_err());
+    assert!(check_graph(genesis, source, format!("fixed\n{second}{first}").as_bytes()).is_err());
+    assert!(check_graph(genesis, source, format!("{target}\n").as_bytes()).is_err());
+    assert!(parse(b"minus 18446744073709551615 0xFFFFFFFFFFFFFFFF 0").is_ok());
+    for text in ["plus 18446744073709551616 0 0", "plus 0x 1 0", "plus $ 0 0",
+                 "plus $0x0 0 0", "plus 1\x0b0 0", "plus 0 0#missing", "plus 0 0 0\nneg 0 0 $0"] {
+        assert!(parse(text.as_bytes()).is_err(), "{text}");
+    }
+}
