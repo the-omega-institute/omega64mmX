@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use omega64mmx_core::claims::{decreases, hit_descends};
+use omega64mmx_core::claims::{decreases, packed_rank as rank, ranked_transition};
 
 // The caller supplies independent rules and runs the existing frozen proof
 // checks. This module checks the source, resolved rows and ordered control
@@ -215,11 +215,6 @@ fn lanes(word: u64) -> [u64; 6] {
     std::array::from_fn(|lane| (word >> (10 * lane)) & 1023)
 }
 
-// verus-boundary 72b659018dfb25a0aa99545d1e251c2be38b2d9f4f083cce4fbb915032c61970 Converts the six packed exponents to the scalar sum consumed by the rank contracts.
-fn rank(word: u64) -> u64 {
-    lanes(word).into_iter().sum()
-}
-
 // The supplied state and rule have already passed the six-lane domain check.
 // A global miss cancels every lane update, including an apparent overflow.
 // verus-boundary bb2a3fe66628d0b614c2c7dbec8631adfffc64f49e79475506518b761a19a154 Replays the finite packed-lane transition from parsed words. Frozen K5 certificates independently check the submitted observations.
@@ -270,7 +265,7 @@ fn check_index_start(
     Ok(())
 }
 
-// verus-boundary c9ea9ec56d39d664742be5802c9eed10ae54b8687033a37e58dbc6d87c350fa8 Replays bounded segment files with independent arithmetic, applies the scalar progress contracts and reports source positions. File parsing and replay control are outside those contracts.
+// verus-boundary a027c5ac6ae153f37e4d9561d9b900fb5a417590facf38ea4d04869da1672070 Replays bounded segment files with independent arithmetic, applies the scalar progress contracts and reports source positions. File parsing and replay control are outside those contracts.
 pub(crate) fn verify(dir: &Path, rules: &str) -> Result<(), String> {
     let (mut state, rules) = parse_rules(rules)?;
     let mut index = Witness::open(dir.join("trajectory"))?;
@@ -317,8 +312,7 @@ pub(crate) fn verify(dir: &Path, rules: &str) -> Result<(), String> {
                     ));
                 }
                 rows.check(true, state, rule, next)?;
-                if ranked && !hit_descends(rank(state), rank(next), rank(rule.add), rank(rule.need))
-                {
+                if ranked && !ranked_transition(state, next, rule.add, rule.need) {
                     return Err(format!(
                         "part{part}.o64:{}: step did not reduce rank",
                         rows.row

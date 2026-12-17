@@ -80,6 +80,23 @@ history test assumes three equally weighted six-bit indices. An address
 in two three-bit blocks changes under Morton interleaving (56 maps to 42,
 42 maps to 38).
 
+The producer calls `--finite-inputs` and later `--finite-check` on the
+3,026-row batch. The receiver fixes the function, operands and output rows.
+It requires all 64 addresses exactly once, with bit zero first. Applying the
+four constraints B0=0, B0=0, B1=0, B0=1 retains 32, 32, 16, 0 points.
+An empty intersection cannot certify a nonempty claim. Recompiling a
+constant-false violation predicate can give a valid certificate for a
+different question. The receiver rejects that substitution at row 3001.
+The 48-point example excludes low bits 11. The size formula 2^(6-k) applies
+to consistent affine systems of rank k.
+
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/49b91b1b16f2af3156c7473266eaf4f846efffd2/crates/omega64lang-core/src/native_proof.rs)
+covers the generated validity and arithmetic of opcodes 11, 12, 30 and 31.
+Runtime extraction, printing and tools remain external. For a successful
+ranked step the local core proves the six lane equations, header preservation
+and strict decrease of their sum. A miss decreases the remaining scan length.
+The independent replay and frozen checks bind this measure to the actual trace.
+
 ## Two selectors for 42
 
 The research checker keeps all 75 rows and their reference indices from the book

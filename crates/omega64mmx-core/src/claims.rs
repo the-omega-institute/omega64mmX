@@ -150,3 +150,80 @@ pub fn check_equivalence(
     }
     result
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn exponent(w: u64, i: u32) -> u64 {
+    (w >> (10*i)) & 1023
+}
+
+pub open spec fn weight(w: u64) -> int {
+    exponent(w, 0) as int + exponent(w, 1) + exponent(w, 2)
+        + exponent(w, 3) + exponent(w, 4) + exponent(w, 5)
+}
+
+pub open spec fn lane_step(before: u64, after: u64, add: u64, need: u64, i: u32) -> bool {
+    &&& exponent(before, i) <= 511
+    &&& exponent(after, i) <= 511
+    &&& exponent(add, i) <= 511
+    &&& exponent(need, i) <= exponent(before, i)
+    &&& exponent(after, i) as int + exponent(need, i) == exponent(before, i) as int + exponent(add, i)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(v =>
+    requires i < 6,
+    ensures v == exponent(w, i), v <= 1023,
+))]
+fn lane_value(w: u64, i: u32) -> u64 {
+    let v = (w >> (10 * i)) & 1023;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(v <= 1023) by(bit_vector) requires v == (w >> (10 * i)) & 1023; }
+    v
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(v =>
+    ensures v as int == weight(w), v <= 6138,
+))]
+pub fn packed_rank(w: u64) -> u64 {
+    lane_value(w, 0)
+        + lane_value(w, 1)
+        + lane_value(w, 2)
+        + lane_value(w, 3)
+        + lane_value(w, 4)
+        + lane_value(w, 5)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures ok ==> weight(after) < weight(before),
+        ok ==> before >> 60 == after >> 60 && add >> 60 == 0 && need >> 60 == 0,
+        ok ==> forall |i:u32| i<6 ==> lane_step(before, after, add, need, i),
+))]
+pub fn ranked_transition(before: u64, after: u64, add: u64, need: u64) -> bool {
+    if before >> 60 != after >> 60 || add >> 60 != 0 || need >> 60 != 0 {
+        return false;
+    }
+    let mut i = 0u32;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i<=6, forall |j:u32| j<i ==> lane_step(before, after, add, need, j),
+        decreases 6-i,
+    ))]
+    while i < 6 {
+        let b = lane_value(before, i);
+        let a = lane_value(after, i);
+        let inc = lane_value(add, i);
+        let dec = lane_value(need, i);
+        if b > 511 || a > 511 || inc > 511 || dec > b || a + dec != b + inc {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(lane_step(before, after, add, need, i)); }
+        i += 1;
+    }
+    hit_descends(
+        packed_rank(before),
+        packed_rank(after),
+        packed_rank(add),
+        packed_rank(need),
+    )
+}
