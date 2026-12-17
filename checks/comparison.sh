@@ -44,6 +44,40 @@ fi
 cmp "$control/program.mmb" "$changed"
 printf 'paired MMB rejections %s\n' "$checked"
 
+# Exercise the premise and the proof separately from the 16,384 result edits.
+# The four-row digest above fixes both instruction streams and their offsets.
+reject_selector_proof() {
+    expect_failure "$1-rust" 1 "$2" omega64mm0-cli --selectors \
+        "$control.o64" "$control.goal" "$control/program.mm0" "$changed"
+    expect_failure "$1-c" "$3" "$4" mm0-c "$changed" < "$control/program.mm0"
+}
+change_instruction() {
+    cp "$control/program.mmb" "$changed"
+    printf '%b' "$2" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none
+}
+# End the first unifier before UHyp, refer past the proof heap, then
+# replace Cong with Refl on two distinct boards. Each starts from the control.
+change_instruction 52466 '\000'
+reject_selector_proof absent-hyp 'invalid MMB command' 255 'ucmd: CCF2: End
+
+unfinished hypothesis stack'
+change_instruction 60113 '\004'
+reject_selector_proof stale-ref 'MMB stale reference' 255 'cmd: EAD0: Ref 4
+
+bad ref step'
+change_instruction 60431 '\030'
+reject_selector_proof false-refl 'MMB expression mismatch' 255 'cmd: EC0F: Refl
+
+Refl unify failure'
+
+# A missing MM1 proof can leave a binary behind even when -W fails.
+sed "/^pub theorem row0op15ref0x1y0z0 /s/ = 'h;/;/" "$control/program.mm1" > "$work/unproved.mm1"
+changed="$work/unproved.mmb"
+expect_failure unproved-compile 1 'theorem declaration missing value' \
+    "$mm1" compile -W -s "$work/unproved.mm1" "$changed"
+reject_selector_proof unproved 'invalid MMB command' 3 'at EA84: stmt uses sorry
+error: some theorems used sorry'
+
 # Output 56 of the transpose must select input 7. Change the fixed projection
 # while keeping the actual 128 -> 2^56 -> 128 goals and all applications.
 for ext in mm0 mm1; do

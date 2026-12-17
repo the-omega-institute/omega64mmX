@@ -58,6 +58,12 @@ Default replay checks the first and last positions of each row. The K3
 corpus exercises result-term binding in the binary declaration stream.
 It is separate from native errors, other command classes and performance tests.
 
+Four additional cases use the same selector control. End the first declaration
+before its hypothesis, read an unallocated proof slot, claim reflexivity for
+distinct boards, or omit the first MM1 proof. The last case checks the binary
+left by a failed strict compilation. Rust and C must both reject each case.
+The C diagnostic must identify the expected instruction or statement.
+
 The default replay and export use sed, GNU timeout and dd for
 [production comparisons](checks/comparison.sh). Four substituted MM0
 statements go to both checkers with the original target and original MMB.
