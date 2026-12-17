@@ -593,3 +593,33 @@ fn carry_and_borrow_columns_cover_every_bit() {
         }
     }
 }
+
+#[test]
+fn arithmetic_pair_reports_the_first_changed_or_missing_byte() {
+    use omega64mmx_core::arithmetic_question::{match_pair, Operation, PairError};
+    // 0 - 1 keeps the borrow set from the second bit through the last column.
+    let board = " ok".repeat(64);
+    let sum = " ( sum010 bad ok )".to_owned() + &" ( sum001 bad ok )".repeat(63);
+    let sub = " ( sub010 bad bad bad ok )".to_owned() + &" ( sub001 bad bad bad ok )".repeat(63);
+    let a = format!("theorem probe_witness: $ board{board} $ > $ board{sum} $;\n");
+    let b = format!("theorem probe_sound: $ board{board} $ > $ board{sub} $;\n");
+    let pair = format!("{a}{b}");
+    let check = |input: &[u8]| match_pair(input, b"probe", Operation::Sub, 0, 1, u64::MAX);
+    assert_eq!(check(format!("{pair}next").as_bytes()), Ok(pair.len()));
+    for i in [0, a.len()-1, a.len(), pair.len()-1] {
+        let mut changed = pair.as_bytes().to_vec();
+        changed[i] ^= 1;
+        let error = PairError::Difference { witness: i < a.len(), at: i };
+        assert_eq!(check(&changed), Err(error));
+        assert_eq!(check(&changed[..i]), Err(error));
+    }
+    assert_eq!(match_pair(pair.as_bytes(), b"probe", Operation::Sub, 0, 1, 0), Err(PairError::Arithmetic));
+}
+
+#[test]
+fn declared_pair_name_cannot_add_a_statement() {
+    use omega64mmx_core::arithmetic_question::{match_pair, Operation, PairError};
+    for name in ["", "_", "0x", "ok:", "a\ntheorem b", "q$"] {
+        assert_eq!(match_pair(b"", name.as_bytes(), Operation::Add, 0, 0, 0), Err(PairError::Name));
+    }
+}

@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 
-use omega64mmx_core::arithmetic_question::{columns, evaluate, Column, GraphOp, Operand, Operation};
-use omega64mmx_core::mismatch;
+use omega64mmx_core::arithmetic_question::{
+    evaluate, is_name, match_target, GraphOp, Operand, Operation, PairError, Question, TargetError,
+};
+#[cfg(test)]
+use omega64mmx_core::arithmetic_question::columns;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
+#[cfg(test)]
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
@@ -23,7 +27,7 @@ struct Request<'a> {
     result: u64,
 }
 
-// verus-boundary 8b291d5cee2ddae4243e775f6ac0c823d99216cf3a7c35a014889b820c49b557 将接收端控制的行转换为有序算术请求，拒绝非法名称、重复名称与超额输入。
+// verus-boundary 3e05422f63565c6633c84c2c0428cd160d06d69068c090d60a3357e8d4300156 将接收端控制的行转换为有序算术请求，拒绝非法名称、重复名称与超额输入。
 fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     let mut seen = BTreeSet::new();
     let mut selected = Vec::new();
@@ -33,8 +37,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
         let &[name, operation, left, right, result] = fields.as_slice() else {
             return Err(invalid());
         };
-        if !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        if !is_name(name.as_bytes())
             || !seen.insert(name)
             || selected.len() == MAX_QUESTIONS
         {
@@ -134,58 +137,28 @@ fn graph_requests(source: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary e825309c711521605c5fb5c63e64583d1b22b3f91ce59a534986432f62abdb9e 将已证列的输入位与选中槽投影成规范 MM0 行，前提固定为六十四个字面 ok。
-fn write_theorem(name: &str, op: Operation, trace: &[Column], witness: bool) -> String {
-    let (suffix, family) = if witness {
-        ("witness", "sum")
-    } else {
-        ("sound", if op == Operation::Add { "add" } else { "sub" })
-    };
-    let mut line = format!("theorem {name}_{suffix}: $ board");
-    for _ in 0..64 {
-        line.push_str(" ok");
-    }
-    line.push_str(" $ > $ board");
-    for c in trace {
-        write!(line, " ( {family}{}{}{}", u8::from(c.left), u8::from(c.right), u8::from(c.incoming))
-            .unwrap();
-        let selected = c.selected_slot(witness);
-        let slots = if witness { 2 } else { 4 };
-        for slot in 0..slots {
-            line.push_str(if slot == selected { " ok" } else { " bad" });
-        }
-        line.push_str(" )");
-    }
-    line.push_str(" $;\n");
-    line
-}
-
-// verus-boundary e4461104b5f981b327fc5df65016d7a201d21aaf32c0ce4e9cb9f0d3dffa0cde 按接收端顺序重建协议行，将原始候选字节送给已证首差比较器，报告第一个失败位置。
+// verus-boundary b7d1f3ce9f219bc554dfa5688ec99bcfcc35cd630e356e3f35db2530a54432b0 借用请求名和字段，调用已证的整份目标检查，将错误行和相对位置转成 CLI 诊断。
 fn check_requests(genesis: &[u8], selected: &[Request<'_>], target: &[u8]) -> Result<usize, String> {
-    if genesis.is_empty() || !genesis.ends_with(b"\n") {
-        return Err("invalid receiver genesis".into());
-    }
-    let mut offset = genesis.len().min(target.len());
-    if let Some(at) = mismatch(genesis, &target[..offset]) {
-        return Err(format!("target MM0 genesis differs at byte {at}"));
-    }
-    for Request { name, op, left, right, result } in selected {
-        let trace = columns(*op, *left, *right, *result)
-            .ok_or_else(|| format!("receiver request {name}: result disagrees with arithmetic"))?;
-        for witness in [true, false] {
-            let line = write_theorem(name, *op, &trace, witness);
-            let end = offset + line.len().min(target.len() - offset);
-            if let Some(at) = mismatch(line.as_bytes(), &target[offset..end]) {
-                let kind = if witness { "witness" } else { "sound" };
-                return Err(format!("target MM0 {name}_{kind} differs at byte {}", offset + at));
+    let questions: Vec<_> = selected.iter().map(|r| Question {
+        name: r.name.as_bytes(), op: r.op, left: r.left, right: r.right, result: r.result,
+    }).collect();
+    match_target(genesis, &questions, target).map_err(|error| match error {
+        TargetError::InvalidGenesis => "invalid receiver genesis".into(),
+        TargetError::Empty => "receiver requests are empty".into(),
+        TargetError::Genesis(at) => format!("target MM0 genesis differs at byte {at}"),
+        TargetError::Trailing(at) => format!("target MM0 trailing bytes at byte {at}"),
+        TargetError::Pair { row, start, error } => {
+            let name = &selected[row].name;
+            match error {
+                PairError::Name => format!("invalid receiver name on row {row}"),
+                PairError::Arithmetic => format!("receiver request {name}: result disagrees with arithmetic"),
+                PairError::Difference { witness, at } => {
+                    let kind = if witness { "witness" } else { "sound" };
+                    format!("target MM0 {name}_{kind} differs at byte {}", start + at)
+                }
             }
-            offset = end;
         }
-    }
-    if offset != target.len() {
-        return Err(format!("target MM0 trailing bytes at byte {offset}"));
-    }
-    Ok(selected.len())
+    })
 }
 
 // verus-boundary 56e3d7554e03734bec37f5ac1e33ed947ff26a3cb3ea24f2bb9d8a5c68c39b78 将接收方字面请求转换后的记录传给 MM0 字节核对入口。

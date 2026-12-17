@@ -79,7 +79,13 @@ fn column(op: Operation, left: bool, right: bool, incoming: bool) -> Column {
         Operation::Add => (left && right) || ((left || right) && incoming),
         Operation::Sub => (!left && (right || incoming)) || (right && incoming),
     };
-    Column { left, right, incoming, result, outgoing }
+    Column {
+        left,
+        right,
+        incoming,
+        result,
+        outgoing,
+    }
 }
 
 /// Return the complete column chain if every result bit agrees with the
@@ -104,7 +110,12 @@ pub fn columns(op: Operation, left: u64, right: u64, expected: u64) -> Option<Ve
         decreases 64 - index,
     ))]
     while index < 64 {
-        let c = column(op, (left >> index) & 1 == 1, (right >> index) & 1 == 1, incoming);
+        let c = column(
+            op,
+            (left >> index) & 1 == 1,
+            (right >> index) & 1 == 1,
+            incoming,
+        );
         if c.result != ((expected >> index) & 1 == 1) {
             return None;
         }
@@ -227,5 +238,396 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         Operation::Add => left.wrapping_add(right),
         Operation::Sub => left.wrapping_sub(right),
     };
-    Some(Evaluated { operation, left, right, result })
+    Some(Evaluated {
+        operation,
+        left,
+        right,
+        result,
+    })
+}
+
+pub const THEOREM: [u8; 8] = [b't', b'h', b'e', b'o', b'r', b'e', b'm', b' '];
+pub const WITNESS: [u8; 8] = [b'_', b'w', b'i', b't', b'n', b'e', b's', b's'];
+pub const SOUND: [u8; 6] = [b'_', b's', b'o', b'u', b'n', b'd'];
+pub const BOARD: [u8; 9] = [b':', b' ', b'$', b' ', b'b', b'o', b'a', b'r', b'd'];
+pub const IMPLIES: [u8; 12] = [
+    b' ', b'$', b' ', b'>', b' ', b'$', b' ', b'b', b'o', b'a', b'r', b'd',
+];
+pub const OK: [u8; 3] = [b' ', b'o', b'k'];
+pub const BAD: [u8; 4] = [b' ', b'b', b'a', b'd'];
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn premise(n: int) -> Seq<u8>
+    decreases n,
+{
+    if n <= 0 { Seq::empty() } else { premise(n - 1) + OK@ }
+}
+
+pub open spec fn header(name: Seq<u8>, witness: bool) -> Seq<u8> {
+    THEOREM@ + name + (if witness { WITNESS@ } else { SOUND@ }) + BOARD@
+}
+
+pub open spec fn family(op: Operation, witness: bool) -> Seq<u8> {
+    if witness { seq![115u8,117u8,109u8] }
+    else if op == Operation::Add { seq![97u8,100u8,100u8] }
+    else { seq![115u8,117u8,98u8] }
+}
+
+pub open spec fn slot(chosen: bool) -> Seq<u8> {
+    if chosen { OK@ } else { BAD@ }
+}
+
+pub open spec fn cell(c: Column, op: Operation, witness: bool) -> Seq<u8> {
+    let digits = seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    let r = c.result;
+    let f = c.outgoing;
+    let args = if witness { slot(!r) + slot(r) } else {
+        slot(!r && !f) + slot(!r && f) + slot(r && !f) + slot(r && f)
+    };
+    seq![32u8,40u8,32u8] + family(op,witness) + digits + args + seq![32u8,41u8]
+}
+
+pub open spec fn board(cs: Seq<Column>, op: Operation, witness: bool, n: int) -> Seq<u8>
+    decreases n,
+{
+    if n <= 0 { Seq::empty() }
+    else { board(cs,op,witness,n-1) + cell(cs[n-1],op,witness) }
+}
+
+pub open spec fn line(name: Seq<u8>, cs: Seq<Column>, op: Operation, w: bool) -> Seq<u8> {
+    header(name,w) + premise(64) + IMPLIES@ + board(cs,op,w,64) + seq![32u8,36u8,59u8,10u8]
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(out)@ == old(out)@ + cell(c,op,witness),
+))]
+fn emit_cell(out: &mut Vec<u8>, c: Column, op: Operation, witness: bool) {
+    out.extend_from_slice(&[b' ', b'(', b' ']);
+    if witness {
+        out.extend_from_slice(&[b's', b'u', b'm']);
+    } else {
+        match op {
+            Operation::Add => out.extend_from_slice(&[b'a', b'd', b'd']),
+            Operation::Sub => out.extend_from_slice(&[b's', b'u', b'b']),
+        }
+    }
+    out.extend_from_slice(&[
+        b'0' + c.left as u8,
+        b'0' + c.right as u8,
+        b'0' + c.incoming as u8,
+    ]);
+    let selected = c.selected_slot(witness);
+    emit_slot(out, selected == 0);
+    emit_slot(out, selected == 1);
+    if !witness {
+        emit_slot(out, selected == 2);
+        emit_slot(out, selected == 3);
+    }
+    out.extend_from_slice(&[b' ', b')']);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((selected==0)==(!c.result && (witness || !c.outgoing)));
+        assert((selected==1)==(if witness {c.result} else {!c.result && c.outgoing}));
+        assert(ext_equal(out@,old(out)@+cell(c,op,witness)));
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(out)@ == old(out)@ + slot(chosen),
+))]
+fn emit_slot(out: &mut Vec<u8>, chosen: bool) {
+    if chosen {
+        out.extend_from_slice(&OK);
+    } else {
+        out.extend_from_slice(&BAD);
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(bytes =>
+    requires cs.len() == 64,
+    ensures bytes@ == line(name@,cs@,op,w),
+))]
+fn theorem(name: &[u8], cs: &[Column], op: Operation, w: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&THEOREM);
+    out.extend_from_slice(name);
+    if w {
+        out.extend_from_slice(&WITNESS);
+    } else {
+        out.extend_from_slice(&SOUND);
+    }
+    out.extend_from_slice(&BOARD);
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= 64, out@ == header(name@,w) + premise(i as int),
+        decreases 64-i,
+    ))]
+    while i < 64 {
+        out.extend_from_slice(&OK);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(premise(i+1)==premise(i as int)+OK@);
+            assert(ext_equal(out@,header(name@,w) + premise(i+1)));
+        }
+        i += 1;
+    }
+    out.extend_from_slice(&IMPLIES);
+    #[cfg(verus_keep_ghost)]
+    vstd::prelude::proof_decl! { let ghost prefix = out@; }
+    let mut j = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant j <= 64, cs.len()==64, out@ == prefix + board(cs@,op,w,j as int),
+        decreases 64-j,
+    ))]
+    while j < 64 {
+        emit_cell(&mut out, cs[j], op, w);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(board(cs@,op,w,j+1)==board(cs@,op,w,j as int)+cell(cs@[j as int],op,w));
+            assert(ext_equal(out@,prefix + board(cs@,op,w,j+1)));
+        }
+        j += 1;
+    }
+    out.extend_from_slice(&[b' ', b'$', b';', b'\n']);
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(ext_equal(out@,line(name@,cs@,op,w)));}
+    out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairError {
+    Name,
+    Arithmetic,
+    Difference { witness: bool, at: usize },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn valid_name(bytes: Seq<u8>) -> bool {
+    &&& bytes.len()>0
+    &&& forall |i:int| 0<=i<bytes.len() ==> ({
+        let b=#[trigger] bytes[i];
+        97<=b<=122 || (i>0 && (48<=b<=57 || b==95))
+    })
+}
+
+pub open spec fn bound_pair(
+    target: Seq<u8>, n: usize, name: Seq<u8>, op: Operation, x: u64, y: u64, z: u64,
+) -> bool {
+    &&& valid_name(name)
+    &&& n <= target.len()
+    &&& exists |cs: Seq<Column>| {
+        &&& cs.len() == 64
+        &&& forall |j: int| 0 <= j < 64 ==> #[trigger] connected(cs,x,y,z,op,j)
+        &&& target.take(n as int) == #[trigger] line(name,cs,op,true) + line(name,cs,op,false)
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    requires start<=target.len(),
+    ensures r.is_ok() ==> start<=r.unwrap()<=target.len()
+        && target@.subrange(start as int,r.unwrap() as int)==expected@,
+        r.is_err() ==> match r.unwrap_err() {
+            PairError::Name | PairError::Arithmetic => false,
+            PairError::Difference {witness: w, at} => {
+                &&& w==witness && start<=at<=target.len() && at-start<expected.len()
+                &&& target@.subrange(start as int,at as int)==expected@.take(at-start)
+                &&& at==target.len() || target@[at as int]!=expected@[at-start]
+            }
+        },
+))]
+fn match_line(
+    target: &[u8],
+    start: usize,
+    expected: &[u8],
+    witness: bool,
+) -> Result<usize, PairError> {
+    let end = start + expected.len().min(target.len() - start);
+    let (_, tail) = target.split_at(start);
+    let (bytes, _) = tail.split_at(end - start);
+    if let Some(i) = crate::mismatch(expected, bytes) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(i<expected.len());
+            assert(ext_equal(target@.subrange(start as int,start+i),expected@.take(i as int)));
+            if start+i<target.len() {assert(i<bytes.len());}
+        }
+        return Err(PairError::Difference {
+            witness,
+            at: start + i,
+        });
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(ext_equal(target@.subrange(start as int,end as int),expected@));}
+    Ok(end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r == valid_name(bytes@),
+))]
+pub fn is_name(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i<=bytes.len(),
+            forall |k:int| 0<=k<i ==> ({
+                let b=#[trigger] bytes@[k];
+                97<=b<=122 || (k>0 && (48<=b<=57 || b==95))
+            }),
+        decreases bytes.len()-i,
+    ))]
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !((b'a' <= b && b <= b'z') || (i > 0 && ((b'0' <= b && b <= b'9') || b == b'_'))) {
+            return false;
+        }
+        i += 1;
+    }
+    i > 0
+}
+
+/// Match exactly one witness/sound pair. A following pair starts at the returned offset.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> bound_pair(target@,r.unwrap(),name@,op,x,y,z),
+        r.is_err() ==> match r.unwrap_err() {
+            PairError::Name | PairError::Arithmetic => true,
+            PairError::Difference {at,..} => at<=target.len(),
+        },
+))]
+pub fn match_pair(
+    target: &[u8],
+    name: &[u8],
+    op: Operation,
+    x: u64,
+    y: u64,
+    z: u64,
+) -> Result<usize, PairError> {
+    if !is_name(name) {
+        return Err(PairError::Name);
+    }
+    let Some(cs) = columns(op, x, y, z) else {
+        return Err(PairError::Arithmetic);
+    };
+    let a = theorem(name, &cs, op, true);
+    let middle = match_line(target, 0, &a, true)?;
+    let b = theorem(name, &cs, op, false);
+    let end = match_line(target, middle, &b, false)?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ext_equal(target@.take(end as int),a@+b@));
+        assert(bound_pair(target@,end,name@,op,x,y,z));
+    }
+    Ok(end)
+}
+
+#[derive(Clone, Copy)]
+pub struct Question<'a> {
+    pub name: &'a [u8],
+    pub op: Operation,
+    pub left: u64,
+    pub right: u64,
+    pub result: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TargetError {
+    InvalidGenesis,
+    Genesis(usize),
+    Empty,
+    Pair {
+        row: usize,
+        start: usize,
+        error: PairError,
+    },
+    Trailing(usize),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// end counts bytes from the beginning of the same immutable target.
+pub open spec fn through(target: Seq<u8>, genesis: Seq<u8>, qs: Seq<Question>, n: int, end: usize) -> bool
+    decreases n,
+{
+    &&& 0<=n<=qs.len()
+    &&& end<=target.len()
+    &&& if n==0 {
+        end==genesis.len() && target.take(end as int)==genesis
+    } else {
+        let q=qs[n-1];
+        exists |start:usize| start<=end && through(target,genesis,qs,n-1,start)
+            && #[trigger] bound_pair(target.skip(start as int),(end-start) as usize,q.name@,q.op,q.left,q.right,q.result)
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> 0<qs.len() && r.unwrap()==qs.len() &&
+        genesis.len()>0 && genesis@[genesis.len()-1]==10 &&
+        through(target@,genesis@,qs@,qs.len() as int,target.len()),
+        r.is_err() ==> match r.unwrap_err() {
+            TargetError::Pair {row,start,error} => row<qs.len() &&
+                through(target@,genesis@,qs@,row as int,start) &&
+                match error {
+                    PairError::Name | PairError::Arithmetic => true,
+                    PairError::Difference{at,..} => start+at<=target.len(),
+                },
+            TargetError::Trailing(end) => end<target.len() &&
+                through(target@,genesis@,qs@,qs.len() as int,end),
+            _ => true,
+        },
+))]
+pub fn match_target(genesis: &[u8], qs: &[Question], target: &[u8]) -> Result<usize, TargetError> {
+    if genesis.is_empty() || genesis[genesis.len() - 1] != b'\n' {
+        return Err(TargetError::InvalidGenesis);
+    }
+    if qs.is_empty() {
+        return Err(TargetError::Empty);
+    }
+    let mut offset = genesis.len().min(target.len());
+    let (prefix, _) = target.split_at(offset);
+    if let Some(at) = crate::mismatch(genesis, prefix) {
+        return Err(TargetError::Genesis(at));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ext_equal(target@.take(offset as int),genesis@));
+        assert(through(target@,genesis@,qs@,0,offset));
+    }
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i<=qs.len(),offset<=target.len(),through(target@,genesis@,qs@,i as int,offset),
+        decreases qs.len()-i,
+    ))]
+    while i < qs.len() {
+        let q = qs[i];
+        let (_, tail) = target.split_at(offset);
+        let size = match match_pair(tail, q.name, q.op, q.left, q.right, q.result) {
+            Ok(len) => len,
+            Err(error) => {
+                return Err(TargetError::Pair {
+                    row: i,
+                    start: offset,
+                    error,
+                })
+            }
+        };
+        let end = offset + size;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(bound_pair(target@.skip(offset as int),(end-offset) as usize,q.name@,q.op,q.left,q.right,q.result));
+            assert(exists |start:usize| start<=end && through(target@,genesis@,qs@,i as int,start)
+                && #[trigger] bound_pair(target@.skip(start as int),(end-start) as usize,q.name@,q.op,q.left,q.right,q.result));
+            assert(q==qs@[(i+1)-1]);
+            assert(end<=target.len());
+            assert(through(target@,genesis@,qs@,i+1,end));
+        }
+        offset = end;
+        i += 1;
+    }
+    if offset != target.len() {
+        return Err(TargetError::Trailing(offset));
+    }
+    Ok(i)
 }
