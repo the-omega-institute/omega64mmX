@@ -39,7 +39,7 @@ part1' ] || exit 1
 (
     versions() { printf 'kernel pinned\n'; }
     sha256sum() {
-        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal' ] || return 98
+        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs crates/omega64mmx-cli/src/tick.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal' ] || return 98
         printf 'partial digest\n'
         printf 'missing input\n' >&2
         return 1

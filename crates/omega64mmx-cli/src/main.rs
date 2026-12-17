@@ -2,6 +2,7 @@
 mod claims;
 mod finite;
 mod progress;
+mod tick;
 use std::{env, fs, io::Read, path::Path, process::ExitCode};
 
 // verus-boundary 7601b985a3a6fe0085c33807b95c6acba1df89ff8382e6bea4ee4ffec7a3584d Opens bounded files and reports the first difference returned by the verified comparator.
@@ -309,11 +310,29 @@ mod selector_tests {
     }
 }
 
-// verus-boundary 9b334b03425df0969c674854e0c25c169515ed88fb34aa586ed7c8e7698e9dd0 Dispatches the supplied bundle paths and reports external comparison failures.
+// verus-boundary e0b6dd42d04722c9ce6fd97ba198121e2c29d42177c6fa11877c8d40080ea372 Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
     let mode = first.as_deref().and_then(|s| s.to_str());
+    if mode == Some("--tick-check") {
+        let (Some(nodes), None) = (args.next(), args.next()) else {
+            return ExitCode::from(2);
+        };
+        match tick::verify_file(
+            Path::new(&nodes),
+            include_str!("../../../tests/ch38.o64"),
+            include_str!("../../../tests/ch38.goal"),
+        ) {
+            Ok(stats) if stats.clocks == 2 && stats.steps == 9 => {
+                println!("Book tick: nodes 25 and 26, 9 checked remainder steps");
+                return ExitCode::SUCCESS;
+            }
+            Ok(stats) => eprintln!("Unexpected book tick totals: {stats:?}"),
+            Err(error) => eprintln!("{error}"),
+        }
+        return ExitCode::FAILURE;
+    }
     if matches!(mode, Some("--finite-inputs" | "--finite-check")) {
         let (Some(root), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);

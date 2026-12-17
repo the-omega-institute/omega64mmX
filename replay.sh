@@ -3,7 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=01666dd0a3f79a7d22030e47baf70999afe9bd32
+compiler=a035101527886e0be1e6acb54105dbc130cd2bb2
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
@@ -58,6 +58,7 @@ verify_bundle() {
         sha256sum --strict -c "$repo/spec/replay.sha256"
     ) || return 1
     "$tools/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$1/program.mm0" "$1/program.o64p" || return 1
+    "$tools/omega64mmx-cli" --tick-check "$1/program.nodes" || return 1
     "$tools/omega64mm0-cli" --conditional tests/ch38.goal "$1/program.mm0" || return 1
     "$tools/mm0-c" "$1/program.mmb" < "$1/program.mm0" || return 1
     "$tools/omega64mmx-cli" "$1/actual" || return 1
@@ -161,6 +162,7 @@ finite_cases() (
         run_rust "$output/native" > "$output/actual"
         if [ "$batch" = finite ]; then
             mv "$output/actual" "$corpus/finite.actual"
+            mv "$output/program.nodes" "$corpus/finite.nodes"
             "$tools/omega64mmx-cli" --finite-check "$corpus"
             cmp "$expected" "$corpus/finite.actual"
         else

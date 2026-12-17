@@ -884,6 +884,26 @@
       ]
     },
     {
+      "path": "crates/omega64mmx-cli/src/tick.rs",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:rust-proof-policy-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        }
+      ]
+    },
+    {
       "path": "crates/omega64mmx-core/src/lib.rs",
       "owner": "omega-core",
       "surface": "product",

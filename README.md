@@ -94,7 +94,18 @@ different question. The receiver rejects that substitution at row 3001.
 The 48-point example excludes low bits 11. The size formula 2^(6-k) applies
 to consistent affine systems of rank k.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/01666dd0a3f79a7d22030e47baf70999afe9bd32/crates/omega64lang-core/src/native_proof.rs)
+Each \`tick\` row in \`program.nodes\` appends the ordinary remainders through
+zero to its existing twelve fields. The verifier resolves references from
+the receiver's source and goals, checks physical line, ordinal, opcode and
+operands, then verifies every remainder, strict divisor decrease, invariant
+GCD and termination at zero. \`--finite-check\` consumes the compiler's
+\`finite.nodes\` with the finite source, goals and observed output. It checks
+all 2,016 inputs and 6,404 steps. Only \`(55,34)\` takes eight steps. Offline
+replay checks the delivered main graph's nodes 25 and 26, including node
+25's reference to node 24 and all nine steps. The trace check is an
+independent Rust replay of these concrete inputs.
+
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/a035101527886e0be1e6acb54105dbc130cd2bb2/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
