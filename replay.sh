@@ -3,7 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=7eaadb3cced292895c8ec9e743f7829f5c3108ba
+compiler=22c3fdbfe3638f8fa4744c3cf61ed2797c40b076
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
@@ -61,7 +61,7 @@ verify_bundle() {
     "$tools/omega64mm0-cli" --conditional tests/ch38.goal "$1/program.mm0" || return 1
     "$tools/mm0-c" "$1/program.mmb" < "$1/program.mm0" || return 1
     "$tools/omega64mmx-cli" "$1/actual" || return 1
-    "$tools/omega64mmx-cli" --selectors "$1" || return 1
+    addresses=$("$tools/omega64mmx-cli" --selectors "$1") || return 1
     "$tools/omega64mm0-cli" --selectors "$1/selector.o64" "$1/selector.goal" "$1/selector.mm0" "$1/selector.mmb" || return 1
     "$tools/mm0-c" "$1/selector.mmb" < "$1/selector.mm0" || return 1
     "$tools/omega64mmx-cli" --trajectory "$1" || return 1
@@ -77,6 +77,8 @@ verify_bundle() {
         printf 'checker identity changed during replay\n' >&2
         return 1
     fi
+    printf '%s\n' 'Section 38.25, fixed board premise, 64/64 addresses. No11 has 21 members, maximum 42.' "$addresses" \
+        'Interleaved node 59 = {42}. Complement with No11 node 72 = {21,42}. Forward node 74 = {42}. Reverse selector node 80 = {21}.'
     printf '%s\n' "$record"
     sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
 }
@@ -107,7 +109,13 @@ expect_receiver_failure() {
 
 produce_bundle() {
     compile_input "$repo/tests/ch38.o64" "$genesis" "$out"
-    compile_rust "$out/program.rs" "$work/native"
+    # The independently selected manifest pins the entire reference,
+    # including the bytes before main. A local trial cannot override this pin.
+    trusted_program="$work/reference.rs"
+    trusted_digest=$(awk '$2=="program.rs"{ print $1 }' "$repo/spec/replay.sha256")
+    bootstrap_digest_text "$trusted_digest"
+    cp -- "$out/program.rs" "$trusted_program"
+    compile_rust "$out/program.rs" "$work/native" "$repo/tests/ch38.o64" "$repo/tests/ch38.goal"
     run_rust "$work/native" > "$out/actual"
     check_remainders "$repo/tests/ch38.goal" < "$out/actual"
     printf 'standalone Rust compiled\n'
@@ -115,15 +123,17 @@ produce_bundle() {
     "$tools/omega64mmx-cli" --selector-inputs "$out"
     selected="$work/selected"
     compile_input --selectors "$out/selector.o64" "$tables" "$selected"
-    compile_rust "$selected/program.rs" "$work/selected-native"
+    compile_rust "$selected/program.rs" "$work/selected-native" "$out/selector.o64" "$out/selector.goal"
     run_rust "$work/selected-native" > "$out/selector.actual"
     mv "$selected/program.mm0" "$out/selector.mm0"
     mv "$selected/program.mm1" "$out/selector.mm1"
     "$mm1" compile -W -s "$out/selector.mm1" "$out/selector.mmb"
     trace="$work/ordered"
     compile_input --ordered "$repo/tests/ordered.rules" "$genesis" "$trace"
+    "$tools/omega64mmx-cli" --trajectory-inputs "$trace"
     for part in part0 part1 part2; do
-        compile_rust "$trace/$part.rs" "$work/$part"
+        mv -- "$trace/$part.goal" "$work/$part.goal"
+        compile_rust "$trace/$part.rs" "$work/$part" "$trace/$part.o64" "$work/$part.goal"
         run_rust "$work/$part" > "$trace/$part.actual"
         "$mm1" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
         build_part_selectors "$trace/$part" "$work/$part-selectors"
@@ -131,6 +141,33 @@ produce_bundle() {
     mv "$trace"/* "$out/"
     bundle_versions > "$out/versions"
 }
+
+# Exercise real applications under the same per-command caps. These inputs
+# and expected words are built by the receiver, outside the business bundle.
+finite_cases() (
+    corpus="$work/finite"
+    mkdir "$corpus"
+    "$tools/omega64mmx-cli" --finite-inputs "$corpus"
+    for batch in finite lane0 lane1 lane2 lane3 lane4 lane5; do
+        input="$corpus/$batch.o64"
+        expected="$corpus/$batch.goal"
+        output="$corpus/$batch"
+        compile_input "$input" "$genesis" "$output"
+        "$tools/omega64mm0-cli" --closed "$input" "$expected" "$output/program.mm0" "$output/program.o64p"
+        compile_rust "$output/program.rs" "$output/native" "$input" "$expected"
+        run_rust "$output/native" > "$output/actual"
+        cmp "$expected" "$output/actual"
+        printf '%s checked %s\n' "$generation" "$batch"
+    done
+    for lane in 0 1 2 3 4 5; do
+        for op in hit step; do
+            for fault in overflow guard; do
+                case_id="$fault-$op-$lane"
+                expect_compiler_rejection "$case_id" "invalid $op operands 1..3 on line 1" "$corpus/$case_id.o64"
+            done
+        done
+    done
+)
 
 replay_generation() {
     generation=$1
@@ -157,6 +194,7 @@ replay_generation() {
     ) > "$result/SHA256SUMS"
     verify_bundle "$out"
     bootstrap_rejections
+    finite_cases
     . ./checks/comparison.sh
     cp -- "$selected/program.rs" "$result/selector.rs"
     sha256sum "$result/selector.rs" >> "$boot_log"
@@ -171,6 +209,10 @@ clone_language() {
     checkout_language_revision "$language" "$compiler"
     tree=$(git -C "$language" rev-parse 'HEAD^{tree}')
     printf 'omega64lang commit %s tree %s\n' "$compiler" "$tree"
+    (cd "$language" && cargo build --release --locked --bin omega64-audit)
+    business_audit="$language/target/release/omega64-audit"
+    audit_digest=$(bootstrap_digest "$business_audit")
+    if [ "$mode" = --bootstrap ]; then return 0; fi
     delivery="$scratch/language-delivery"
     (
         cd "$language"
@@ -187,9 +229,7 @@ prepare_bootstrap() {
     case "$boot_rustc" in /*) ;; *) bootstrap_error 'rustc must resolve to an absolute path'; return 1 ;; esac
     boot_rustc_digest=$(bootstrap_digest "$boot_rustc") || return 1
     boot_rust_version=$("$boot_rustc" --version) || return 1
-    if [ "$mode" != --bootstrap ]; then
-        clone_language
-    fi
+    clone_language
     handoff="$scratch/b1"
     stage_delivery "$delivery" "$handoff" || return 1
     boot_digest_b=$(bootstrap_executable_digest "$handoff/B/compiler") || return 1
@@ -234,7 +274,6 @@ case "$#:${1-}" in
         exit 0 ;;
     0:) ;;
     3:--bootstrap)
-        compiler=local-bootstrap
         case "$2" in /*) delivery=$2 ;; *) delivery=$repo/$2 ;; esac
         case "$3" in /*) destination=$3 ;; *) destination=$repo/$3 ;; esac
         [ -n "$2" ] && [ -n "$3" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 2 ;;
@@ -243,7 +282,7 @@ case "$#:${1-}" in
     *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
-[ "$mode" = --bootstrap ] || require_language_pin "$compiler"
+require_language_pin "$compiler"
 work=$(mktemp -d)
 scratch=$work
 publish_dir=

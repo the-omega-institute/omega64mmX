@@ -483,3 +483,49 @@ fn support_and_purity_do_not_fix_a_gate_readout() {
         assert_eq!(quad, if neg { -24 } else { 24 });
     }
 }
+
+#[test]
+fn earliest_disagreement_and_nonempty_domain() {
+    use omega64mmx_core::claims::{check_domain, first_mismatch, DomainError::*};
+    let u = 1u64 << 42;
+    assert_eq!(first_mismatch(u | (1 << 40), u), Some(40));
+    assert_eq!(first_mismatch(u, u), None);
+    for i in 0..64 {
+        assert_eq!(first_mismatch(0, u64::MAX << i), Some(i));
+        assert_eq!(check_domain(1 << i, !(1 << i), i as u8), Ok(()));
+    }
+    assert_eq!(check_domain(0, 0, 0), Err(Empty));
+    assert_eq!(check_domain(1, 0, 64), Err(InvalidWitness));
+    assert_eq!(check_domain(1, 0, 1), Err(InvalidWitness));
+    assert_eq!(check_domain(3, 2, 0), Err(Counterexample(1)));
+    assert_eq!(check_domain(u64::MAX, u | 2, 0), Err(Counterexample(1)));
+}
+
+#[test]
+fn equality_is_restricted_to_an_independent_nonempty_domain() {
+    use omega64mmx_core::claims::{check_equivalence, DomainError::*};
+    let non_affine = word(|i| i & 3 != 3);
+    assert_eq!(non_affine.count_ones(), 48);
+    assert_eq!(check_equivalence(non_affine, 0, !non_affine, 0), Ok(()));
+    assert_eq!(
+        check_equivalence(non_affine, 0, !non_affine, 3),
+        Err(InvalidWitness)
+    );
+    assert_eq!(
+        check_equivalence(non_affine, 0, 8 | 16, 0),
+        Err(Counterexample(4))
+    );
+    assert_eq!(check_equivalence(3, 2, 0, 0), Err(Counterexample(1)));
+    assert_eq!(check_equivalence(0, 0, 0, 0), Err(Empty));
+
+    for rank in 0..=6 {
+        let mut planes: Vec<_> = (0..rank)
+            .map(|k| calc("plane", [1 << k, 42 & (1 << k), 0]))
+            .collect();
+        planes.push(planes.first().copied().unwrap_or(u64::MAX));
+        let live = planes.iter().fold(u64::MAX, |u, m| u & m);
+        assert_eq!(live.count_ones(), 1 << (6 - rank));
+        assert_eq!(planes.iter().rev().fold(u64::MAX, |u, m| u & m), live);
+        assert_eq!(check_equivalence(live, 0, !live, 42), Ok(()));
+    }
+}

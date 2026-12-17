@@ -6,7 +6,7 @@ set -eu
 (
     versions() { printf 'kernel pinned\n'; }
     sha256sum() {
-        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs tests/ch38.o64 tests/ch38.goal' ] || return 98
+        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal' ] || return 98
         printf 'partial digest\n'
         printf 'missing input\n' >&2
         return 1
@@ -223,4 +223,54 @@ pair 124' ] || exit 1
     checkout_language_revision /lang "$revision"
     resolved=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     if checkout_language_revision /lang "$revision" >/dev/null 2>&1; then exit 1; fi
+)
+
+# Compiler and verifier must consume the same file. Never compile a rejected file.
+(
+    work=$PWD
+    boot_log=/dev/null
+    business_audit=/tool/audit
+    audit_digest=auditor
+    boot_rustc=/tool/rustc
+    boot_rustc_digest=compiler
+    trusted_program=/approved
+    trusted_digest=reference
+    sha256sum() { printf 'observed  %s\n' "$1"; }
+    bootstrap_digest() {
+        case "$1" in
+            /tool/audit) printf 'auditor\n' ;;
+            /tool/rustc) printf 'compiler\n' ;;
+            /approved) printf 'reference\n' ;;
+            '/a b.rs') printf 'observed\n' ;;
+            *) return 97 ;;
+        esac
+    }
+    bounded_run() {
+        case "$*" in
+            'env -i LC_ALL=C PATH= /tool/audit --business /source /goal /a b.rs /approved')
+                [ "$#" = 10 ] && [ "${9}" = '/a b.rs' ] || return 97
+                printf 'audit\n'
+                return "$audit_status" ;;
+            *'/tool/rustc --edition=2021 -D warnings /a b.rs -o /bin/out')
+                printf 'rustc\n' ;;
+            *) return 98 ;;
+        esac
+    }
+    for audit_status in 0 1 124 137; do
+        status=0
+        report=$(compile_rust '/a b.rs' /bin/out /source /goal) || status=$?
+        [ "$status" = "$audit_status" ] || exit 1
+        if [ "$status" = 0 ]; then [ "$report" = 'audit
+rustc' ]; else [ "$report" = audit ]; fi
+    done
+    audit_status=0
+    for altered in auditor reference; do
+        case "$altered" in
+            auditor) audit_digest=changed ;;
+            reference) audit_digest=auditor; trusted_digest=changed ;;
+        esac
+        status=0
+        report=$(compile_rust '/a b.rs' /bin/out /source /goal) || status=$?
+        [ "$status" = 125 ] && [ -z "$report" ] || exit 1
+    done
 )
