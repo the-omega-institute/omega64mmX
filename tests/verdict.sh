@@ -205,3 +205,22 @@ finished C
 C exit 0
 pair 124' ] || exit 1
 )
+
+# A production label must be a complete Git object ID, independent of the
+# digest written in the delivery. The source checkout must agree with it.
+(
+    revision=0123456789abcdef0123456789abcdef01234567
+    require_language_pin "$revision"
+    for invalid in '' trial-delivery2 dev "${revision%?}" "${revision}a" "${revision%?}G"; do
+        if require_language_pin "$invalid" >/dev/null 2>&1; then exit 1; fi
+    done
+    git() {
+        [ "$*" = '-C /lang checkout --detach 0123456789abcdef0123456789abcdef01234567' ] ||
+        [ "$*" = '-C /lang rev-parse HEAD' ] || return 98
+        if [ "$3" = rev-parse ]; then printf '%s\n' "$resolved"; fi
+    }
+    resolved=$revision
+    checkout_language_revision /lang "$revision"
+    resolved=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    if checkout_language_revision /lang "$revision" >/dev/null 2>&1; then exit 1; fi
+)

@@ -122,6 +122,19 @@ bootstrap_error() {
     return 1
 }
 
+require_language_pin() {
+    [ "${#1}" = 40 ] || { bootstrap_error 'expected a pinned omega64lang commit'; return 1; }
+    case "$1" in
+        *[!0123456789abcdef]*) bootstrap_error 'expected a pinned omega64lang commit'; return 1 ;;
+    esac
+}
+
+checkout_language_revision() (
+    git -C "$1" checkout --detach "$2" || return 1
+    resolved=$(git -C "$1" rev-parse HEAD) || return 1
+    [ "$resolved" = "$2" ] || bootstrap_error 'omega64lang checkout differs from the pinned commit'
+)
+
 stage_delivery() {
     # Receive a stable, trusted B1 handoff. Copy only named regular files.
     for dir in "$1" "$1/B" "$1/C" "$1/D"; do
@@ -171,10 +184,6 @@ bootstrap_provenance() (
 )
 
 compile_input() (
-    if [ -z "${generation:-}" ]; then
-        "$compiler_cli" "$@"
-        return $?
-    fi
     [ "$(bootstrap_executable_digest "$boot_compiler")" = "$boot_digest" ] ||
         { printf '%s compiler identity changed before invocation\n' "$generation" >&2; return 125; }
     (
@@ -200,10 +209,6 @@ bounded_run() (
 )
 
 compile_rust() {
-    if [ -z "${generation:-}" ]; then
-        rustc --edition=2021 -D warnings "$1" -o "$2"
-        return $?
-    fi
     [ "$(bootstrap_digest "$boot_rustc")" = "$boot_rustc_digest" ] ||
         { bootstrap_error 'rustc identity changed'; return 1; }
     sha256sum "$1" >> "$boot_log" || return 1
@@ -212,10 +217,6 @@ compile_rust() {
 }
 
 run_rust() {
-    if [ -z "${generation:-}" ]; then
-        "$1"
-        return $?
-    fi
     sha256sum "$1" >> "$boot_log" || return 1
     bounded_run env -i LC_ALL=C PATH= "$1"
 }
@@ -290,4 +291,18 @@ run_bootstrap_pair() {
         printf '%s exit %s\n' "$generation" "$run_status"
         if [ "$pair_status" = 0 ]; then pair_status=$run_status; fi
     done
+}
+run_rewire() {
+    printf 'offset %s term %s to %s\n' "$1" "$2" "$3"
+    printf "\\$(printf '%03o' "$(($3%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
+    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli --selectors \
+        "$control.o64" "$control.goal" "$control/program.mm0" "$changed" || return 1
+    instruction=$(printf 'ucmd: %X: UTerm %s\n\nunify failure at term' "$(($1-1))" "$3")
+    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/program.mm0") || {
+        printf '%s\n' "$report"
+        return 1
+    }
+    printf '%s\n' "${report%%unify failure at term*}unify failure at term"
+    printf "\\$(printf '%03o' "$(($2%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
+    checked=$((checked+1))
 }

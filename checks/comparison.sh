@@ -17,20 +17,6 @@
 
 # Each mutation changes one low ID byte in the theorem unifier. The hash
 # binds the exact table layout, offsets, command widths and control body.
-run_rewire() {
-    printf 'offset %s term %s to %s\n' "$1" "$2" "$3"
-    printf "\\$(printf '%03o' "$(($3%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
-    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli --selectors \
-        "$control.o64" "$control.goal" "$control/program.mm0" "$changed" || return 1
-    instruction=$(printf 'ucmd: %X: UTerm %s\n\nunify failure at term' "$(($1-1))" "$3")
-    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/program.mm0") || {
-        printf '%s\n' "$report"
-        return 1
-    }
-    printf '%s\n' "${report%%unify failure at term*}unify failure at term"
-    printf "\\$(printf '%03o' "$(($2%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
-    checked=$((checked+1))
-}
 control="$work/planes"
 printf '%s\n' 'plane 1 0 0' 'plane 1 1 0' 'meet $0 $1 0' 'or $0 $1 0' > "$control.o64"
 printf '%s\n' 'plane 1 0 0 6148914691236517205' 'plane 1 1 0 12297829382473034410' 'meet 6148914691236517205 12297829382473034410 0 0' 'or 6148914691236517205 12297829382473034410 0 18446744073709551615' > "$control.goal"
@@ -42,16 +28,8 @@ mm0-c "$control/program.mmb" < "$control/program.mm0"
 changed="$work/rewired.mmb"
 cp "$control/program.mmb" "$changed"
 checked=0
-if [ "${1-}" = --k3 ]; then
-    mkdir -- "$2"
-    versions > "$2/versions"
-    cp "$control.o64" "$control.goal" "$control/program.mm0" "$control/program.mmb" "$2/"
-    rewire_cases full run_rewire > "$2/verdicts"
-    [ "$checked" = 16384 ]
-else
-    rewire_cases sample run_rewire
-    [ "$checked" = 8 ]
-fi
+rewire_cases sample run_rewire
+[ "$checked" = 8 ]
 cmp "$control/program.mmb" "$changed"
 printf 'paired MMB rejections %s\n' "$checked"
 

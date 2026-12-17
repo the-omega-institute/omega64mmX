@@ -9,15 +9,16 @@ six-bit domain. Each program yields the singleton at bit 42. The independent
 
 Run `sh verify.sh` on Linux with Rust, Cargo, Git, gcc, curl, tar and coreutils.
 [Replay](replay.sh) fetches the pinned [kernel](https://github.com/the-omega-institute/omega64mm0)
-and [compiler](https://github.com/the-omega-institute/omega64lang) and checks the reference MM0 source archive digest.
+and [language commit](https://github.com/the-omega-institute/omega64lang), rebuilds
+B and C from that checkout, and checks the reference MM0 archive digest.
 Temporary files expire with this run. A nonzero exit rejects the replay.
-Use `sh replay.sh --bootstrap B1_DELIVERY NEW_DIR` with the trusted language
-bootstrap delivery to run B and C separately. The result saves both bundles,
-process records and verdicts. A replay receipt requires both runs to pass
-and both cross-generation bundle swaps to be rejected. The offline commands
-below verify the frozen baseline bundle.
+For a local trial with a supplied delivery, run `sh replay.sh --bootstrap B1_DELIVERY NEW_DIR`.
+The result saves both bundles, process records and verdicts. Its receipt records
+the trial and both cross-generation rejections. The standard export records the
+language commit acquired by the production entry point.
 
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
+After both generations pass, this publishes C in the 48-file bundle layout.
 The verifier obtains this repository and [manifest](spec/replay.sha256) separately.
 Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
 checkers without fetching the language compiler. Keep them outside the bundle.
@@ -66,7 +67,9 @@ target and a proof for different wiring with identical values.
 ## Verdicts
 
 Run `sh replay.sh --k3 NEW_DIR` to check 16,384 single-byte MMB mutations
-against both independent checkers. The directory receives the pinned versions,
+against both independent checkers. Both compiler generations produce the
+control. The full matrix runs once after the MM0 and MMB controls match.
+The directory receives the pinned versions,
 four-row control and verdicts with the first changed byte and both diagnostics.
 Default replay checks the first and last positions of each row. The K3
 corpus exercises result-term binding in the binary declaration stream.
