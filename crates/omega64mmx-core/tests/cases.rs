@@ -554,3 +554,42 @@ fn progress_counts_each_exponent_and_preserves_the_header() {
     assert!(!ranked_transition(1024, 1, 0, 1));
     assert!(!ranked_transition(1025, 1, 0, 1));
 }
+
+#[test]
+fn carry_and_borrow_columns_cover_every_bit() {
+    use omega64mmx_core::arithmetic_question::{columns, Operation};
+    let operands = [0, 1, 2, 8, 56, 64, 1 << 63, 0x5555_aaaa_5555_aaaa, u64::MAX];
+    for left in operands {
+        for right in operands {
+            for op in [Operation::Add, Operation::Sub] {
+                let (word, final_flag) = match op {
+                    Operation::Add => left.overflowing_add(right),
+                    Operation::Sub => left.overflowing_sub(right),
+                };
+                let trace = columns(op, left, right, word).unwrap();
+                assert_eq!(trace.len(), 64);
+                assert!(!trace[0].incoming);
+                assert_eq!(trace[63].outgoing, final_flag);
+                for (i, column) in trace.iter().enumerate() {
+                    let a = ((left >> i) & 1) as i8;
+                    let b = ((right >> i) & 1) as i8;
+                    let c = i8::from(column.incoming);
+                    let total = match op {
+                        Operation::Add => a + b + c,
+                        Operation::Sub => a - b - c,
+                    };
+                    let result = total.rem_euclid(2) != 0;
+                    let outgoing = !(0..2).contains(&total);
+                    assert_eq!(column.result, result);
+                    assert_eq!(column.outgoing, outgoing);
+                    assert_eq!(column.selected_slot(true), usize::from(result));
+                    assert_eq!(column.selected_slot(false), 2 * usize::from(result) + usize::from(outgoing));
+                    if let Some(next) = trace.get(i + 1) {
+                        assert_eq!(next.incoming, outgoing);
+                    }
+                }
+                assert!(columns(op, left, right, word ^ (1 << 63)).is_none());
+            }
+        }
+    }
+}

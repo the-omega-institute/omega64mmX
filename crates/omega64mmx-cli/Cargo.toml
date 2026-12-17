@@ -3,6 +3,11 @@ name = "omega64mmx-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+default-run = "omega64mmx-cli"
+
+[[bin]]
+name = "omega64mmx-question"
+path = "src/bin/omega64mmx-question.rs"
 
 [dependencies]
 omega64mmx-core = { path = "../omega64mmx-core" }

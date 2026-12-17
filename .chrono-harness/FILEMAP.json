@@ -824,6 +824,26 @@
       ]
     },
     {
+      "path": "crates/omega64mmx-cli/src/bin/omega64mmx-question.rs",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:rust-proof-policy-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        }
+      ]
+    },
+    {
       "path": "crates/omega64mmx-cli/src/finite.rs",
       "owner": "omega-core",
       "surface": "product",
@@ -962,6 +982,35 @@
       }
     },
     {
+      "path": "crates/omega64mmx-core/src/arithmetic_question.rs",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:rust-proof-policy-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/omega64mmx-core/src/lib.rs",
+            "operation": "verify.omega-core"
+          }
+        ]
+      }
+    },
+    {
       "path": "crates/omega64mmx-core/tests/cases.rs",
       "owner": "omega-certificate",
       "surface": "test",
@@ -1047,6 +1096,18 @@
     },
     {
       "path": "spec/replay.sha256",
+      "owner": "omega-certificate",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        }
+      ]
+    },
+    {
+      "path": "spec/arithmetic.requests",
       "owner": "omega-certificate",
       "surface": "test",
       "cost": "unmeasured",
