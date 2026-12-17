@@ -84,6 +84,13 @@ history test assumes three equally weighted six-bit indices. An address
 in two three-bit blocks changes under Morton interleaving (56 maps to 42,
 42 maps to 38).
 
+The `--finite-check` exit codes distinguish verified evidence (0), invalid
+evidence (1), usage errors (2), an empty required singleton (3), missing
+evidence or incomplete coverage (4), an out-of-domain point or oversized
+file (5) and a differing mask bit (6). A contradictory domain expected to
+be empty can pass. The timed tool runner preserves exit 124 on timeout.
+Only exit 0 accepts the checked batch.
+
 The producer calls `--finite-inputs` and later `--finite-check` on the
 3,026-row batch. The receiver fixes the function, operands and output rows.
 It requires all 64 addresses exactly once, with bit zero first. Applying the
@@ -94,25 +101,27 @@ different question. The receiver rejects that substitution at row 3001.
 The 48-point example excludes low bits 11. The size formula 2^(6-k) applies
 to consistent affine systems of rank k.
 
-Each \`tick\` row in \`program.nodes\` appends the ordinary remainders through
+Each `tick` row in `program.nodes` appends the ordinary remainders through
 zero to its existing twelve fields. The verifier resolves references from
 the receiver's source and goals, checks physical line, ordinal, opcode and
 operands, then verifies every remainder, strict divisor decrease, invariant
-GCD and termination at zero. \`--finite-check\` consumes the compiler's
-\`finite.nodes\` with the finite source, goals and observed output. It checks
-all 2,016 inputs and 6,404 steps. Only \`(55,34)\` takes eight steps. Offline
+GCD and termination at zero. `--finite-check` consumes the compiler's
+`finite.nodes` with the finite source, goals and observed output. It checks
+all 2,016 inputs and 6,404 steps. Only `(55,34)` takes eight steps. Offline
 replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
 independent Rust replay of these concrete inputs.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/a035101527886e0be1e6acb54105dbc130cd2bb2/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/0b77ea65e30b2b141f7178de4ca7603cae7f5491/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-Source-to-target byte binding, runtime extraction, printing and external tools
-remain outside the Verus proof. For a successful
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/0b77ea65e30b2b141f7178de4ca7603cae7f5491/crates/omega64lang-core/src/business_render.rs)
+binds each parsed operand to the checked entry bytes. Input parsing, raw
+field extraction, runtime extraction, printing and external tools remain
+outside the Verus proof. For a successful
 ranked step the local core proves the six lane equations, header preservation
 and strict decrease of their sum. A miss decreases the remaining scan length.
 The independent replay and frozen checks bind this measure to the actual trace.
