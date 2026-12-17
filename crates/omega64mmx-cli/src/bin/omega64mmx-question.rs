@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use omega64mmx_core::arithmetic_question::{
-    evaluate, is_name, match_target, GraphOp, Operand, Operation, PairError, Question, TargetError,
+    evaluate, graph_name, is_name, match_target, GraphOp, Operand, Operation, PairError, Question, TargetError,
 };
 #[cfg(test)]
 use omega64mmx_core::arithmetic_question::columns;
@@ -78,7 +78,7 @@ fn graph_operand(text: &str) -> Option<Operand> {
     Some(if reference { Operand::Prior(word) } else { Operand::Literal(word) })
 }
 
-// verus-boundary a8ec9fe4c70869f599c563af5bef8239d8cb64c2e852a37e203a1959ebbf63e9 从独立源码提取原槽和引用标志，将已解析的操作数送给已证求值函数，保留物理行的诊断。
+// verus-boundary 9eb490e04dc556d4b9c21dd789dcde12f211fd8bb6c685c4233de49f2460e8b6 从独立源码提取原槽和引用标志，将已解析的操作数送给已证求值函数，保留物理行的诊断。
 fn graph_requests(source: &str) -> Result<Vec<Request<'_>>, String> {
     let mut selected = Vec::new();
     let mut prior = Vec::new();
@@ -91,26 +91,19 @@ fn graph_requests(source: &str) -> Result<Vec<Request<'_>>, String> {
         if row == MAX_QUESTIONS {
             return Err(format!("receiver source row limit on line {line}"));
         }
-        let (op, opcode) = match mnemonic {
-            "plus" => (GraphOp::Plus, 22),
-            "minus" => (GraphOp::Minus, 24),
-            "neg" => (GraphOp::Neg, 32),
+        let op = match mnemonic {
+            "plus" => GraphOp::Plus,
+            "minus" => GraphOp::Minus,
+            "neg" => GraphOp::Neg,
             _ => return Err(format!("unsupported receiver operation on line {line}")),
         };
         let mut slots = [Operand::Literal(0); 3];
-        let mut raw = [0; 3];
-        let mut refs = 0;
         for (slot, operand) in slots.iter_mut().enumerate() {
             let word = fields.next().and_then(graph_operand)
                 .ok_or_else(|| format!("invalid receiver operand {} on line {line}", slot + 1))?;
-            let (reference, original) = word.raw();
-            if reference {
-                if original >= row as u64 {
-                    return Err(format!("invalid receiver reference at operand {} on line {line}", slot + 1));
-                }
-                refs |= 1 << slot;
+            if matches!(word, Operand::Prior(n) if n >= row as u64) {
+                return Err(format!("invalid receiver reference at operand {} on line {line}", slot + 1));
             }
-            raw[slot] = original;
             *operand = word;
         }
         if fields.next().is_some() {
@@ -121,9 +114,10 @@ fn graph_requests(source: &str) -> Result<Vec<Request<'_>>, String> {
         }
         let value = evaluate(op, slots[0], slots[1], &prior)
             .ok_or_else(|| format!("receiver neg operand 2 must be literal zero on line {line}"))?;
-        let [x, y, z] = raw;
+        let name = String::from_utf8(graph_name(row as u64, op, slots[0], slots[1]))
+            .map_err(|_| format!("invalid receiver name on line {line}"))?;
         selected.push(Request {
-            name: Cow::Owned(format!("row{row}op{opcode}ref{refs}x{x}y{y}z{z}")),
+            name: Cow::Owned(name),
             op: value.operation,
             left: value.left,
             right: value.right,

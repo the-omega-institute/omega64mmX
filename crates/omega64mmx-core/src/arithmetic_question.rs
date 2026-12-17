@@ -631,3 +631,178 @@ pub fn match_target(genesis: &[u8], qs: &[Question], target: &[u8]) -> Result<us
     }
     Ok(i)
 }
+
+// The third slot has already been checked as literal zero. Reference
+// flags describe the original operands, including a reference to row zero.
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn digits(n:u64) -> Seq<u8>
+    decreases n,
+{
+    let d=(48+n%10) as u8;
+    if n<10 { seq![d] } else { digits(n/10).push(d) }
+}
+
+pub open spec fn ordinal(a:Operand)->u64 {
+    match a { Operand::Prior(n) | Operand::Literal(n) => n }
+}
+pub open spec fn mask(x:Operand,y:Operand)->u8 {
+    ((matches!(x,Operand::Prior(_)) as int)+2*(matches!(y,Operand::Prior(_)) as int)) as u8
+}
+pub open spec fn opcode(op:GraphOp)->Seq<u8> {
+    match op {
+        GraphOp::Plus=>seq![50u8,50u8],
+        GraphOp::Minus=>seq![50u8,52u8],
+        GraphOp::Neg=>seq![51u8,50u8],
+    }
+}
+spec fn values(x:Operand,y:Operand)->Seq<u8> {
+    digits(ordinal(x)) + (seq![121u8] + (digits(ordinal(y)) + seq![122u8,48u8]))
+}
+spec fn operation(op:GraphOp,x:Operand,y:Operand)->Seq<u8> {
+    seq![111u8,112u8] + opcode(op)
+        + seq![114u8,101u8,102u8,(48+mask(x,y)) as u8,120u8] + values(x,y)
+}
+pub closed spec fn identity(row:u64,op:GraphOp,x:Operand,y:Operand)->Seq<u8> {
+    seq![114u8,111u8,119u8] + (digits(row) + operation(op,x,y))
+}
+
+proof fn digits_law(n:u64)
+    ensures digits(n).len()>0,forall |i:int| 0<=i<digits(n).len() ==> 48<=#[trigger] digits(n)[i]<=57,
+    decreases n,
+{
+    if n>=10 {
+        digits_law(n/10);
+        assert forall |i:int| 0<=i<digits(n).len() implies 48<=#[trigger] digits(n)[i]<=57 by {
+            if i<digits(n/10).len() {assert(digits(n)[i]==digits(n/10)[i]);}
+        }
+    }
+}
+
+proof fn unique_digits(a:u64,b:u64)
+    requires digits(a)==digits(b),
+    ensures a==b,
+    decreases a,
+{
+    assert(digits(a).last()==(48+a%10) as u8);
+    assert(digits(b).last()==(48+b%10) as u8);
+    if a>=10 {digits_law(a/10);}
+    if b>=10 {digits_law(b/10);}
+    if a>=10 && b>=10 {
+        assert(ext_equal(digits(a).drop_last(),digits(a/10)));
+        assert(ext_equal(digits(b).drop_last(),digits(b/10)));
+        unique_digits(a/10,b/10);
+    }
+}
+
+proof fn field(a:u64,b:u64,p:Seq<u8>,q:Seq<u8>)
+    requires p.len()>0,q.len()>0,p[0]>57,q[0]>57,digits(a)+p==digits(b)+q,
+    ensures a==b,p==q,
+{
+    digits_law(a);
+    digits_law(b);
+    let s=digits(a)+p;
+    let i=digits(a).len() as int;
+    let j=digits(b).len() as int;
+    if i<j {assert(s[i]==p[0] && s[i]==digits(b)[i]);}
+    if j<i {assert(s[j]==q[0] && s[j]==digits(a)[j]);}
+    assert(ext_equal(s.take(i),digits(a)));
+    assert(ext_equal(s.take(j),digits(b)));
+    assert(ext_equal(s.skip(i),p));
+    assert(ext_equal(s.skip(j),q));
+    unique_digits(a,b);
+}
+
+proof fn equal_values(x:Operand,y:Operand,u:Operand,v:Operand)
+    requires values(x,y)==values(u,v),mask(x,y)==mask(u,v),
+    ensures x==u,y==v,
+{
+    let end=seq![122u8,48u8];
+    let p=digits(ordinal(y))+end;
+    let q=digits(ordinal(v))+end;
+    field(ordinal(x),ordinal(u),seq![121u8]+p,seq![121u8]+q);
+    assert(ext_equal((seq![121u8]+p).skip(1),p));
+    assert(ext_equal((seq![121u8]+q).skip(1),q));
+    field(ordinal(y),ordinal(v),end,end);
+}
+
+proof fn equal_ops(a:GraphOp,b:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
+    requires operation(a,x,y)==operation(b,u,v),
+    ensures a==b,x==u,y==v,
+{
+    let h=operation(a,x,y);
+    assert(h[2]==opcode(a)[0] && h[3]==opcode(a)[1]);
+    assert(h[2]==opcode(b)[0] && h[3]==opcode(b)[1]);
+    assert(a==b);
+    assert(h[7]==48+mask(x,y) && h[7]==48+mask(u,v));
+    assert(ext_equal(h.skip(9),values(x,y)));
+    assert(ext_equal(h.skip(9),values(u,v)));
+    equal_values(x,y,u,v);
+}
+
+pub proof fn unique_identity(r:u64,s:u64,a:GraphOp,b:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
+    requires identity(r,a,x,y)==identity(s,b,u,v),
+    ensures r==s,a==b,x==u,y==v,
+{
+    let p=identity(r,a,x,y).skip(3);
+    assert(ext_equal(p,digits(r)+operation(a,x,y)));
+    assert(ext_equal(p,digits(s)+operation(b,u,v)));
+    field(r,s,operation(a,x,y),operation(b,u,v));
+    equal_ops(a,b,x,y,u,v);
+}
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(
+    ensures final(out)@==old(out)@+digits(n),
+    decreases n,
+))]
+fn append_number(out: &mut Vec<u8>, n: u64) {
+    if n >= 10 {
+        append_number(out, n / 10);
+    }
+    out.push(b'0' + (n % 10) as u8);
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(ext_equal(out@,old(out)@+digits(n)));}
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(
+    ensures final(out)@==old(out)@+values(x,y),
+))]
+fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
+    append_number(out, x.raw().1);
+    out.push(b'y');
+    append_number(out, y.raw().1);
+    out.extend_from_slice(&[b'z', b'0']);
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(ext_equal(out@,old(out)@+values(x,y)));}
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(
+    ensures final(out)@==old(out)@+operation(op,x,y),
+))]
+fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
+    out.extend_from_slice(&[b'o', b'p']);
+    match op {
+        GraphOp::Plus => out.extend_from_slice(&[b'2', b'2']),
+        GraphOp::Minus => out.extend_from_slice(&[b'2', b'4']),
+        GraphOp::Neg => out.extend_from_slice(&[b'3', b'2']),
+    }
+    let refs = x.raw().0 as u8 + 2 * y.raw().0 as u8;
+    out.extend_from_slice(&[b'r', b'e', b'f', b'0' + refs, b'x']);
+    append_values(out, x, y);
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(ext_equal(out@,old(out)@+operation(op,x,y)));}
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    ensures out@==identity(row,op,x,y),
+))]
+pub fn graph_name(row: u64, op: GraphOp, x: Operand, y: Operand) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&[b'r', b'o', b'w']);
+    append_number(&mut out, row);
+    append_op(&mut out, op, x, y);
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(ext_equal(out@,identity(row,op,x,y)));}
+    out
+}
