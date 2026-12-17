@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 . ./checks/verdict.sh
-kernel=ee4e277afd063eae6163cc66d45ac1f9530cf5c8
-compiler=a94644e1636eadfb922409200ab98e8990e2b887
+kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
+compiler=a6a2659695e8e760bffcb8661b4434264517a0ab
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
