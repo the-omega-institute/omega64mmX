@@ -250,3 +250,32 @@ arithmetical column equations and column links are verified in Verus. The
 text serialization and CLI boundary are covered by Rust tests and comparisons
 against real MM0 bytes. Whole-graph selection and archive integration are
 tracked in [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
+
+### Arithmetic graph input
+
+Explicitly select graph mode with the receiver's original source file.
+
+```sh
+target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0
+```
+
+Graph mode accepts 1 through 4,096 rows of `plus`, `minus` and `neg`.
+Each row has three ordered slots. Operands can be unsigned decimal words,
+`0x` hexadecimal words or decimal references such as `$0` to earlier rows.
+Blank lines and `#` comments consume no row index. Unused slots must contain
+literal zero. Source and target byte limits are the same as in request mode.
+
+The receiver computes each row independently from the source and resolves
+references using the earlier rows it computed. It preserves each raw slot
+and its reference bit in the required
+`row{row}op{opcode}ref{mask}x{x}y{y}z{z}_{witness|sound}` theorem name.
+Each row's witness precedes its sound theorem. The opcodes are 22, 24 and 32
+for plus, minus and neg. Neg keeps the original `x,0,0` slots in the name and
+uses `0 - x` in the arithmetic columns. The bit mask uses bit 0 for the first
+slot and numbers both rows and references from zero.
+
+Pair graph-mode acceptance with pure verification of the MMB against the
+same MM0 bytes. The verified core preserves the raw operand identity,
+checks earlier-row resolution and computes the wrapping word result.
+The source text projection and MM0 text encoding are tested at the receiver
+boundary against the production generator's outputs.
