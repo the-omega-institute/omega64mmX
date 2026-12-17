@@ -45,9 +45,12 @@ ch38.goal + MM0 -> conditional conversion with an open hypothesis per row
 
 The native checker receives a separate source and ordered goals. It checks
 the raw reference edges and 33 fixed rules without using the producer evaluator.
-The generated Rust compiles without linking the kernel. The compiler uses
-the pinned evaluator, while the program runs standalone arithmetic. Independent expectations
-and finite enumerations provide the cross-check. The MM0 theorems are conditional
+Both compiler and business Rust compile as single files. The compiler uses
+Linux libc renameat2 with RENAME_NOREPLACE to publish a directory. Its
+runtime and the 33 word operations come from .o64. The business program
+recomputes rows from literals and prior results using the same word source.
+Independent goals, the frozen checker and finite enumerations catch shared
+errors. See the [adoption record](https://github.com/the-omega-institute/omega64mmX/issues/19). The MM0 theorems are conditional
 bit conversions. Verus checks the byte comparator. The host template follows
 omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-harness/USAGE.md).
 
