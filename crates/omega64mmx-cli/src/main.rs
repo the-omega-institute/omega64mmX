@@ -64,10 +64,214 @@ fn trajectory(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// verus-boundary acadeaa9b56093920c9181cfb37d92ee0ee22bb8bbb3f28d00ddd36cb188b9ae Reads Rust output and reports the position returned by the verified comparison.
+// Preserve every book row and reference. The extra rows probe the
+// reverse direction and word boundaries absent from the book program.
+// verus-boundary a58db3fed516f74e5eeda1027e0c32be31806d88be3628382a3fc4a0184d7893 Preserves every original row and backward reference, then appends independently chosen arithmetic and direction cases.
+fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
+    use std::fmt::Write;
+    let mut source = String::new();
+    let mut target = String::new();
+    let mut ops = src
+        .lines()
+        .map(|line| line.split('#').next().unwrap().trim())
+        .filter(|s| !s.is_empty());
+    let mut outputs = goals.lines();
+    for i in 0..75usize {
+        let line = ops.next().ok_or("missing node")?;
+        let goal = outputs.next().ok_or("missing goal")?;
+        let mut parts = line.split_ascii_whitespace();
+        let op = parts.next().ok_or("missing opcode")?;
+        if goal.split_ascii_whitespace().next() != Some(op) {
+            return Err(format!("opcode mismatch at {i}"));
+        }
+        source.push_str(op);
+        for _ in 0..3 {
+            let token = parts.next().ok_or("missing slot")?;
+            source.push(' ');
+            if let Some(raw) = token.strip_prefix('$') {
+                let k = raw.parse::<usize>().map_err(|_| "bad reference")?;
+                if k >= i {
+                    return Err(format!("forward selector reference at {i}"));
+                }
+            }
+            source.push_str(token);
+        }
+        if parts.next().is_some() {
+            return Err("extra slot".into());
+        }
+        source.push('\n');
+        writeln!(target, "{goal}").unwrap();
+    }
+    if ops.next().is_some() || outputs.next().is_some() {
+        return Err("unexpected ch38 length".into());
+    }
+    for (node, goal) in [
+        ("neg 1 0 0", "neg 1 0 0 18446744073709551615"),
+        ("neg 0 0 0", "neg 0 0 0 0"),
+        (
+            "count 18446744073709551615 0 0",
+            "count 18446744073709551615 0 0 64",
+        ),
+        ("eyes 0 0 0", "eyes 0 0 0 30"),
+        ("plane 32 0 0", "plane 32 0 0 4294967295"),
+        ("meet $72 $79 0", "meet 4398048608256 4294967295 0 2097152"),
+        ("and 3 6 0", "and 3 6 0 2"),
+        ("xor 3 6 0", "xor 3 6 0 5"),
+        ("shl 1 63 0", "shl 1 63 0 9223372036854775808"),
+        (
+            "plus 18446744073709551615 1 0",
+            "plus 18446744073709551615 1 0 0",
+        ),
+        ("hit 511 1 1024", "hit 511 1 1024 0"),
+        ("step 511 1 1024", "step 511 1 1024 511"),
+        ("hit 256 255 1", "hit 256 255 1 1"),
+        ("step 256 255 1", "step 256 255 1 510"),
+        ("plus 0 1 0", "plus 0 1 0 1"),
+        ("shl 1 $89 0", "shl 1 1 0 2"),
+        ("plane $90 $90 0", "plane 2 2 0 14757395258967641292"),
+        (
+            "shr $91 $89 0",
+            "shr 14757395258967641292 1 0 7378697629483820646",
+        ),
+        (
+            "dot 0x8000800080008000 0x8000800080008000 0",
+            "dot 9223512776490647552 9223512776490647552 0 4294967296",
+        ),
+        ("times $93 $93 0", "times 4294967296 4294967296 0 0"),
+        ("tick 0 1 0", "tick 0 1 0 1"),
+        ("div 0 1 0", "div 0 1 0 0"),
+        (
+            "rem 1 18446744073709551615 0",
+            "rem 1 18446744073709551615 0 1",
+        ),
+    ] {
+        writeln!(source, "{node}").unwrap();
+        writeln!(target, "{goal}").unwrap();
+    }
+    Ok((source, target))
+}
+
+// verus-boundary 22934d42c0d539b747ed129f9cd1f9f470f385741c66cdef3b543ec4d30e21b0 Writes fresh selector input files or compares submitted files against the local source and goals.
+fn selectors(root: &Path, produce: bool) -> Result<(), String> {
+    let (source, goal) = selector_inputs(
+        include_str!("../../../tests/ch38.o64"),
+        include_str!("../../../tests/ch38.goal"),
+    )?;
+    for (name, data) in [("selector.o64", &source), ("selector.goal", &goal)] {
+        let file = root.join(name);
+        if produce {
+            use std::io::Write;
+            fs::File::create_new(file)
+                .and_then(|mut f| f.write_all(data.as_bytes()))
+                .map_err(|e| e.to_string())?;
+        } else {
+            compare(&file, data)?;
+        }
+    }
+    if !produce {
+        compare(&root.join("selector.actual"), &goal)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod selector_tests {
+    use super::selector_inputs;
+    const SRC: &str = include_str!("../../../tests/ch38.o64");
+    const GOAL: &str = include_str!("../../../tests/ch38.goal");
+
+    #[test]
+    fn both_directions_and_full_words() {
+        let (src, goal) = selector_inputs(SRC, GOAL).unwrap();
+        assert_eq!(src.lines().count(), 98);
+        let original = SRC
+            .lines()
+            .map(|l| l.split('#').next().unwrap().trim())
+            .filter(|l| !l.is_empty());
+        assert!(src.lines().take(75).eq(original));
+        assert!(goal.lines().take(75).eq(GOAL.lines()));
+        assert_eq!(src.lines().nth(80), Some("meet $72 $79 0"));
+        for (i, mask) in [
+            (2, 8),
+            (3, 56),
+            (12, 18),
+            (14, 108),
+            (19, 7),
+            (20, 8),
+            (22, 64),
+            (23, 47),
+            (24, 55),
+            (25, 8),
+            (27, 8),
+            (28, 0),
+            (29, 1),
+            (30, u64::MAX),
+            (34, 1),
+            (35, 42),
+            (36, 47),
+            (37, 2),
+            (59, 1u64 << 42),
+            (72, (1 << 21) | (1 << 42)),
+            (74, 1 << 42),
+            (77, 64),
+            (78, 30),
+            (80, 1 << 21),
+            (83, 1 << 63),
+            (84, 0),
+            (85, 0),
+            (86, 511),
+            (87, 1),
+            (88, 510),
+            (93, 1 << 32),
+            (94, 0),
+            (95, 1),
+            (96, 0),
+            (97, 1),
+        ] {
+            assert_eq!(
+                goal.lines()
+                    .nth(i)
+                    .unwrap()
+                    .split_whitespace()
+                    .last()
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap(),
+                mask
+            );
+        }
+    }
+    #[test]
+    fn only_backward_local_references() {
+        for end in [
+            "meet $x $73 0",
+            "meet $72 $74 0",
+            "meet $74 $73 0",
+            "meet $75 $73 0",
+            "meet $72 $73 0 0",
+            "",
+        ] {
+            assert!(selector_inputs(&SRC.replace("meet $72 $73 0", end), GOAL).is_err());
+        }
+        assert!(selector_inputs(SRC, &format!("{GOAL}\nextra")).is_err());
+    }
+}
+
+// verus-boundary 09506ee40b545756957478e8a628b746d802a8809991a3a6fda0a5d6e25009ed Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
+    let mode = first.as_deref().and_then(|s| s.to_str());
+    if matches!(mode, Some("--selector-inputs" | "--selectors")) {
+        let (Some(root), None) = (args.next(), args.next()) else {
+            return ExitCode::from(2);
+        };
+        if let Err(error) = selectors(Path::new(&root), mode == Some("--selector-inputs")) {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     if first.as_deref() == Some(std::ffi::OsStr::new("--trajectory")) {
         let (Some(root), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);
