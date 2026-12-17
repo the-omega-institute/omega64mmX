@@ -64,6 +64,25 @@ distinct boards, or omit the first MM1 proof. The last case checks the binary
 left by a failed strict compilation. Rust and C must both reject each case.
 The C diagnostic must identify the expected instruction or statement.
 
+The manifest pins a separate 98-row binary. Change one proof operand at a
+time, keeping the original MM0 and goal. Rust must report an MMB expression
+mismatch and exit 1. C must fail unification at the specified UTerm and exit
+255. Byte offsets start at zero. C instruction addresses are hexadecimal.
+
+| Change | Byte offset | C address and term |
+|---|---|---|
+| Row 74 bit 21 reads row 54 in place of the equal-valued row 73 | 1645041 | E8933, 17167 |
+| Row 84 bit 63 reads carry 61 in place of carry 62 | 1726440 | 1163B8, 21765 |
+| Row 19 trial 64 minus 1 uses sub100 for sub010 at bit 0, changing only the borrow output | 1882223 | 357F0, 93 |
+
+Recompile three complete programs as positive controls. Reusing row 54
+selects only 42, intersecting row 72 with itself selects 21 and 42, and
+reversing the direction in row 73 selects only 21. Each must pass both
+checkers on its own. Rust rejects a substituted MM0 and MMB against the
+original program. With only the MMB replaced both checkers must reject.
+C must identify E849B term 15930, E849B term 17082 and E7A98 term 17,
+respectively. All six cases appear separately in the production output.
+
 The default replay and export use sed, GNU timeout and dd for
 [production comparisons](checks/comparison.sh). Four substituted MM0
 statements go to both checkers with the original target and original MMB.

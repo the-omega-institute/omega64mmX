@@ -118,15 +118,54 @@ sed '2s/\$0/0/' "$pair.o64" > "$pair.literal"
 expect_failure carry-literal 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$pair.literal" "$pair.goal" "$pair/program.mm0" "$pair.mmb"
 
-# Row 54 and row 73 both select bit 5. Replacing one with the other
-# preserves all observations but changes the original proof obligation.
-sed 's/^meet \$72 \$73 0$/meet $72 $54 0/' "$out/selector.o64" > "$work/rewired.o64"
-"$compiler_cli" --selectors "$work/rewired.o64" "$tables" "$work/rewired"
-"$mm1" compile -W -s "$work/rewired/program.mm1" "$work/rewired.mmb"
-omega64mm0-cli --selectors "$work/rewired.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
-mm0-c "$work/rewired.mmb" < "$work/rewired/program.mm0"
-expect_failure selector-rewired 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$out/selector.o64" "$out/selector.goal" "$work/rewired/program.mm0" "$work/rewired.mmb"
+# The manifest already pins the 98-row control. Keep its MM0 fixed and
+# require the first C unification failure at the specified instruction.
+reject_binary() {
+    expect_failure "$1-rust" 1 'MMB expression mismatch' omega64mm0-cli --selectors \
+        "$out/selector.o64" "$out/selector.goal" "$out/selector.mm0" "$2"
+    expect_failure "$1-c" 255 "ucmd: $3: UTerm $4
+
+unify failure at term" mm0-c "$2" < "$out/selector.mm0"
+}
+edit_body() {
+    cp "$out/selector.mmb" "$work/body.mmb"
+    printf '%b' "$3" | dd of="$work/body.mmb" bs=1 seek="$2" conv=notrunc status=none
+    reject_binary "$1" "$work/body.mmb" "$4" "$5"
+}
+# r74w21 reads r54w21 in place of r73w21. r84w63 reads carry 61
+# instead of 62. Trial 64 - 1 uses sub100 instead of sub010 at bit 0.
+edit_body body-link   1645041 '\0117\076' E8933 17167
+edit_body body-carry  1726440 '\002'      1163B8 21765
+edit_body body-borrow 1882223 '\0175'     357F0 93
+
+# Prove each alternative on its own, then submit both the replacement
+# statement and the binary alone against the original source and goal.
+compare_direction() {
+    alt="$work/$1"
+    "$compiler_cli" --selectors "$alt.o64" "$tables" "$alt"
+    "$mm1" compile -W -s "$alt/program.mm1" "$alt.mmb"
+    omega64mm0-cli --selectors "$alt.o64" "$alt.goal" "$alt/program.mm0" "$alt.mmb"
+    mm0-c "$alt.mmb" < "$alt/program.mm0"
+    expect_failure "selector-$1" 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+        "$out/selector.o64" "$out/selector.goal" "$alt/program.mm0" "$alt.mmb"
+    reject_binary "binary-$1" "$alt.mmb" "$2" "$3"
+}
+sed '75s/^meet \$72 \$73 0$/meet $72 $54 0/' "$out/selector.o64" > "$work/rewired.o64"
+cp "$out/selector.goal" "$work/rewired.goal"
+compare_direction rewired E849B 15930
+
+sed '75s/^meet \$72 \$73 0$/meet $72 $72 0/' "$out/selector.o64" > "$work/undirected.o64"
+sed '75c\
+meet 4398048608256 4398048608256 0 4398048608256' "$out/selector.goal" > "$work/undirected.goal"
+compare_direction undirected E849B 17082
+
+sed '74s/^plane 32 32 0$/plane 32 0 0/' "$out/selector.o64" > "$work/reverse.o64"
+sed '74c\
+plane 32 0 0 4294967295
+75c\
+meet 4398048608256 4294967295 0 2097152' "$out/selector.goal" > "$work/reverse.goal"
+compare_direction reverse E7A98 17
+
 sed '75s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
 expect_failure selector-extra-bit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
     "$out/selector.o64" "$work/no-direction.goal" "$out/selector.mm0" "$out/selector.mmb"
