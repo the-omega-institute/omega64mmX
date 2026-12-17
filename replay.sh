@@ -1,12 +1,30 @@
 #!/bin/sh
 set -eu
 . ./checks/verdict.sh
+repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=a6a2659695e8e760bffcb8661b4434264517a0ab
+compiler=e021f8d9a7c615437964a3f947f68e9b015afd6a
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
     printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
+}
+
+bundle_versions() {
+    if [ -z "${generation:-}" ]; then
+        versions
+    else
+        printf 'kernel %s\nreference %s\ngeneration %s\ncompiler %s\n' \
+            "$kernel" "$reference" "$generation" "$boot_digest"
+    fi
+}
+
+select_bootstrap_compiler() {
+    boot_compiler="$handoff/$generation/compiler"
+    case "$generation" in
+        B) boot_digest=$boot_digest_b ;;
+        C) boot_digest=$boot_digest_c ;;
+    esac
 }
 
 prepare_checkers() {
@@ -18,11 +36,10 @@ prepare_checkers() {
 # The consumer supplies this checkout, its manifest and its own checker binaries.
 verify_bundle() {
     [ -d "$1" ] && [ ! -L "$1" ] || return 2
-    check_local_tools "$tools"
+    check_local_tools "$tools" || return 1
     before=$record
-    root=$(pwd -P)
     (
-        CDPATH='' cd -P "$1"
+        CDPATH='' cd -P "$1" || exit 1
         count=0
         for f in * .[!.]* ..?*; do
             if [ -L "$f" ]; then
@@ -37,25 +54,25 @@ verify_bundle() {
             printf 'expected 48 regular files, got %s\n' "$count" >&2
             exit 1
         fi
-        versions | cmp - versions
-        sha256sum --strict -c "$root/spec/replay.sha256"
-    )
-    "$tools/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$1/program.mm0" "$1/program.o64p"
-    "$tools/omega64mm0-cli" --conditional tests/ch38.goal "$1/program.mm0"
-    "$tools/mm0-c" "$1/program.mmb" < "$1/program.mm0"
-    "$tools/omega64mmx-cli" "$1/actual"
-    "$tools/omega64mmx-cli" --selectors "$1"
-    "$tools/omega64mm0-cli" --selectors "$1/selector.o64" "$1/selector.goal" "$1/selector.mm0" "$1/selector.mmb"
-    "$tools/mm0-c" "$1/selector.mmb" < "$1/selector.mm0"
-    "$tools/omega64mmx-cli" --trajectory "$1"
+        bundle_versions | cmp - versions || exit 1
+        sha256sum --strict -c "$repo/spec/replay.sha256"
+    ) || return 1
+    "$tools/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$1/program.mm0" "$1/program.o64p" || return 1
+    "$tools/omega64mm0-cli" --conditional tests/ch38.goal "$1/program.mm0" || return 1
+    "$tools/mm0-c" "$1/program.mmb" < "$1/program.mm0" || return 1
+    "$tools/omega64mmx-cli" "$1/actual" || return 1
+    "$tools/omega64mmx-cli" --selectors "$1" || return 1
+    "$tools/omega64mm0-cli" --selectors "$1/selector.o64" "$1/selector.goal" "$1/selector.mm0" "$1/selector.mmb" || return 1
+    "$tools/mm0-c" "$1/selector.mmb" < "$1/selector.mm0" || return 1
+    "$tools/omega64mmx-cli" --trajectory "$1" || return 1
     for segment in part0 part1 part2; do
         base="$1/$segment"
-        "$tools/omega64mm0-cli" --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p"
-        "$tools/omega64mm0-cli" --conditional "$base.actual" "$base.mm0"
-        "$tools/mm0-c" "$base.mmb" < "$base.mm0"
-        verify_part_selectors "$base"
+        "$tools/omega64mm0-cli" --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p" || return 1
+        "$tools/omega64mm0-cli" --conditional "$base.actual" "$base.mm0" || return 1
+        "$tools/mm0-c" "$base.mmb" < "$base.mm0" || return 1
+        verify_part_selectors "$base" || return 1
     done
-    check_local_tools "$tools"
+    check_local_tools "$tools" || return 1
     if [ "$before" != "$record" ]; then
         printf 'checker identity changed during replay\n' >&2
         return 1
@@ -66,12 +83,12 @@ verify_bundle() {
 
 # The trajectory checker binds source and actual before the receiver uses them.
 verify_part_selectors() {
-    "$tools/omega64mm0-cli" --selectors "$1.o64" "$1.actual" "$1.selector.mm0" "$1.selector.mmb"
+    "$tools/omega64mm0-cli" --selectors "$1.o64" "$1.actual" "$1.selector.mm0" "$1.selector.mmb" || return 1
     "$tools/mm0-c" "$1.selector.mmb" < "$1.selector.mm0"
 }
 
 build_part_selectors() {
-    "$compiler_cli" --selectors "$1.o64" "$tables" "$2"
+    compile_input --selectors "$1.o64" "$tables" "$2"
     for ext in nodes rs o64p; do
         cmp "$1.$ext" "$2/program.$ext"
     done
@@ -80,8 +97,134 @@ build_part_selectors() {
     "$mm1" compile -W -s "$1.selector.mm1" "$1.selector.mmb"
 }
 
+expect_receiver_failure() {
+    status=0
+    report=$(verify_bundle "$3" 2>&1) || status=$?
+    printf '%s exit=%s\n%s\n' "$1" "$status" "$report"
+    [ "$status" = 1 ] || return 1
+    case "$report" in *"$2"*) ;; *) return 1 ;; esac
+}
+
+produce_bundle() {
+    compile_input "$repo/tests/ch38.o64" "$genesis" "$out"
+    compile_rust "$out/program.rs" "$work/native"
+    run_rust "$work/native" > "$out/actual"
+    check_remainders "$repo/tests/ch38.goal" < "$out/actual"
+    printf 'standalone Rust compiled\n'
+    "$mm1" compile -W "$out/program.mm1" "$out/program.mmb"
+    "$tools/omega64mmx-cli" --selector-inputs "$out"
+    selected="$work/selected"
+    compile_input --selectors "$out/selector.o64" "$tables" "$selected"
+    compile_rust "$selected/program.rs" "$work/selected-native"
+    run_rust "$work/selected-native" > "$out/selector.actual"
+    mv "$selected/program.mm0" "$out/selector.mm0"
+    mv "$selected/program.mm1" "$out/selector.mm1"
+    "$mm1" compile -W -s "$out/selector.mm1" "$out/selector.mmb"
+    trace="$work/ordered"
+    compile_input --ordered "$repo/tests/ordered.rules" "$genesis" "$trace"
+    for part in part0 part1 part2; do
+        compile_rust "$trace/$part.rs" "$work/$part"
+        run_rust "$work/$part" > "$trace/$part.actual"
+        "$mm1" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
+        build_part_selectors "$trace/$part" "$work/$part-selectors"
+    done
+    mv "$trace"/* "$out/"
+    bundle_versions > "$out/versions"
+}
+
+replay_generation() {
+    generation=$1
+    started=$(date +%s%N)
+    result="$destination/$generation"
+    mkdir -- "$result"
+    work="$scratch/$generation"
+    mkdir -- "$work"
+    out="$result/bundle"
+    select_bootstrap_compiler
+    boot_log="$result/processes"
+    (
+        printf 'rustc %s %s\n' "$boot_rustc_digest" "$boot_rustc"
+        sha256sum "$handoff/provenance" "$handoff/SHA256SUMS"
+    ) > "$boot_log"
+    produce_bundle
+    (
+        cd "$out"
+        # Reuse the declared bundle members. The goals and verifiers are
+        # independently fixed. These sums identify this generation's bytes.
+        set -- versions
+        while read -r _ file; do set -- "$@" "$file"; done < "$repo/spec/replay.sha256"
+        sha256sum -- "$@"
+    ) > "$result/SHA256SUMS"
+    verify_bundle "$out"
+    bootstrap_rejections
+    . ./checks/comparison.sh
+    cp -- "$selected/program.rs" "$result/selector.rs"
+    sha256sum "$result/selector.rs" >> "$boot_log"
+    finished=$(date +%s%N)
+    printf '%s wall_ns %s\n' "$generation" "$((finished-started))"
+}
+
+clone_language() {
+    language="$scratch/omega64lang"
+    git init -q "$language"
+    git -C "$language" fetch -q --depth=1 https://github.com/the-omega-institute/omega64lang.git "$compiler"
+    checkout_language_revision "$language" "$compiler"
+    tree=$(git -C "$language" rev-parse 'HEAD^{tree}')
+    printf 'omega64lang commit %s tree %s\n' "$compiler" "$tree"
+    delivery="$scratch/language-delivery"
+    (
+        cd "$language"
+        PATH="${boot_rustc%/*}:$PATH" sh verify.sh --bootstrap "$delivery"
+    )
+}
+
+prepare_bootstrap() {
+    boot_rustc=$(command -v rustc) || return 1
+    rustup=$(command -v rustup || :)
+    if [ -n "$rustup" ] && [ "$boot_rustc" -ef "$rustup" ]; then
+        boot_rustc=$("$rustup" which rustc) || return 1
+    fi
+    case "$boot_rustc" in /*) ;; *) bootstrap_error 'rustc must resolve to an absolute path'; return 1 ;; esac
+    boot_rustc_digest=$(bootstrap_digest "$boot_rustc") || return 1
+    boot_rust_version=$("$boot_rustc" --version) || return 1
+    if [ "$mode" != --bootstrap ]; then
+        clone_language
+    fi
+    handoff="$scratch/b1"
+    stage_delivery "$delivery" "$handoff" || return 1
+    boot_digest_b=$(bootstrap_executable_digest "$handoff/B/compiler") || return 1
+    boot_digest_c=$(bootstrap_executable_digest "$handoff/C/compiler") || return 1
+    boot_source_digest=$(bootstrap_digest "$handoff/compiler.o64") || return 1
+    bootstrap_provenance "$boot_source_digest" "$boot_rust_version" < "$handoff/provenance" ||
+        { bootstrap_error 'B1 provenance does not match the frozen kernel, source or rustc'; return 1; }
+}
+
+check_pair() {
+    run_bootstrap_pair replay_generation > "$destination/status" 2>&1
+    [ "$pair_status" = 0 ] || { cat "$destination/status" >&2; return 1; }
+    (
+        for generation in B C; do
+            case "$generation" in B) other=C ;; C) other=B ;; esac
+            select_bootstrap_compiler
+            expect_receiver_failure "$generation-receives-$other" 'versions differ' "$destination/$other/bundle" || exit 1
+        done
+    ) >> "$destination/status" 2>&1 || { cat "$destination/status" >&2; return 1; }
+    cat "$destination/status"
+}
+
+publish_result() {
+    # Rename from within the destination's filesystem after the checks pass.
+    publish_dir=$(mktemp -d -- "$(dirname -- "$2")/.omega64-replay.XXXXXXXX")
+    cp -- "$1/"* "$publish_dir/"
+    mv -T -n -- "$publish_dir" "$2"
+    [ ! -e "$publish_dir" ] || bootstrap_error 'output path already exists'
+}
+
+generation=
+mode=${1-}
 case "$#:${1-}" in
     2:--offline)
+        require_language_pin "$compiler"
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
         checker=$(command -v omega64mm0-cli) || exit 1
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
@@ -90,23 +233,28 @@ case "$#:${1-}" in
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
     0:) ;;
+    3:--bootstrap)
+        compiler=local-bootstrap
+        case "$2" in /*) delivery=$2 ;; *) delivery=$repo/$2 ;; esac
+        case "$3" in /*) destination=$3 ;; *) destination=$repo/$3 ;; esac
+        [ -n "$2" ] && [ -n "$3" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 2 ;;
     2:--export|2:--tools|2:--k3)
         [ -n "$2" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || exit 2 ;;
-    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE]\n' >&2; exit 2 ;;
+    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
+[ "$mode" = --bootstrap ] || require_language_pin "$compiler"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+scratch=$work
+publish_dir=
+trap 'rm -rf "$scratch"; if [ -n "$publish_dir" ]; then rm -rf -- "$publish_dir"; fi' EXIT
 trap 'exit 1' HUP INT TERM
-fetch_source() {
-    mkdir "$work/$1"
-    git -C "$work/$1" init -q
-    git -C "$work/$1" fetch -q --depth=1 "https://github.com/the-omega-institute/$1.git" "$2"
-    git -C "$work/$1" checkout -q --detach "$2"
-    cargo build --locked --release --manifest-path "$work/$1/Cargo.toml"
-}
 unset CARGO_TARGET_DIR
-fetch_source omega64mm0 "$kernel"
+if [ "$mode" != --tools ]; then prepare_bootstrap; fi
+git init -q "$work/omega64mm0"
+git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-institute/omega64mm0.git "$kernel"
+git -C "$work/omega64mm0" checkout -q --detach "$kernel"
+cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
 cargo build --locked --release
 bin="$work/omega64mm0/target/release"
@@ -123,45 +271,48 @@ if [ "${1-}" = --tools ]; then
     printf '%s\n' "$record"
     exit 0
 fi
-fetch_source omega64lang "$compiler"
-compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
 mm1="$work/reference/debug/mm0-rs"
-grep -Fx "source = \"git+https://github.com/the-omega-institute/omega64mm0?rev=$kernel#$kernel\"" "$work/omega64lang/Cargo.lock"
-out="$work/observations"
-"$compiler_cli" tests/ch38.o64 "$work/omega64mm0/spec/genesis.mm0" "$out"
-rustc --version
-rustc --edition=2021 -D warnings "$out/program.rs" -o "$work/native"
-printf 'standalone Rust compiled\n'
-"$work/native" > "$out/actual"
-
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --quiet --manifest-path "$src/mm0-rs/Cargo.toml" --target-dir "$work/reference" --no-default-features --bin mm0-rs
-"$mm1" compile -W "$out/program.mm1" "$out/program.mmb"
-target/release/omega64mmx-cli --selector-inputs "$out"
+genesis="$work/omega64mm0/spec/genesis.mm0"
 tables="$work/omega64mm0/spec/selectors.mm0"
-selected="$work/selected"
-"$compiler_cli" --selectors "$out/selector.o64" "$tables" "$selected"
-rustc --edition=2021 -D warnings "$selected/program.rs" -o "$work/selected-native"
-"$work/selected-native" > "$out/selector.actual"
-mv "$selected/program.mm0" "$out/selector.mm0"
-mv "$selected/program.mm1" "$out/selector.mm1"
-"$mm1" compile -W -s "$out/selector.mm1" "$out/selector.mmb"
-trace="$work/ordered"
-"$compiler_cli" --ordered tests/ordered.rules "$work/omega64mm0/spec/genesis.mm0" "$trace"
-for part in part0 part1 part2; do
-    rustc --edition=2021 -D warnings "$trace/$part.rs" -o "$work/$part"
-    "$work/$part" > "$trace/$part.actual"
-    "$mm1" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
-    build_part_selectors "$trace/$part" "$work/$part-selectors"
-done
-mv "$trace"/* "$out/"
-versions > "$out/versions"
 tools="$work/checkers"
 prepare_checkers "$tools"
 PATH="$tools:$PATH"
-verify_bundle "$out"
-. ./checks/comparison.sh
-if [ "${1-}" = --export ]; then
-    mkdir -- "$2"
-    cp -- "$out"/* "$2/"
+if [ "$mode" != --bootstrap ]; then destination="$scratch/results"; fi
+mkdir -- "$destination"
+cp -- "$handoff/provenance" "$destination/provenance"
+cp -- "$handoff/SHA256SUMS" "$destination/B1.SHA256SUMS"
+cp -- "$tools/checker.receipt" "$destination/checker.receipt"
+check_pair
+generation=
+case "$mode" in
+--bootstrap)
+    (cd "$destination" && sha256sum provenance B1.SHA256SUMS checker.receipt status \
+        B/SHA256SUMS C/SHA256SUMS B/processes C/processes B/selector.rs C/selector.rs) > "$destination/receipt.pending"
+    mv -- "$destination/receipt.pending" "$destination/replay.receipt"
+    ;;
+--export)
+    out="$destination/C/bundle"
+    versions > "$out/versions"
+    publish_result "$out" "$2"
+    ;;
+--k3)
+    for file in program.mm0 program.mmb; do cmp "$scratch/B/planes/$file" "$scratch/C/planes/$file"; done
+    control="$scratch/C/planes"
+    changed="$scratch/rewired.mmb"
+    cp -- "$control/program.mmb" "$changed"
+    k3="$scratch/k3"
+    mkdir -- "$k3"
+    versions > "$k3/versions"
+    cp -- "$scratch/C/planes.o64" "$scratch/C/planes.goal" "$control/program.mm0" "$control/program.mmb" "$k3/"
+    checked=0
+    rewire_cases full run_rewire > "$k3/verdicts"
+    [ "$checked" = 16384 ]
+    cmp "$control/program.mmb" "$changed"
+    publish_result "$k3" "$2"
+    ;;
+esac
+if [ "$mode" != --bootstrap ]; then
+    cat "$destination/provenance" "$destination/B1.SHA256SUMS" "$destination/B/processes" "$destination/C/processes"
 fi
 printf 'verified production bundle against independent inputs\n'

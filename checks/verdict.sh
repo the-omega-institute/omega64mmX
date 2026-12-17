@@ -78,3 +78,231 @@ rewire_cases() {
         done
     done
 }
+
+# The B1 handoff contains exactly these hashed artifacts, plus provenance.
+bootstrap_artifacts='B/compiler B/program.rs B/program.nodes C/compiler C/program.rs C/program.nodes D/program.rs D/program.nodes compiler.o64'
+
+bootstrap_digest_text() {
+    [ "${#1}" = 64 ] || return 1
+    case "$1" in *[!0123456789abcdef]*) return 1 ;; esac
+}
+
+bootstrap_manifest() (
+    seen=' '
+    while IFS= read -r line || [ -n "$line" ]; do
+        hash=${line%% *}
+        bootstrap_digest_text "$hash" || return 1
+        case "$line" in
+            "$hash  "*) file=${line#"$hash  "} ;;
+            "$hash "'*'*) file=${line#"$hash *"} ;;
+            *) return 1 ;;
+        esac
+        case " $bootstrap_artifacts " in *" $file "*) ;; *) return 1 ;; esac
+        case "$file" in ''|*[!a-zA-Z0-9./]*) return 1 ;; esac
+        case "$seen" in *" $file "*) return 1 ;; esac
+        seen="$seen$file "
+    done
+    for file in $bootstrap_artifacts; do
+        case "$seen" in *" $file "*) ;; *) return 1 ;; esac
+    done
+)
+
+bootstrap_digest() {
+    digest_line=$(sha256sum -- "$1") || return 1
+    printf '%s\n' "${digest_line%% *}"
+}
+
+bootstrap_executable_digest() {
+    [ -f "$1" ] && [ -s "$1" ] && [ -x "$1" ] && [ ! -L "$1" ] || return 1
+    bootstrap_digest "$1"
+}
+
+bootstrap_error() {
+    printf '%s\n' "$*" >&2
+    return 1
+}
+
+require_language_pin() {
+    [ "${#1}" = 40 ] || { bootstrap_error 'expected a pinned omega64lang commit'; return 1; }
+    case "$1" in
+        *[!0123456789abcdef]*) bootstrap_error 'expected a pinned omega64lang commit'; return 1 ;;
+    esac
+}
+
+checkout_language_revision() (
+    git -C "$1" checkout --detach "$2" || return 1
+    resolved=$(git -C "$1" rev-parse HEAD) || return 1
+    [ "$resolved" = "$2" ] || bootstrap_error 'omega64lang checkout differs from the pinned commit'
+)
+
+stage_delivery() {
+    # Receive a stable, trusted B1 handoff. Copy only named regular files.
+    for dir in "$1" "$1/B" "$1/C" "$1/D"; do
+        [ -d "$dir" ] && [ ! -L "$dir" ] || {
+            bootstrap_error "invalid bootstrap directory $dir"
+            return 1
+        }
+    done
+    [ ! "$1/B/compiler" -ef "$1/C/compiler" ] ||
+        { bootstrap_error 'B and C must be separate executable files'; return 1; }
+    mkdir -- "$2" "$2/B" "$2/C" "$2/D" || return 1
+    for file in SHA256SUMS provenance $bootstrap_artifacts; do
+        [ -f "$1/$file" ] && [ ! -L "$1/$file" ] ||
+            { bootstrap_error "missing or invalid bootstrap artifact $file"; return 1; }
+        cp -- "$1/$file" "$2/$file" || return 1
+    done
+    bootstrap_manifest < "$2/SHA256SUMS" ||
+        { bootstrap_error 'invalid B1 SHA256SUMS coverage'; return 1; }
+    (cd "$2" && sha256sum --strict -c SHA256SUMS) || return 1
+    [ -s "$2/B/compiler" ] && [ -x "$2/B/compiler" ] &&
+        [ -s "$2/C/compiler" ] && [ -x "$2/C/compiler" ] ||
+        { bootstrap_error 'B and C must be nonempty executable files'; return 1; }
+    cmp "$2/C/program.rs" "$2/D/program.rs" &&
+        cmp "$2/C/program.nodes" "$2/D/program.nodes" ||
+        { bootstrap_error 'B1 C/D fixed point differs'; return 1; }
+    for file in SHA256SUMS provenance $bootstrap_artifacts; do
+        chmod a-w "$2/$file" || return 1
+    done
+}
+
+bootstrap_provenance() (
+    kernel_id= tag_id= source_id= seed_id= rust_version=
+    while IFS=' ' read -r key value || [ -n "$key" ]; do
+        case "$key" in
+            kernel) [ -z "$kernel_id" ] && [ -n "$value" ] || return 1; kernel_id=$value ;;
+            tag) [ -z "$tag_id" ] && [ -n "$value" ] || return 1; tag_id=$value ;;
+            source) [ -z "$source_id" ] && [ -n "$value" ] || return 1; source_id=$value ;;
+            seed) [ -z "$seed_id" ] && [ -n "$value" ] || return 1; seed_id=$value ;;
+            rustc) [ -z "$rust_version" ] && [ -n "$value" ] || return 1; rust_version=$value ;;
+        esac
+    done
+    [ "$kernel_id" = "$kernel" ] &&
+        [ "$tag_id" = 285211a729b2eb6c3c6dc62510348105273ae7ab ] &&
+        bootstrap_digest_text "$source_id" && [ "$source_id" = "$1" ] &&
+        bootstrap_digest_text "$seed_id" &&
+        { [ "$rust_version" = "$2" ] || [ "rustc $rust_version" = "$2" ]; }
+)
+
+compile_input() (
+    [ "$(bootstrap_executable_digest "$boot_compiler")" = "$boot_digest" ] ||
+        { printf '%s compiler identity changed before invocation\n' "$generation" >&2; return 125; }
+    (
+        case "$1" in --selectors|--ordered) shift ;; esac
+        sha256sum "$1" "$2"
+    ) >> "$boot_log" || return 1
+    printf 'compiler %s %s' "$boot_digest" "$boot_compiler" >> "$boot_log" || return 1
+    printf ' [%s]' "$@" >> "$boot_log" || return 1
+    printf '\n' >> "$boot_log" || return 1
+    status=0
+    bounded_run env -i LC_ALL=C PATH= "$boot_compiler" "$@" || status=$?
+    printf 'compiler exit %s\n' "$status" >> "$boot_log" || return 1
+    [ "$(bootstrap_executable_digest "$boot_compiler")" = "$boot_digest" ] ||
+        { printf '%s compiler identity changed during invocation\n' "$generation" >&2; return 125; }
+    return "$status"
+)
+
+bounded_run() (
+    cd "$work" || return 1
+    # In POSIX shell file size limits are measured in 512-byte blocks.
+    ulimit -f 131072 || return 1
+    timeout -k 2 30 "$@" < /dev/null
+)
+
+compile_rust() {
+    [ "$(bootstrap_digest "$boot_rustc")" = "$boot_rustc_digest" ] ||
+        { bootstrap_error 'rustc identity changed'; return 1; }
+    sha256sum "$1" >> "$boot_log" || return 1
+    bounded_run env -i LC_ALL=C PATH=/usr/bin:/bin TMPDIR="$work" \
+        "$boot_rustc" --edition=2021 -D warnings "$1" -o "$2"
+}
+
+run_rust() {
+    sha256sum "$1" >> "$boot_log" || return 1
+    bounded_run env -i LC_ALL=C PATH= "$1"
+}
+
+# Check both divisional conventions before a proof or a bundle comparison can
+# stop replay. The frozen goal is independent of both compiler generations.
+check_remainders() (
+    row=0
+    failed=0
+    while IFS= read -r expected <&3; do
+        row=$((row+1))
+        IFS= read -r actual || actual='<missing>'
+        case "$row" in
+            21) source_line=26 ;;
+            29) source_line=35 ;;
+            *) continue ;;
+        esac
+        if [ "$actual" != "$expected" ]; then
+            printf '%s goal row %s (source line %s): expected %s; got %s\n' \
+                "$generation" "$row" "$source_line" "$expected" "$actual" >&2
+            failed=1
+        fi
+        [ "$row" != 29 ] || break
+    done 3< "$1"
+    [ "$row" = 29 ] && return "$failed"
+    bootstrap_error 'missing frozen remainder goals'
+)
+
+expect_compiler_rejection() {
+    name=$1 diagnostic=$2 input=$3
+    denied="$work/reject-$name"
+    status=0
+    report=$(compile_input "$input" "$genesis" "$denied" 2>&1) || status=$?
+    printf '%s %s exit=%s\n%s\n' "$generation" "$name" "$status" "$report"
+    [ "$status" = 1 ] && [ ! -e "$denied" ] && [ ! -L "$denied" ] ||
+        { bootstrap_error "$generation $name rejected incorrectly"; return 1; }
+    case "$report" in
+        *"$diagnostic"*) ;;
+        *) bootstrap_error "$generation $name diagnostic differs"; return 1 ;;
+    esac
+}
+
+bootstrap_rejections() {
+    printf '%s\n' 'bogus 0 0 0' > "$work/unknown.o64"
+    expect_compiler_rejection unknown 'unknown operation on line 1' "$work/unknown.o64"
+    printf '%s\n' 'plus $0 1 0' > "$work/forward.o64"
+    expect_compiler_rejection forward 'invalid operand 1 on line 1' "$work/forward.o64"
+    printf '%s\n' 'div 64 0 0' > "$work/undefined.o64"
+    expect_compiler_rejection undefined 'invalid operand 2 on line 1' "$work/undefined.o64"
+    (
+        row=0
+        while [ "$row" -lt 4097 ]; do
+            printf '%s\n' 'meet 1 2 0'
+            row=$((row+1))
+        done
+    ) > "$work/oversize.o64"
+    expect_compiler_rejection row-limit 'row limit on line 4097' "$work/oversize.o64"
+}
+
+# Freeze each pair of status reports before writing an aggregate receipt.
+run_bootstrap_pair() {
+    pair_status=0
+    for generation in B C; do
+        printf '%s started\n' "$generation"
+        set +e
+        (
+            set -e
+            "$1" "$generation"
+        )
+        run_status=$?
+        set -e
+        printf '%s exit %s\n' "$generation" "$run_status"
+        if [ "$pair_status" = 0 ]; then pair_status=$run_status; fi
+    done
+}
+run_rewire() {
+    printf 'offset %s term %s to %s\n' "$1" "$2" "$3"
+    printf "\\$(printf '%03o' "$(($3%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
+    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli --selectors \
+        "$control.o64" "$control.goal" "$control/program.mm0" "$changed" || return 1
+    instruction=$(printf 'ucmd: %X: UTerm %s\n\nunify failure at term' "$(($1-1))" "$3")
+    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/program.mm0") || {
+        printf '%s\n' "$report"
+        return 1
+    }
+    printf '%s\n' "${report%%unify failure at term*}unify failure at term"
+    printf "\\$(printf '%03o' "$(($2%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
+    checked=$((checked+1))
+}

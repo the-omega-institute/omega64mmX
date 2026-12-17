@@ -1,40 +1,26 @@
 # Shared checks run only with the already built and pinned tools of replay.sh.
-genesis="$work/omega64mm0/spec/genesis.mm0"
 
 # Use the same valid proof package for every receiver identity check.
 (
     local_bin="$work/swapped-checkers"
     cp -R "$tools" "$local_bin"
     PATH="$local_bin:$PATH"
+    tools=$local_bin
     mv "$local_bin/checker.receipt" "$work/original.receipt"
-    expect_failure no-receipt 1 'missing local checker receipt' sh replay.sh --offline "$out"
+    expect_receiver_failure no-receipt 'missing local checker receipt' "$out"
     sed '1s/^kernel /kernel old-/' "$work/original.receipt" > "$local_bin/checker.receipt"
-    expect_failure stale-receipt 1 'local checker identity mismatch' sh replay.sh --offline "$out"
+    expect_receiver_failure stale-receipt 'local checker identity mismatch' "$out"
     cp "$work/original.receipt" "$local_bin/checker.receipt"
     cp "$tools/mm0-c" "$local_bin/omega64mm0-cli"
-    expect_failure swapped-checker 1 'local checker identity mismatch' sh replay.sh --offline "$out"
+    expect_receiver_failure swapped-checker 'local checker identity mismatch' "$out"
 )
 
 # Each mutation changes one low ID byte in the theorem unifier. The hash
 # binds the exact table layout, offsets, command widths and control body.
-run_rewire() {
-    printf 'offset %s term %s to %s\n' "$1" "$2" "$3"
-    printf "\\$(printf '%03o' "$(($3%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
-    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli --selectors \
-        "$control.o64" "$control.goal" "$control/program.mm0" "$changed" || return 1
-    instruction=$(printf 'ucmd: %X: UTerm %s\n\nunify failure at term' "$(($1-1))" "$3")
-    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/program.mm0") || {
-        printf '%s\n' "$report"
-        return 1
-    }
-    printf '%s\n' "${report%%unify failure at term*}unify failure at term"
-    printf "\\$(printf '%03o' "$(($2%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
-    checked=$((checked+1))
-}
 control="$work/planes"
 printf '%s\n' 'plane 1 0 0' 'plane 1 1 0' 'meet $0 $1 0' 'or $0 $1 0' > "$control.o64"
 printf '%s\n' 'plane 1 0 0 6148914691236517205' 'plane 1 1 0 12297829382473034410' 'meet 6148914691236517205 12297829382473034410 0 0' 'or 6148914691236517205 12297829382473034410 0 18446744073709551615' > "$control.goal"
-"$compiler_cli" --selectors "$control.o64" "$tables" "$control"
+compile_input --selectors "$control.o64" "$tables" "$control"
 "$mm1" compile -W -s "$control/program.mm1" "$control/program.mmb"
 printf '%s  %s\n' '68f376bd034ce7dce79ec4e04f69ae95e61d943885a23841a690c1bbc184de3a' "$control/program.mmb" | sha256sum -c -
 omega64mm0-cli --selectors "$control.o64" "$control.goal" "$control/program.mm0" "$control/program.mmb"
@@ -42,16 +28,8 @@ mm0-c "$control/program.mmb" < "$control/program.mm0"
 changed="$work/rewired.mmb"
 cp "$control/program.mmb" "$changed"
 checked=0
-if [ "${1-}" = --k3 ]; then
-    mkdir -- "$2"
-    versions > "$2/versions"
-    cp "$control.o64" "$control.goal" "$control/program.mm0" "$control/program.mmb" "$2/"
-    rewire_cases full run_rewire > "$2/verdicts"
-    [ "$checked" = 16384 ]
-else
-    rewire_cases sample run_rewire
-    [ "$checked" = 8 ]
-fi
+rewire_cases sample run_rewire
+[ "$checked" = 8 ]
 cmp "$control/program.mmb" "$changed"
 printf 'paired MMB rejections %s\n' "$checked"
 
@@ -117,9 +95,9 @@ expect_failure borrow-c 255 'expression mismatch' mm0-c "$out/selector.mmb" < "$
 pair="$work/carry"
 printf '%s\n' 'plus 18446744073709551615 1 0' 'minus $0 1 0' > "$pair.o64"
 printf '%s\n' 'plus 18446744073709551615 1 0 0' 'minus 0 1 0 18446744073709551615' > "$pair.goal"
-"$compiler_cli" --selectors "$pair.o64" "$tables" "$pair"
-rustc --edition=2021 -D warnings "$pair/program.rs" -o "$pair.exe"
-"$pair.exe" > "$pair.actual"
+compile_input --selectors "$pair.o64" "$tables" "$pair"
+compile_rust "$pair/program.rs" "$pair.exe"
+run_rust "$pair.exe" > "$pair.actual"
 cmp "$pair.goal" "$pair.actual"
 "$mm1" compile -W -s "$pair/program.mm1" "$pair.mmb"
 omega64mm0-cli --selectors "$pair.o64" "$pair.goal" "$pair/program.mm0" "$pair.mmb"
@@ -155,7 +133,7 @@ edit_body body-borrow 1882223 '\0175'     357F0 93
 # statement and the binary alone against the original source and goal.
 compare_direction() {
     alt="$work/$1"
-    "$compiler_cli" --selectors "$alt.o64" "$tables" "$alt"
+    compile_input --selectors "$alt.o64" "$tables" "$alt"
     "$mm1" compile -W -s "$alt/program.mm1" "$alt.mmb"
     omega64mm0-cli --selectors "$alt.o64" "$alt.goal" "$alt/program.mm0" "$alt.mmb"
     mm0-c "$alt.mmb" < "$alt/program.mm0"
@@ -194,13 +172,13 @@ meet 5497558138880 7932808202039 0 5497558138880
 47c\
 shr 5497558138880 42 0 1' tests/ch38.goal > "$work/weak.goal"
 weak="$work/weak"
-"$compiler_cli" "$work/weak.o64" "$genesis" "$weak"
+compile_input "$work/weak.o64" "$genesis" "$weak"
 "$mm1" compile -W "$weak/program.mm1" "$weak/program.mmb"
 omega64mm0-cli --closed "$work/weak.o64" "$work/weak.goal" "$weak/program.mm0" "$weak/program.o64p"
 omega64mm0-cli --conditional "$work/weak.goal" "$weak/program.mm0"
 mm0-c "$weak/program.mmb" < "$weak/program.mm0"
-rustc --edition=2021 -D warnings "$weak/program.rs" -o "$work/weak-rust"
-"$work/weak-rust" > "$weak/actual"
+compile_rust "$weak/program.rs" "$work/weak-rust"
+run_rust "$work/weak-rust" > "$weak/actual"
 cmp "$weak/actual" "$work/weak.goal"
 expect_failure weak-integer 1 'unexpected observation at line 42,' omega64mmx-cli "$weak/actual"
 expect_failure weak-graph 1 'closed proof rejected Graph(41)' omega64mm0-cli --closed \
@@ -210,8 +188,8 @@ expect_failure weak-graph 1 'closed proof rejected Graph(41)' omega64mm0-cli --c
 # length identical so only the changed plane can cause the first mismatch.
 weaker="$work/weak-selectors"
 original="$work/original-selectors"
-"$compiler_cli" --selectors "$work/weak.o64" "$tables" "$weaker"
-"$compiler_cli" --selectors tests/ch38.o64 "$tables" "$original"
+compile_input --selectors "$work/weak.o64" "$tables" "$weaker"
+compile_input --selectors "$repo/tests/ch38.o64" "$tables" "$original"
 "$mm1" compile -W -s "$weaker/program.mm1" "$weaker/program.mmb"
 omega64mm0-cli --selectors "$work/weak.o64" "$work/weak.goal" "$weaker/program.mm0" "$weaker/program.mmb"
 mm0-c "$weaker/program.mmb" < "$weaker/program.mm0"
@@ -297,10 +275,10 @@ cp "$out/part1.o64" "$damaged/part1.o64"
 # An alternative last denominator still misses and produces the same
 # terminal state. Its own closed and conditional proofs must pass.
 sed 's/^0 2$/0 3/' tests/ordered.rules > "$work/other.rules"
-"$compiler_cli" --ordered "$work/other.rules" "$genesis" "$work/other"
+compile_input --ordered "$work/other.rules" "$genesis" "$work/other"
 cmp "$work/other/trajectory" "$out/trajectory"
-rustc --edition=2021 -D warnings "$work/other/part2.rs" -o "$work/alternate"
-"$work/alternate" > "$work/other/part2.actual"
+compile_rust "$work/other/part2.rs" "$work/alternate"
+run_rust "$work/alternate" > "$work/other/part2.actual"
 "$mm1" compile -W "$work/other/part2.mm1" "$work/other/part2.mmb"
 omega64mm0-cli --closed "$work/other/part2.o64" "$work/other/part2.actual" \
     "$work/other/part2.mm0" "$work/other/part2.o64p"
@@ -316,15 +294,15 @@ expect_failure foreign-selector-c 255 'ucmd: D6B2: UTerm 3
 unify failure at term' mm0-c "$work/other/part2.selector.mmb" < "$out/part2.selector.mm0"
 cp "$work/other/part2."* "$damaged/"
 reject_trace same-name part2.o64
-expect_failure foreign-part 1 'part2.o64: FAILED' sh replay.sh --offline "$damaged"
+expect_receiver_failure foreign-part 'part2.o64: FAILED' "$damaged"
 cp "$out/part2."* "$damaged/"
 cp "$out/part0.selector.mmb" "$damaged/part1.selector.mmb"
-expect_failure swapped-selector 1 'part1.selector.mmb: FAILED' sh replay.sh --offline "$damaged"
+expect_receiver_failure swapped-selector 'part1.selector.mmb: FAILED' "$damaged"
 mv "$damaged/part1.selector.mmb" "$work/swapped-proof"
-expect_failure missing-selector 1 'expected 48 regular files, got 47' sh replay.sh --offline "$damaged"
+expect_receiver_failure missing-selector 'expected 48 regular files, got 47' "$damaged"
 cp "$out/part1.selector.mmb" "$damaged/"
 cp "$damaged/part1.o64p" "$damaged/.extra"
-expect_failure undeclared 1 'expected 48 regular files, got 49' sh replay.sh --offline "$damaged"
+expect_receiver_failure undeclared 'expected 48 regular files, got 49' "$damaged"
 mv "$damaged/.extra" "$work/extra"
 mv "$damaged/part1.o64p" "$work/missing"
-expect_failure absent-proof 1 'expected 48 regular files, got 47' sh replay.sh --offline "$damaged"
+expect_receiver_failure absent-proof 'expected 48 regular files, got 47' "$damaged"
