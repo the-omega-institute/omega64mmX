@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+#[path = "../joint.rs"]
+mod joint;
+
 use omega64mmx_core::arithmetic_question::{
     is_name, match_target, Operation, PairError, Question, TargetError,
 };
@@ -17,6 +20,7 @@ use std::process::ExitCode;
 
 const SOURCE_LIMIT: usize = 512 * 1024;
 const TARGET_LIMIT: usize = 16 * 1024 * 1024;
+const PROOF_LIMIT: usize = 32 * 1024 * 1024;
 
 struct Request<'a> {
     name: &'a str,
@@ -111,12 +115,17 @@ fn check(genesis: &[u8], request_text: &str, target: &[u8]) -> Result<usize, Str
     check_requests(genesis, &requests(request_text)?, target)
 }
 
-// verus-boundary 34b2c948c241153e6e3ef8f3b2d7de4b2dc2b1fa9a2d0a712e8b0e262bc21f42 直接转交原始源码、创世规格和完整目标，转换核验错误以便命令行显示。
+// verus-boundary 574c7733e4f4a32d12ea903746a889e81316cdb23eae79cf5eacf61e346080e6 直接转交原始源码、创世规格和完整目标，转换核验错误以便命令行显示。
 fn check_o64(genesis: &[u8], source: &str, target: &[u8]) -> Result<usize, String> {
-    check_graph(genesis, source.as_bytes(), target).map_err(|err| match err {
+    check_graph(genesis, source.as_bytes(), target).map_err(graph_error)
+}
+
+// verus-boundary c466043794e43a454e433ee165d80fee3824ab6ceb54899d56cdac218af8e2cb 按验题器返回的行名和错误位置生成命令行诊断。
+fn graph_error(err: GraphError) -> String {
+    match err {
         GraphError::Source(e) => source_error(e),
         GraphError::Target(e, rows) => target_error(e, |i| String::from_utf8_lossy(&rows[i].name).into_owned()),
-    })
+    }
 }
 
 // verus-boundary ec7a86865c3d983e6f68b0cadfd424b9e2d5b436d088f6b12ec2f8957f1fbf73 读取指定文件至多 limit + 1 字节，把 I/O 和超量转成独立错误。
@@ -131,16 +140,19 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-// verus-boundary 4d14d7c5531393aca52f0cec24091a604fad825593c76a823d315fb097c2de3c OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
+// verus-boundary f301dcbe50569e58c0eac750b092de0de5f882add4d40fbd1a056667357c080c OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let (graph, genesis, selection, target) = match args.as_slice() {
-        [genesis, selection, target] if genesis != OsStr::new("--o64") =>
-            (false, genesis, selection, target),
+    let (graph, genesis, selection, target, proof) = match args.as_slice() {
+        [genesis, selection, target] if genesis != OsStr::new("--o64") && genesis != OsStr::new("--verify-o64") =>
+            (false, genesis, selection, target, None),
         [flag, genesis, selection, target] if flag == OsStr::new("--o64") =>
-            (true, genesis, selection, target),
+            (true, genesis, selection, target, None),
+        [flag, genesis, selection, target, proof] if flag == OsStr::new("--verify-o64") =>
+            (true, genesis, selection, target, Some(proof)),
         _ => {
             eprintln!("usage: omega64mmx-question [--o64] RECEIVER_GENESIS.mm0 RECEIVER_INPUT TARGET.mm0");
+            eprintln!("       omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 SOURCE.o64 TARGET.mm0 PROOF.mmb");
             return ExitCode::from(2);
         }
     };
@@ -149,7 +161,14 @@ fn main() -> ExitCode {
         let selection = read(Path::new(selection), SOURCE_LIMIT)?;
         let target = read(Path::new(target), TARGET_LIMIT)?;
         let selection = std::str::from_utf8(&selection).map_err(|e| format!("receiver requests: {e}"))?;
-        if graph {
+        if let Some(path) = proof {
+            let mmb = read(Path::new(path), PROOF_LIMIT)?;
+            joint::verify(&genesis, selection.as_bytes(), &target, &mmb).map_err(|e| match e {
+                joint::Failure::Question(e) => graph_error(e),
+                joint::Failure::Proof(e) => format!("MM0 proof rejected: {e}"),
+                joint::Failure::Count => "MM0 theorem count disagrees with receiver".into(),
+            })
+        } else if graph {
             check_o64(&genesis, selection, &target)
         } else {
             check(&genesis, selection, &target)
@@ -157,7 +176,8 @@ fn main() -> ExitCode {
     })();
     match verdict {
         Ok(count) => {
-            println!("bound {count} receiver arithmetic questions and {} MM0 theorems", 2 * count);
+            let action = if proof.is_some() { "verified MMB and bound" } else { "bound" };
+            println!("{action} {count} receiver arithmetic questions and {} MM0 theorems", 2 * count);
             ExitCode::SUCCESS
         }
         Err(reason) => {
@@ -278,4 +298,24 @@ fn graph_rejects_out_of_range_references_and_nonzero_padding() {
     assert_eq!(omega64mmx_core::arithmetic_source::parse(source.as_bytes()).unwrap().len(), MAX_QUESTIONS);
     let Err(error) = check_o64(b"fixed\n", &(source + "plus 0 0 0"), b"") else { panic!("accepted extra row") };
     assert!(error.contains("line 4097"), "{error}");
+}
+
+#[test]
+fn correct_question_still_needs_its_proof_and_fixed_genesis() {
+    use omega64mm0_core::GENESIS;
+    let board = " ok".repeat(64);
+    let witness = " ( sum000 ok bad )".repeat(64);
+    let sound = " ( add000 ok bad bad bad )".repeat(64);
+    let pair = format!(
+        "theorem row0op22ref0x0y0z0_witness: $ board{board} $ > $ board{witness} $;\n\
+         theorem row0op22ref0x0y0z0_sound: $ board{board} $ > $ board{sound} $;\n"
+    );
+    let target = [GENESIS.as_slice(), pair.as_bytes()].concat();
+    let source = "plus 0 0 0";
+    assert_eq!(check_o64(GENESIS, source, &target), Ok(1));
+    assert!(matches!(joint::verify(GENESIS, source.as_bytes(), &target, b""), Err(joint::Failure::Proof(_))));
+    assert!(matches!(joint::verify(GENESIS, b"minus 0 0 0", &target, b""), Err(joint::Failure::Question(_))));
+    let other = b"fixed genesis\n";
+    let forged = [other.as_slice(), pair.as_bytes()].concat();
+    assert!(matches!(joint::verify(other, source.as_bytes(), &forged, b""), Err(joint::Failure::Proof("GENESIS_MISMATCH"))));
 }

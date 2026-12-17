@@ -2,7 +2,7 @@
 
 [English](README.md) · [指令](tests/ch38.o64) · [独立目标](tests/ch38.goal) · [书中位置](spec/catalog.json)
 
-在 Linux 仓库根目录运行 `sh verify.sh`。需要 Git、Rust、Cargo、gcc、curl、tar、coreutils 和网络。[重放脚本](replay.sh)固定内核、编译器和 MM0 工具源码。全程在临时目录生成证书，失败立即退出。通过时打印输入、规格和证书摘要。
+在 Linux 仓库根目录用 `mise run harness-setup` 安装固定 Verus 后运行 `sh verify.sh`。需要 Git、Rust、Cargo、gcc、curl、tar、jq、coreutils 和网络。[重放脚本](replay.sh)固定内核、编译器和 MM0 工具源码。全程在临时目录生成证书，失败立即退出。通过时打印输入、规格和证书摘要。
 
 | 章节 | 核对内容 |
 | --- | --- |
@@ -125,3 +125,15 @@ Rust 须退出 1 并报告 MMB 表达式不匹配，标准 C 须退出 255 并�
 每段用同一份 `partN.o64` 另外生成选择器证明。生产方逐字节核对两次生成的节点表、Rust 源码和原生证书，保留一份。每段新增 `partN.selector.mm0`、`partN.selector.mm1`、`partN.selector.mmb` 三个文件。三段共增加九件。科研检查器从有序规则独立重建边界和每行实参、结果，核对通过后才将 `partN.actual` 作为目标。Rust 和标准 C 在固定板前提下分别复验 764、765、9 条转换。跨段状态由科研检查器核对。
 
 把最后一个除数从 4 换成 8，替代证明须通过自己的目标。放回原程序时，Rust 分别拒绝整份替代声明与仅替换的 MMB，标准 C 在 `b5w0` 拒绝统一。离线接收另拒绝缺失或调换的分段证明。
+
+## 三种算术指令的联合核验
+
+接收者独立指定原始程序与[候选创世规格](https://github.com/the-omega-institute/omega64mm0/commit/7b0d75943cc5b40a072717d2483a7b134daab10e)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
+
+```sh
+target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
+```
+
+命令行只读一次目标。`check_graph` 逐行核对源码与目标。`verify_strict` 只接收创世规格、同一份目标和不超过 32 MiB 的 MMB。双方都通过且定理数恰好是行数的两倍，才会返回成功。
+
+Verus 在接收端证明配对判决的充要条件。`verify.sh` 从 Cargo 锁定的依赖取得实际内核，分别验证两个库并导入它们的契约，检查[接收入口](crates/omega64mmx-cli/src/joint.rs)返回时的联合断言。成功能推出同一目标满足 `bound_graph` 与 `checked`，且创世规格与内置字节相同。文件选择、生产编译器的解析和生成、所有有效输入的可编译性、内部列布局对应以及交付包采用仍待证明或验收。这里固定的是核验候选提交，冻结状态不变。
