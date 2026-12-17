@@ -3,7 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=58e0ca05f807ecb8a49e0cc674437a46d6b04d9e
+compiler=530d94cf379514a612d7e99cb2019195b661175b
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
