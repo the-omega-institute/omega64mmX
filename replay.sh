@@ -3,7 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=49b91b1b16f2af3156c7473266eaf4f846efffd2
+compiler=01666dd0a3f79a7d22030e47baf70999afe9bd32
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 versions() {
@@ -29,7 +29,7 @@ select_bootstrap_compiler() {
 
 prepare_checkers() {
     mkdir -- "$1"
-    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli "$1/"
+    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli "$business_audit" "$1/"
     checker_record "$1" > "$1/checker.receipt"
 }
 
@@ -72,6 +72,9 @@ verify_bundle() {
         "$tools/mm0-c" "$base.mmb" < "$base.mm0" || return 1
         verify_part_selectors "$base" || return 1
     done
+    if [ "$mode" = --offline ]; then
+        verify_delivered_rust "$1" || return $?
+    fi
     check_local_tools "$tools" || return 1
     if [ "$before" != "$record" ]; then
         printf 'checker identity changed during replay\n' >&2
@@ -218,12 +221,6 @@ clone_language() {
     (cd "$language" && cargo build --release --locked --bin omega64-audit)
     business_audit="$language/target/release/omega64-audit"
     audit_digest=$(bootstrap_digest "$business_audit")
-    if [ "$mode" = --bootstrap ]; then return 0; fi
-    delivery="$scratch/language-delivery"
-    (
-        cd "$language"
-        PATH="${boot_rustc%/*}:$PATH" sh verify.sh --bootstrap "$delivery"
-    )
 }
 
 prepare_bootstrap() {
@@ -235,7 +232,13 @@ prepare_bootstrap() {
     case "$boot_rustc" in /*) ;; *) bootstrap_error 'rustc must resolve to an absolute path'; return 1 ;; esac
     boot_rustc_digest=$(bootstrap_digest "$boot_rustc") || return 1
     boot_rust_version=$("$boot_rustc" --version) || return 1
-    clone_language
+    if [ "$mode" != --bootstrap ]; then
+        delivery="$scratch/language-delivery"
+        (
+            cd "$language"
+            PATH="${boot_rustc%/*}:$PATH" sh verify.sh --bootstrap "$delivery"
+        )
+    fi
     handoff="$scratch/b1"
     stage_delivery "$delivery" "$handoff" || return 1
     boot_digest_b=$(bootstrap_executable_digest "$handoff/B/compiler") || return 1
@@ -295,6 +298,7 @@ publish_dir=
 trap 'rm -rf "$scratch"; if [ -n "$publish_dir" ]; then rm -rf -- "$publish_dir"; fi' EXIT
 trap 'exit 1' HUP INT TERM
 unset CARGO_TARGET_DIR
+clone_language
 if [ "$mode" != --tools ]; then prepare_bootstrap; fi
 git init -q "$work/omega64mm0"
 git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-institute/omega64mm0.git "$kernel"
@@ -312,7 +316,7 @@ if [ "${1-}" = --tools ]; then
     case "$2" in /*) tools=$2 ;; *) tools=./$2 ;; esac
     prepare_checkers "$tools"
     check_local_tools "$tools"
-    printf 'checker sources %s %s\n' "$kernel" "$reference"
+    printf 'checker sources %s %s %s\n' "$kernel" "$reference" "$compiler"
     printf '%s\n' "$record"
     exit 0
 fi

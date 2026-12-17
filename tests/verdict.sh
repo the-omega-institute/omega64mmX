@@ -2,6 +2,39 @@
 set -eu
 . ./checks/verdict.sh
 
+# Offline verifies the four delivered Rust files in order and preserves the
+# first auditor failure. The bundle has selector evidence without selector.rs.
+(
+    repo=$PWD
+    tools='/own tools'
+    bundle='/received bundle'
+    bounded_run() {
+        [ "$#" = 10 ] && [ "$1 $2 $3 $4 $5" = 'env -i LC_ALL=C PATH= /own tools/omega64-audit' ] &&
+            [ "$6" = --business ] && [ "${10}" = "$bundle/program.rs" ] && [ "$work" = "$repo" ] || return 98
+        case "$7|$8|$9" in
+            "$repo/tests/ch38.o64|$repo/tests/ch38.goal|$bundle/program.rs") part=program ;;
+            "$bundle/part0.o64|$bundle/part0.actual|$bundle/part0.rs") part=part0 ;;
+            "$bundle/part1.o64|$bundle/part1.actual|$bundle/part1.rs") part=part1 ;;
+            "$bundle/part2.o64|$bundle/part2.actual|$bundle/part2.rs") part=part2 ;;
+            *) return 99 ;;
+        esac
+        printf '%s\n' "$part"
+        [ "$part" != "$rejected" ] || return 124
+    }
+    rejected=
+    report=$(verify_delivered_rust "$bundle")
+    [ "$report" = 'program
+part0
+part1
+part2' ] || exit 1
+    rejected=part1
+    status=0
+    report=$(verify_delivered_rust "$bundle") || status=$?
+    [ "$status" = 124 ] && [ "$report" = 'program
+part0
+part1' ] || exit 1
+)
+
 # A partial digest listing must fail even if the command prints output.
 (
     versions() { printf 'kernel pinned\n'; }
