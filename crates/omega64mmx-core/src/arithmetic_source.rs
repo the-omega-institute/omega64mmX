@@ -697,3 +697,36 @@ pub fn check_graph(genesis: &[u8], src: &[u8], target: &[u8]) -> Result<usize, G
         Err(e) => Err(GraphError::Target(e, rows)),
     }
 }
+
+#[derive(Debug)]
+pub enum Failure {
+    Question(GraphError),
+    Proof(&'static str),
+    Count,
+}
+
+/// A successful pair consumes both results, with exactly two theorems per row.
+#[cfg_attr(verus_keep_ghost,verus_spec(r =>
+    ensures
+        r.is_ok() <==> (questions.is_ok() && theorems.is_ok()
+            && 0 < questions.unwrap() <= 4096 && theorems.unwrap() == 2 * questions.unwrap()),
+        r.is_ok() ==> r.unwrap() == questions.unwrap(),
+))]
+pub fn pair_results(
+    questions: Result<usize, GraphError>,
+    theorems: Result<usize, &'static str>,
+) -> Result<usize, Failure> {
+    match questions {
+        Err(e) => Err(Failure::Question(e)),
+        Ok(rows) => match theorems {
+            Err(e) => Err(Failure::Proof(e)),
+            Ok(count) => {
+                if rows > 0 && rows <= LIMIT && count == 2 * rows {
+                    Ok(rows)
+                } else {
+                    Err(Failure::Count)
+                }
+            }
+        },
+    }
+}

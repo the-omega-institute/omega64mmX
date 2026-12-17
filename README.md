@@ -7,7 +7,8 @@ three radix-four digits. Rows 60 to 74 test two three-bit fields on the same
 six-bit domain. Each program yields the singleton at bit 42. The independent
 [Rust oracle](crates/omega64mmx-core/tests/cases.rs) checks both truth tables.
 
-Run `sh verify.sh` on Linux with Rust, Cargo, Git, gcc, curl, tar and coreutils.
+Run `sh verify.sh` on Linux with Rust, Cargo, Git, gcc, curl, tar, jq and coreutils
+after `mise run harness-setup` installs the pinned Verus launcher.
 [Replay](replay.sh) fetches the pinned [kernel](https://github.com/the-omega-institute/omega64mm0)
 and [language commit](https://github.com/the-omega-institute/omega64lang), rebuilds
 B and C from that checkout, and checks the reference MM0 archive digest.
@@ -300,7 +301,26 @@ source bytes yields the same row count, names, operations, inputs and
 results for the matching target. The receiver checks padding in operand
 order before reporting extra fields.
 
-This is a receiver success theorem. It does not prove that compilation
-succeeds for every valid source. File selection, the producer's own parser
-and emitter, the kernel's internal layout and reuse of identical bytes across
-commands still need independent evidence.
+### Verify the same target and its proof
+
+```sh
+target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
+```
+
+Use the independently selected source and the genesis of the
+[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/7b0d75943cc5b40a072717d2483a7b134daab10e).
+The two earlier modes only compare the question. This mode also requires
+the compiled MMB (up to 32 MiB). The CLI reads the target once.
+[The adapter](crates/omega64mmx-cli/src/joint.rs) passes that slice to both
+checks. Only the receiver sees the program. The pure checker sees genesis,
+target and proof. Exit 0 requires both to succeed and the proof to have
+exactly two theorems per source row.
+
+The registered core check proves the success equivalence of `pair_results`.
+[verify.sh](verify.sh) uses jq on locked Cargo metadata to locate the
+actual MM0 library, verifies both libraries and imports their contracts
+to check the joint assertion on the returned verdict. This establishes
+`bound_graph` and `checked` for the same target and the compiled genesis.
+File selection, the producer's parser and emitter, compilation of every
+valid input, the link to the checker's internal column layout and archive
+adoption remain open. The candidate pin grants no freeze status.

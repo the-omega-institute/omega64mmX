@@ -659,3 +659,15 @@ fn raw_graph_bytes_bind_the_arithmetic_target() {
         assert!(parse(text.as_bytes()).is_err(), "{text}");
     }
 }
+
+#[test]
+fn theorem_count_requires_exactly_two_per_bounded_row() {
+    use omega64mmx_core::arithmetic_source::pair_results;
+    let paired = |n, t| matches!(pair_results(Ok(n), Ok(t)), Ok(rows) if rows == n);
+    assert!(pair_results(Ok(1), Err("invalid proof")).is_err());
+    assert!(paired(1, 2));
+    assert!(paired(4096, 8192));
+    for (rows, count) in [(0, 0), (2, 3), (2, 5), (4097, 8194), (usize::MAX, 0)] {
+        assert!(!paired(rows, count));
+    }
+}
