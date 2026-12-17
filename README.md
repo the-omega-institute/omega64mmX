@@ -282,8 +282,11 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-The CLI still parses source text, constructs names from the raw graph and
-passes parsed fields to the verified core. Those steps, correspondence to
-the kernel's internal layout and reuse of identical files across commands
-remain outside the proof. Tests compare real generator output and reject
+For these three operations, the third slot must be literal zero. Given that
+slot, the row number and the two remaining operands, `graph_name` writes
+the exact decimal fields and reference mask. Verus proves that equal names
+imply equal row numbers, operations and both original operands, including
+the literal or reference tag. Parsing, the CLI's choice of fields,
+correspondence to the kernel's internal layout and reuse of identical files
+across commands remain outside the proof. Tests compare real generator output and reject
 swapped references even when both earlier results are zero.

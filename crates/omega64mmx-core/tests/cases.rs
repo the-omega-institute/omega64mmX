@@ -623,3 +623,14 @@ fn declared_pair_name_cannot_add_a_statement() {
         assert_eq!(match_pair(b"", name.as_bytes(), Operation::Add, 0, 0, 0), Err(PairError::Name));
     }
 }
+
+#[test]
+fn identity_preserves_slots_and_reference_mask() {
+    use omega64mmx_core::arithmetic_question::{graph_name, GraphOp::*, Operand::*};
+    assert_eq!(graph_name(0, Plus, Literal(0), Literal(u64::MAX)),
+        b"row0op22ref0x0y18446744073709551615z0");
+    assert_eq!(graph_name(1, Minus, Literal(0), Prior(0)), b"row1op24ref2x0y0z0");
+    assert_eq!(graph_name(4095, Neg, Prior(0), Literal(0)), b"row4095op32ref1x0y0z0");
+    assert_eq!(graph_name(2, Plus, Prior(0), Prior(1)), b"row2op22ref3x0y1z0");
+    assert_ne!(graph_name(2, Plus, Prior(0), Prior(1)), graph_name(2, Plus, Prior(1), Prior(0)));
+}
