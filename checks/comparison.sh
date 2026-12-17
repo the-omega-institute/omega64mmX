@@ -1,8 +1,6 @@
 # Shared checks run only with the already built and pinned tools of replay.sh.
 . ./checks/verdict.sh
-compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
 genesis="$work/omega64mm0/spec/genesis.mm0"
-mm1="$work/reference/debug/mm0-rs"
 
 # Each mutation changes one low ID byte in the theorem unifier. The hash
 # binds the exact table layout, offsets, command widths and control body.
@@ -255,12 +253,26 @@ rustc --edition=2021 -D warnings "$work/other/part2.rs" -o "$work/alternate"
 omega64mm0-cli --closed "$work/other/part2.o64" "$work/other/part2.actual" \
     "$work/other/part2.mm0" "$work/other/part2.o64p"
 mm0-c "$work/other/part2.mmb" < "$work/other/part2.mm0"
+build_part_selectors "$work/other/part2" "$work/other-selectors"
+verify_part_selectors "$work/other/part2"
+expect_failure foreign-selector-target 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    "$out/part2.o64" "$out/part2.actual" "$work/other/part2.selector.mm0" "$work/other/part2.selector.mmb"
+expect_failure foreign-selector-proof 1 'MMB expression mismatch' omega64mm0-cli --selectors \
+    "$out/part2.o64" "$out/part2.actual" "$out/part2.selector.mm0" "$work/other/part2.selector.mmb"
+expect_failure foreign-selector-c 255 'ucmd: D6B2: UTerm 3
+
+unify failure at term' mm0-c "$work/other/part2.selector.mmb" < "$out/part2.selector.mm0"
 cp "$work/other/part2."* "$damaged/"
 reject_trace same-name part2.o64
 expect_failure foreign-part 1 'part2.o64: FAILED' sh replay.sh --offline "$damaged"
 cp "$out/part2."* "$damaged/"
+cp "$out/part0.selector.mmb" "$damaged/part1.selector.mmb"
+expect_failure swapped-selector 1 'part1.selector.mmb: FAILED' sh replay.sh --offline "$damaged"
+mv "$damaged/part1.selector.mmb" "$work/swapped-proof"
+expect_failure missing-selector 1 'expected 48 regular files, got 47' sh replay.sh --offline "$damaged"
+cp "$out/part1.selector.mmb" "$damaged/"
 cp "$damaged/part1.o64p" "$damaged/.extra"
-expect_failure undeclared 1 'expected 39 regular files, got 40' sh replay.sh --offline "$damaged"
+expect_failure undeclared 1 'expected 48 regular files, got 49' sh replay.sh --offline "$damaged"
 mv "$damaged/.extra" "$work/extra"
 mv "$damaged/part1.o64p" "$work/missing"
-expect_failure absent-proof 1 'expected 39 regular files, got 38' sh replay.sh --offline "$damaged"
+expect_failure absent-proof 1 'expected 48 regular files, got 47' sh replay.sh --offline "$damaged"

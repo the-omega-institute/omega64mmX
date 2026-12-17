@@ -17,7 +17,7 @@ Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
 checkers without fetching the language compiler. Keep them outside the bundle.
 With NEW_BIN on PATH, run `sh replay.sh --offline BUNDLE` from the checkout.
 Use a stable read-only bundle and trusted PATH. Offline verification checks
-the 39 regular files, original target and proof, then compares recorded
+the 48 regular files, original target and proof, then compares recorded
 Rust output. Only production compiles and executes Rust. Retain one export
 until the receiving revision finishes validation. The owner can then remove it.
 
@@ -82,6 +82,13 @@ The rules divide by 3, 2 and 4 in order of priority. The independently
 computed exponent states are 1280, 129, 1 and 0 at the four boundaries.
 Part lengths are 383, 384 and 6 rows. The final scan tries all three rules.
 The research checker compares the index, local references, node records
-and 773 recorded observations before using the records as native goals.
-A different last rule can give the same final state. The replay checks its
-own proof and requires rejection when substituted under the original name.
+and 773 recorded observations before using them as native and selector goals.
+For each part the producer checks that the selector compiler emits the same
+nodes, Rust source and native certificate. The bundle adds three files per
+part, named `partN.selector.mm0`, `partN.selector.mm1` and `partN.selector.mmb`.
+Both receivers check the 764, 765 and 9 selector conversions under the fixed
+board premise with Rust and standard C. The trajectory checker supplies the
+cross-part link by checking both boundaries against the ordered rules.
+Replacing the last divisor 4 with 8 preserves the final state. Its proofs
+must pass against its own target and fail against the original. Offline
+replay also rejects a missing or swapped part proof.

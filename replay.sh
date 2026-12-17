@@ -24,8 +24,8 @@ verify_bundle() {
             [ -f "$f" ] || exit 1
             count=$((count+1))
         done
-        if [ "$count" != 39 ]; then
-            printf 'expected 39 regular files, got %s\n' "$count" >&2
+        if [ "$count" != 48 ]; then
+            printf 'expected 48 regular files, got %s\n' "$count" >&2
             exit 1
         fi
         versions | cmp - versions
@@ -44,9 +44,26 @@ verify_bundle() {
         omega64mm0-cli --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p"
         omega64mm0-cli --conditional "$base.actual" "$base.mm0"
         mm0-c "$base.mmb" < "$base.mm0"
+        verify_part_selectors "$base"
     done
     versions
     sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
+}
+
+# The trajectory checker binds source and actual before the receiver uses them.
+verify_part_selectors() {
+    omega64mm0-cli --selectors "$1.o64" "$1.actual" "$1.selector.mm0" "$1.selector.mmb"
+    mm0-c "$1.selector.mmb" < "$1.selector.mm0"
+}
+
+build_part_selectors() {
+    "$compiler_cli" --selectors "$1.o64" "$tables" "$2"
+    for ext in nodes rs o64p; do
+        cmp "$1.$ext" "$2/program.$ext"
+    done
+    mv "$2/program.mm0" "$1.selector.mm0"
+    mv "$2/program.mm1" "$1.selector.mm1"
+    "$mm1" compile -W -s "$1.selector.mm1" "$1.selector.mmb"
 }
 
 case "$#:${1-}" in
@@ -89,31 +106,34 @@ if [ "${1-}" = --tools ]; then
     exit 0
 fi
 fetch_source omega64lang "$compiler"
+compiler_cli="$work/omega64lang/target/release/omega64lang-cli"
+mm1="$work/reference/debug/mm0-rs"
 grep -Fx "source = \"git+https://github.com/the-omega-institute/omega64mm0?rev=$kernel#$kernel\"" "$work/omega64lang/Cargo.lock"
 out="$work/observations"
-"$work/omega64lang/target/release/omega64lang-cli" tests/ch38.o64 "$work/omega64mm0/spec/genesis.mm0" "$out"
+"$compiler_cli" tests/ch38.o64 "$work/omega64mm0/spec/genesis.mm0" "$out"
 rustc --version
 rustc --edition=2021 -D warnings "$out/program.rs" -o "$work/native"
 printf 'standalone Rust compiled\n'
 "$work/native" > "$out/actual"
 
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --quiet --manifest-path "$src/mm0-rs/Cargo.toml" --target-dir "$work/reference" --no-default-features --bin mm0-rs
-"$work/reference/debug/mm0-rs" compile -W "$out/program.mm1" "$out/program.mmb"
+"$mm1" compile -W "$out/program.mm1" "$out/program.mmb"
 target/release/omega64mmx-cli --selector-inputs "$out"
 tables="$work/omega64mm0/spec/selectors.mm0"
 selected="$work/selected"
-"$work/omega64lang/target/release/omega64lang-cli" --selectors "$out/selector.o64" "$tables" "$selected"
+"$compiler_cli" --selectors "$out/selector.o64" "$tables" "$selected"
 rustc --edition=2021 -D warnings "$selected/program.rs" -o "$work/selected-native"
 "$work/selected-native" > "$out/selector.actual"
 mv "$selected/program.mm0" "$out/selector.mm0"
 mv "$selected/program.mm1" "$out/selector.mm1"
-"$work/reference/debug/mm0-rs" compile -W -s "$out/selector.mm1" "$out/selector.mmb"
+"$mm1" compile -W -s "$out/selector.mm1" "$out/selector.mmb"
 trace="$work/ordered"
-"$work/omega64lang/target/release/omega64lang-cli" --ordered tests/ordered.rules "$work/omega64mm0/spec/genesis.mm0" "$trace"
+"$compiler_cli" --ordered tests/ordered.rules "$work/omega64mm0/spec/genesis.mm0" "$trace"
 for part in part0 part1 part2; do
     rustc --edition=2021 -D warnings "$trace/$part.rs" -o "$work/$part"
     "$work/$part" > "$trace/$part.actual"
-    "$work/reference/debug/mm0-rs" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
+    "$mm1" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
+    build_part_selectors "$trace/$part" "$work/$part-selectors"
 done
 mv "$trace"/* "$out/"
 versions > "$out/versions"
