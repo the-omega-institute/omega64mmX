@@ -1,3 +1,4 @@
+use super::{Finding, Verdict};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -19,6 +20,7 @@ struct DomainRow {
     operands: String,
     value: u64,
     mask: bool,
+    require_nonempty: bool,
     label: &'static str,
 }
 
@@ -26,7 +28,7 @@ struct DomainRow {
 struct Graph(Vec<DomainRow>);
 
 impl Graph {
-    // verus-boundary fe88e7fbac8dddd7cc68924cd995059a94a5dbe5c956a1837b7cbf88134246de Appends the receiver's text and expected value for an absolute output row.
+    // verus-boundary 5c8e7abe17102c6e075513fcfddf730375e0468b3f4f2b1de56716c0ec814470 Appends the receiver's text and expected value for an absolute output row.
     fn push(
         &mut self,
         source: String,
@@ -41,6 +43,7 @@ impl Graph {
             operands,
             value,
             mask,
+            require_nonempty: false,
             label,
         });
         row
@@ -104,9 +107,9 @@ fn mask_of(predicate: impl Fn(u64) -> bool) -> u64 {
         .fold(0, |mask, point| mask | (1 << point))
 }
 
-// verus-boundary 110e34738e9db337d18a2dfe0b4fb17b172ffa65436b35afc444fff689f8a913 Binds the fixed closure graph and independently enumerated goals before calling the core verdict.
+// verus-boundary 6e8bfd44b611f101770dbb29e23efda1b86a89e4594e7a2258d6832ead322cfb Binds the fixed closure graph and independently enumerated goals before calling the core verdict.
 fn domain_graph() -> io::Result<Vec<DomainRow>> {
-    let universe = cover_points(WIDTH, 0..POINTS).map_err(io::Error::other)?;
+    let universe = cover_points(WIDTH, 0..POINTS).map_err(|(_, msg)| io::Error::other(msg))?;
     let mut graph = Graph::default();
     // These rows explicitly identify every address. Bit w denotes address w,
     // with B0 as the low bit, regardless of the order in a submitted list.
@@ -163,6 +166,7 @@ fn domain_graph() -> io::Result<Vec<DomainRow>> {
     let even = graph.plane(21, 0, mask_of(|w| w & 21 == 0), "unique even bits");
     let odd = graph.plane(42, 42, mask_of(|w| w & 42 == 42), "unique odd bits");
     let unique = graph.intersect(even, odd, mask_of(|w| w == 42), "unique address 42");
+    graph.0[unique - FINITE_BASE_ROWS].require_nonempty = true;
     let unique_bad = graph.bad(unique, universe, mask_of(|w| w != 42), "unique bad");
     check_domain(graph.value(unique), graph.value(unique_bad), 42)
         .map_err(|error| io::Error::other(format!("unique address 42: {error:?}")))?;
@@ -173,24 +177,27 @@ fn domain_graph() -> io::Result<Vec<DomainRow>> {
     Ok(graph.0)
 }
 
-// verus-boundary 64e2bca9b32d0583a5f7de775f6279f001d6b14d366fe241dbd9fd6f4be6a3ad Bounds external filesystem input and decodes it as UTF-8.
-fn read_batch(dir: &Path, file: &str) -> Result<String, String> {
+// verus-boundary 38fd1623a65aeb09622d92dcd03048b31794fcb7ae333ccd390609adfb6f30b0 Bounds external filesystem input and decodes it as UTF-8.
+fn read_batch(dir: &Path, file: &str) -> Verdict<String> {
     let mut bytes = Vec::new();
     fs::File::open(dir.join(file))
         .and_then(|input| input.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("{file}: {error}"))?;
+        .map_err(|error| (Finding::Unknown, format!("{file}: {error}")))?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(format!("{file}: exceeds 512 KiB"));
+        return Err((Finding::OutOfRange, format!("{file}: exceeds 512 KiB")));
     }
-    String::from_utf8(bytes).map_err(|error| format!("{file}: {error}"))
+    String::from_utf8(bytes).map_err(|error| (Finding::Invalid, format!("{file}: {error}")))
 }
 
-// verus-boundary f2f5f12cdfd359b07f5349b66bc751953649b1997e2bf17beb7d872faceade84 Checks the finite rows before binding the actual node table and the exhaustive clock totals.
-pub(super) fn verify(dir: &Path) -> Result<(), String> {
+// verus-boundary b535f3a26c95a2a1622f9042f6f08dde54c3d41a37afa4139a66c159eec7569b Checks the finite rows before binding the actual node table and the exhaustive clock totals.
+pub(super) fn verify(dir: &Path) -> Verdict<()> {
     let (source, goals) = verify_rows(dir)?;
     let stats = super::tick::verify_file(&dir.join("finite.nodes"), &source, &goals)?;
     if stats.clocks != 2016 || stats.steps != 6404 || stats.long_clocks != [(55, 34, 8)] {
-        return Err(format!("Unexpected finite tick totals: {stats:?}"));
+        return Err((
+            Finding::Invalid,
+            format!("Unexpected finite tick totals: {stats:?}"),
+        ));
     }
     println!(
         "Finite tick: 2016 inputs, 6404 checked remainder steps, only (55,34) takes eight steps"
@@ -198,12 +205,13 @@ pub(super) fn verify(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// verus-boundary df3f3dc6ce290f14ed529578b481c624a7f029c18d1503a9aa78fac724029c59 Binds external source, goals and observations to the receiver's rows before applying the core mask verdict.
-fn verify_rows(dir: &Path) -> Result<(String, String), String> {
-    let graph = domain_graph().map_err(|error| error.to_string())?;
+// verus-boundary 5c617f1781b6e99326d833a05fcd3ba1ef682c4f7085cc7c8cd07355529a4893 Binds external source, goals and observations to the receiver's rows before applying the core mask verdict.
+fn verify_rows(dir: &Path) -> Verdict<(String, String)> {
+    let graph = domain_graph().map_err(|error| (Finding::Unknown, error.to_string()))?;
     let mut expected_source = Vec::new();
     let mut expected_goal = Vec::new();
-    finite_prefix(&mut expected_source, &mut expected_goal).map_err(|error| error.to_string())?;
+    finite_prefix(&mut expected_source, &mut expected_goal)
+        .map_err(|error| (Finding::Unknown, error.to_string()))?;
     let source_text = read_batch(dir, "finite.o64")?;
     let goal_text = read_batch(dir, "finite.goal")?;
     let actual = read_batch(dir, "finite.actual")?;
@@ -212,21 +220,28 @@ fn verify_rows(dir: &Path) -> Result<(String, String), String> {
         ("finite.goal", &goal_text, &expected_goal, false),
         ("finite.actual", &actual, &expected_goal, false),
     ] {
-        let (prefix_text, suffix) = text
-            .as_bytes()
-            .split_at_checked(prefix.len())
-            .ok_or_else(|| format!("{file}: incomplete fixed finite batch"))?;
+        let (prefix_text, suffix) =
+            text.as_bytes()
+                .split_at_checked(prefix.len())
+                .ok_or_else(|| {
+                    (
+                        Finding::Unknown,
+                        format!("{file}: incomplete fixed finite batch"),
+                    )
+                })?;
         if prefix_text != prefix {
             let first = prefix_text
                 .iter()
                 .zip(prefix)
                 .take_while(|(a, b)| a == b)
                 .count();
-            return Err(format!(
-                "{file}: fixed finite batch differs at byte {first}"
+            return Err((
+                Finding::Invalid,
+                format!("{file}: fixed finite batch differs at byte {first}"),
             ));
         }
-        let suffix = std::str::from_utf8(suffix).map_err(|error| format!("{file}: {error}"))?;
+        let suffix = std::str::from_utf8(suffix)
+            .map_err(|error| (Finding::Invalid, format!("{file}: {error}")))?;
         let mut points = Vec::new();
         for row in suffix.lines().take_while(|row| row.starts_with("plus ")) {
             let field = if source { 1 } else { 4 };
@@ -235,26 +250,30 @@ fn verify_rows(dir: &Path) -> Result<(String, String), String> {
                 .nth(field)
                 .and_then(|field| field.parse().ok())
                 .ok_or_else(|| {
-                    format!(
-                        "{file}: invalid domain point at row {}",
-                        FINITE_BASE_ROWS + points.len()
+                    (
+                        Finding::Invalid,
+                        format!(
+                            "{file}: invalid domain point at row {}",
+                            FINITE_BASE_ROWS + points.len()
+                        ),
                     )
                 })?;
             points.push(point);
         }
-        let universe = cover_points(WIDTH, points).map_err(|reason| format!("{file}: {reason}"))?;
+        let universe = cover_points(WIDTH, points)
+            .map_err(|(kind, reason)| (kind, format!("{file}: {reason}")))?;
         let mut supplied = suffix.split_inclusive('\n');
         for (offset, expected) in graph.iter().enumerate() {
             let row = FINITE_BASE_ROWS + offset;
             let location = || format!("{file}: row {row} ({})", expected.label);
             let line = supplied
                 .next()
-                .ok_or_else(|| format!("{}: missing row", location()))?;
+                .ok_or_else(|| (Finding::Unknown, format!("{}: missing row", location())))?;
             if source {
                 if line.strip_suffix('\n') != Some(expected.source.as_str()) {
-                    return Err(format!(
-                        "{}: wrong operation, operands or references",
-                        location()
+                    return Err((
+                        Finding::Invalid,
+                        format!("{}: wrong operation, operands or references", location()),
                     ));
                 }
                 continue;
@@ -265,34 +284,47 @@ fn verify_rows(dir: &Path) -> Result<(String, String), String> {
                 .and_then(|line| line.strip_prefix(' '))
                 .and_then(|word| word.parse::<u64>().ok())
                 .ok_or_else(|| {
-                    format!("{}: wrong operation, operands or result format", location())
+                    (
+                        Finding::Invalid,
+                        format!("{}: wrong operation, operands or result format", location()),
+                    )
                 })?;
             if expected.mask {
+                if expected.require_nonempty && word == 0 {
+                    return Err((
+                        Finding::Empty,
+                        format!("{}: promised singleton is empty", location()),
+                    ));
+                }
                 match check_equivalence(universe, word, expected.value, 0) {
                     Ok(()) => (),
                     Err(DomainError::Counterexample(point)) => {
-                        return Err(format!(
-                            "{}: first disagreement at address {point}",
-                            location()
-                        ))
+                        return Err((
+                            Finding::Counterexample,
+                            format!("{}: first disagreement at address {point}", location()),
+                        ));
                     }
-                    Err(error) => return Err(format!("{}: {error:?}", location())),
+                    Err(error) => {
+                        return Err((Finding::Invalid, format!("{}: {error:?}", location())))
+                    }
                 }
             } else if word != expected.value {
-                return Err(format!(
-                    "{}: expected {}, got {word}",
-                    location(),
-                    expected.value
+                return Err((
+                    Finding::Invalid,
+                    format!("{}: expected {}, got {word}", location(), expected.value),
                 ));
             }
             if line != format!("{} {word}\n", expected.operands) {
-                return Err(format!("{}: noncanonical result", location()));
+                return Err((
+                    Finding::Invalid,
+                    format!("{}: noncanonical result", location()),
+                ));
             }
         }
         if supplied.next().is_some() {
-            return Err(format!(
-                "{file}: unexpected row {}",
-                FINITE_BASE_ROWS + graph.len()
+            return Err((
+                Finding::Invalid,
+                format!("{file}: unexpected row {}", FINITE_BASE_ROWS + graph.len()),
             ));
         }
     }
@@ -471,7 +503,9 @@ mod domain_regression {
         assert!(source.lines().count() <= 4096);
         assert_eq!(source.lines().count(), goal.lines().count());
         verify_rows(&fixture.0).unwrap();
-        assert!(verify(&fixture.0).unwrap_err().contains("finite.nodes"));
+        let (kind, message) = verify(&fixture.0).unwrap_err();
+        assert_eq!(kind, Finding::Unknown);
+        assert!(message.contains("finite.nodes"));
         assert_eq!(
             goal.lines()
                 .filter(|line| line.starts_with("count "))
@@ -483,21 +517,29 @@ mod domain_regression {
 
     #[test]
     fn coverage_rejects_missing_duplicate_and_out_of_range_points() {
-        for (label, replacement, expected) in [
-            ("missing", None, "missing domain point 1"),
+        for (label, replacement, kind, expected) in [
+            ("missing", None, Finding::Unknown, "missing domain point 1"),
             (
                 "duplicate",
                 Some("plus 0 0 0 0"),
+                Finding::Invalid,
                 "duplicate domain point 0",
             ),
-            ("outside", Some("plus 64 0 0 64"), "domain point 64 outside"),
+            (
+                "outside",
+                Some("plus 64 0 0 64"),
+                Finding::OutOfRange,
+                "domain point 64 outside",
+            ),
         ] {
             let fixture = Fixture::new(label);
             fixture.change("finite.actual", FINITE_BASE_ROWS + 1, replacement);
-            assert!(verify(&fixture.0).unwrap_err().contains(expected));
+            let (actual, detail) = verify(&fixture.0).unwrap_err();
+            assert_eq!(actual, kind);
+            assert!(detail.contains(expected));
         }
         assert_eq!(cover_points(WIDTH, (0..POINTS).rev()), Ok(u64::MAX));
-        assert!(cover_points(7, []).unwrap_err().contains("width 7"));
+        assert!(cover_points(7, []).unwrap_err().1.contains("width 7"));
         let universe = cover_points(1, [0, 1]).unwrap();
         assert_eq!(
             check_domain(universe, 2, 0),
@@ -520,7 +562,8 @@ mod domain_regression {
         fixture.change("finite.o64", row, Some(&fake_source));
         fixture.change("finite.goal", row, Some(fake_result));
         fixture.change("finite.actual", row, Some(fake_result));
-        let error = verify(&fixture.0).unwrap_err();
+        let (kind, error) = verify(&fixture.0).unwrap_err();
+        assert_eq!(kind, Finding::Invalid);
         assert!(
             error.contains("bad B0=0") && error.contains("wrong operation"),
             "{error}"
@@ -534,7 +577,8 @@ mod domain_regression {
                 Some("xor 6148914691236517205 18446744073709551615 0 0"),
             );
         }
-        let error = verify(&fixture.0).unwrap_err();
+        let (kind, error) = verify(&fixture.0).unwrap_err();
+        assert_eq!(kind, Finding::Counterexample);
         assert!(
             error.contains("bad B0=0") && error.ends_with("address 1"),
             "{error}"
@@ -547,8 +591,11 @@ mod domain_regression {
         let row = FINITE_BASE_ROWS + POINTS as usize + 26;
         let goal = fs::read_to_string(fixture.0.join("finite.goal")).unwrap();
         let line = goal.lines().nth(row).unwrap().rsplit_once(' ').unwrap().0;
+        fixture.change("finite.actual", row, Some(&format!("{line} 0")));
+        assert_eq!(verify(&fixture.0).unwrap_err().0, Finding::Empty);
         fixture.change("finite.actual", row, Some(&format!("{line} 5497558138880")));
-        let error = verify(&fixture.0).unwrap_err();
+        let (kind, error) = verify(&fixture.0).unwrap_err();
+        assert_eq!(kind, Finding::Counterexample);
         assert!(
             error.contains("unique address 42") && error.ends_with("address 40"),
             "{error}"
@@ -559,7 +606,8 @@ mod domain_regression {
         let line = fs::read_to_string(fixture.0.join("finite.goal")).unwrap();
         let line = line.lines().nth(row).unwrap().strip_suffix(" 0").unwrap();
         fixture.change("finite.actual", row, Some(&format!("{line} 1")));
-        let error = verify(&fixture.0).unwrap_err();
+        let (kind, error) = verify(&fixture.0).unwrap_err();
+        assert_eq!(kind, Finding::Counterexample);
         assert!(
             error.contains("contradictory") && error.ends_with("address 0"),
             "{error}"

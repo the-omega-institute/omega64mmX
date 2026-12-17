@@ -3,6 +3,18 @@ mod claims;
 mod finite;
 mod progress;
 mod tick;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum Finding {
+    Invalid = 1,
+    Empty = 3,
+    Unknown = 4,
+    OutOfRange = 5,
+    Counterexample = 6,
+}
+
+type Verdict<T> = Result<T, (Finding, String)>;
 use std::{env, fs, io::Read, path::Path, process::ExitCode};
 
 // verus-boundary 7601b985a3a6fe0085c33807b95c6acba1df89ff8382e6bea4ee4ffec7a3584d Opens bounded files and reports the first difference returned by the verified comparator.
@@ -310,7 +322,7 @@ mod selector_tests {
     }
 }
 
-// verus-boundary e0b6dd42d04722c9ce6fd97ba198121e2c29d42177c6fa11877c8d40080ea372 Dispatches the supplied bundle paths and reports external comparison failures.
+// verus-boundary 544e52ae8cd21d0ecb181ef5f3bbd3383082bbb617db2916031b9ec53f401f0c Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
@@ -329,7 +341,10 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Ok(stats) => eprintln!("Unexpected book tick totals: {stats:?}"),
-            Err(error) => eprintln!("{error}"),
+            Err((kind, error)) => {
+                eprintln!("{error}");
+                return ExitCode::from(kind as u8);
+            }
         }
         return ExitCode::FAILURE;
     }
@@ -338,13 +353,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         };
         let result = if mode == Some("--finite-inputs") {
-            finite::write(Path::new(&root)).map_err(|e| e.to_string())
+            finite::write(Path::new(&root)).map_err(|e| (Finding::Unknown, e.to_string()))
         } else {
             finite::verify(Path::new(&root))
         };
-        if let Err(e) = result {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
+        if let Err((kind, message)) = result {
+            eprintln!("{message}");
+            return ExitCode::from(kind as u8);
         }
         return ExitCode::SUCCESS;
     }

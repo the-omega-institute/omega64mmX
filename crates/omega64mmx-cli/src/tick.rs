@@ -1,3 +1,4 @@
+use super::{Finding, Verdict};
 use std::{fs::File, io::Read, path::Path};
 
 const MAX_ROWS: usize = 4096;
@@ -10,18 +11,22 @@ pub(super) struct Statistics {
     pub long_clocks: Vec<(u64, u64, usize)>,
 }
 
-// verus-boundary 33f851faefae5379ee563756b008bbde05fb91e1d836fec0bceef09c72985421 Reads bounded external bytes and associates replay diagnostics with the file.
-pub(super) fn verify_file(path: &Path, source: &str, goals: &str) -> Result<Statistics, String> {
+// verus-boundary 6f2bcfc7fec9128fba23a969fc64f158325881b100811178489a8fb8d0745d21 Reads bounded external bytes and associates replay diagnostics with the file.
+pub(super) fn verify_file(path: &Path, source: &str, goals: &str) -> Verdict<Statistics> {
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+        .map_err(|error| (Finding::Unknown, format!("{}: {error}", path.display())))?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(format!("{}: exceeds 512 KiB", path.display()));
+        return Err((
+            Finding::OutOfRange,
+            format!("{}: exceeds 512 KiB", path.display()),
+        ));
     }
-    let nodes =
-        std::str::from_utf8(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-    verify(source, goals, nodes).map_err(|error| format!("{}: {error}", path.display()))
+    let nodes = std::str::from_utf8(&bytes)
+        .map_err(|error| (Finding::Invalid, format!("{}: {error}", path.display())))?;
+    verify(source, goals, nodes)
+        .map_err(|error| (Finding::Invalid, format!("{}: {error}", path.display())))
 }
 
 // verus-boundary 812b995f101bf6124a38bb5fbd7a0b12e2b897f0160e461316cf1bc38a99bfdd Parses the word literals in the receiver's committed or generated source.

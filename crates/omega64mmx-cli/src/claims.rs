@@ -1,28 +1,32 @@
+use super::{Finding, Verdict};
 use omega64mmx_core::claims::{check_equivalence, first_mismatch, DomainError};
 
-// verus-boundary 6e7113b46f86b71d9eaa5d750adadfb83299bba20446e1f1b8727124382c1fd5 Validates the receiver's explicit iterator for range, repetition, and coverage before handing its word to the core.
-pub(super) fn cover_points(
-    width: u8,
-    points: impl IntoIterator<Item = u64>,
-) -> Result<u64, String> {
+// verus-boundary 1fb1055bd3cc08740dcad7eb776ef4c99f912dc4cacd47b2a1531e29ccf254bc Validates the receiver's explicit iterator for range, repetition, and coverage before handing its word to the core.
+pub(super) fn cover_points(width: u8, points: impl IntoIterator<Item = u64>) -> Verdict<u64> {
     if !(1..=6).contains(&width) {
-        return Err(format!("unsupported domain width {width}"));
+        return Err((
+            Finding::OutOfRange,
+            format!("unsupported domain width {width}"),
+        ));
     }
     let size = 1u64 << width;
     let universe = u64::MAX >> (64 - size);
     let mut covered = 0;
     for point in points {
         if point >= size {
-            return Err(format!("domain point {point} outside {width}-bit domain"));
+            return Err((
+                Finding::OutOfRange,
+                format!("domain point {point} outside {width}-bit domain"),
+            ));
         }
         let bit = 1u64 << point;
         if covered & bit != 0 {
-            return Err(format!("duplicate domain point {point}"));
+            return Err((Finding::Invalid, format!("duplicate domain point {point}")));
         }
         covered |= bit;
     }
     if let Some(point) = first_mismatch(covered, universe) {
-        return Err(format!("missing domain point {point}"));
+        return Err((Finding::Unknown, format!("missing domain point {point}")));
     }
     Ok(covered)
 }
