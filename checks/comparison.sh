@@ -122,6 +122,27 @@ expect_failure weak-integer 1 'unexpected observation at line 42,' omega64mmx-cl
 expect_failure weak-graph 1 'closed proof rejected Graph(41)' omega64mm0-cli --closed \
     tests/ch38.o64 tests/ch38.goal "$weak/program.mm0" "$weak/program.o64p"
 
+# Both selector statements use the original 75 rows. Keep the suffix
+# length identical so only the changed plane can cause the first mismatch.
+weaker="$work/weak-selectors"
+original="$work/original-selectors"
+"$compiler_cli" --selectors "$work/weak.o64" "$tables" "$weaker"
+"$compiler_cli" --selectors tests/ch38.o64 "$tables" "$original"
+"$mm1" compile -W -s "$weaker/program.mm1" "$weaker/program.mmb"
+omega64mm0-cli --selectors "$work/weak.o64" "$work/weak.goal" "$weaker/program.mm0" "$weaker/program.mmb"
+mm0-c "$weaker/program.mmb" < "$weaker/program.mm0"
+expect_failure weak-selector-rust 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
+    tests/ch38.o64 tests/ch38.goal "$weaker/program.mm0" "$weaker/program.mmb"
+failure=$(expect_failure weak-selector-c 255 'unify failure at term' mm0-c "$weaker/program.mmb" < "$original/program.mm0") || {
+    printf '%s\n' "$failure"
+    exit 1
+}
+printf '%s\n' "$failure"
+case "$failure" in
+    *'def r41w0 (f t: bit)'*) ;;
+    *) exit 1 ;;
+esac
+
 # Same submitted MM0 statement, checked against the original goal and MMB.
 compare_statement() {
     expect_failure "$1-rust" 1 "MM0 target mismatch at row $2" \
