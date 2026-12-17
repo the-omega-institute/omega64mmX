@@ -246,10 +246,15 @@ a 16 MiB target limit.
 The receiver then gives the identical target bytes and corresponding MMB to
 the pure MM0 verifier, using the same receiver-selected genesis when its
 interface requires it. Keep the inputs stable across both checks. The
-arithmetical column equations and column links are verified in Verus. The
-text serialization and CLI boundary are covered by Rust tests and comparisons
-against real MM0 bytes. Whole-graph selection and archive integration are
-tracked in [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
+verified [match_target](crates/omega64mmx-core/src/arithmetic_question.rs)
+consumes a nonempty list of parsed questions. Success establishes the exact
+genesis prefix, then one witness and one sound line per question in order,
+ending at the last target byte. The lines share a checked name, 64 literal
+ok arguments in the premise and the same connected sequence of 64 columns.
+The witness selects the result bit. The sound line selects that bit and the
+outgoing carry or borrow. Byte comparison does not validate a proof or
+authenticate the receiver's choice of genesis. Whole-graph selection and
+archive integration are tracked in [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
 
 ### Arithmetic graph input
 
@@ -277,5 +282,8 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-The source text projection and MM0 text encoding are tested at the receiver
-boundary against the production generator's outputs.
+The CLI still parses source text, constructs names from the raw graph and
+passes parsed fields to the verified core. Those steps, correspondence to
+the kernel's internal layout and reuse of identical files across commands
+remain outside the proof. Tests compare real generator output and reject
+swapped references even when both earlier results are zero.

@@ -13,6 +13,8 @@ pub mod claims;
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures r.is_none() <==> (a.len()==b.len() && forall |k:int| 0<=k<a.len() ==> a@[k]==b@[k]),
         r.is_some() ==> r.unwrap()<=a.len() && r.unwrap()<=b.len(),
+        r.is_some() && r.unwrap()<a.len() && r.unwrap()<b.len()
+            ==> a@[r.unwrap() as int]!=b@[r.unwrap() as int],
         r.is_some() ==> forall |k:int| 0<=k<r.unwrap() ==> a@[k]==b@[k],
 ))]
 pub fn mismatch(a: &[u8], b: &[u8]) -> Option<usize> {
