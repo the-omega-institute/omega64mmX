@@ -185,18 +185,33 @@ fn read_batch(dir: &Path, file: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|error| format!("{file}: {error}"))
 }
 
-// verus-boundary 23e6d178bf0f775bbeb9267d649ce2854deb7e13cb547a125309bafdef4ab531 Binds external source, goals and observations to the receiver's rows before applying the core mask verdict.
+// verus-boundary f2f5f12cdfd359b07f5349b66bc751953649b1997e2bf17beb7d872faceade84 Checks the finite rows before binding the actual node table and the exhaustive clock totals.
 pub(super) fn verify(dir: &Path) -> Result<(), String> {
+    let (source, goals) = verify_rows(dir)?;
+    let stats = super::tick::verify_file(&dir.join("finite.nodes"), &source, &goals)?;
+    if stats.clocks != 2016 || stats.steps != 6404 || stats.long_clocks != [(55, 34, 8)] {
+        return Err(format!("Unexpected finite tick totals: {stats:?}"));
+    }
+    println!(
+        "Finite tick: 2016 inputs, 6404 checked remainder steps, only (55,34) takes eight steps"
+    );
+    Ok(())
+}
+
+// verus-boundary df3f3dc6ce290f14ed529578b481c624a7f029c18d1503a9aa78fac724029c59 Binds external source, goals and observations to the receiver's rows before applying the core mask verdict.
+fn verify_rows(dir: &Path) -> Result<(String, String), String> {
     let graph = domain_graph().map_err(|error| error.to_string())?;
     let mut expected_source = Vec::new();
     let mut expected_goal = Vec::new();
     finite_prefix(&mut expected_source, &mut expected_goal).map_err(|error| error.to_string())?;
-    for (file, prefix, source) in [
-        ("finite.o64", &expected_source, true),
-        ("finite.goal", &expected_goal, false),
-        ("finite.actual", &expected_goal, false),
+    let source_text = read_batch(dir, "finite.o64")?;
+    let goal_text = read_batch(dir, "finite.goal")?;
+    let actual = read_batch(dir, "finite.actual")?;
+    for (file, text, prefix, source) in [
+        ("finite.o64", &source_text, &expected_source, true),
+        ("finite.goal", &goal_text, &expected_goal, false),
+        ("finite.actual", &actual, &expected_goal, false),
     ] {
-        let text = read_batch(dir, file)?;
         let (prefix_text, suffix) = text
             .as_bytes()
             .split_at_checked(prefix.len())
@@ -281,7 +296,7 @@ pub(super) fn verify(dir: &Path) -> Result<(), String> {
             ));
         }
     }
-    Ok(())
+    Ok((source_text, goal_text))
 }
 
 // verus-boundary 76db8b1332363f9b854b5d5bedd6e273e5dccfe1840bdfbb07b13b67687f4ead Enumerates the existing finite control cases and renders their source and goals.
@@ -455,7 +470,8 @@ mod domain_regression {
         assert!(source.lines().count() > 2933, "missing closed domain graph");
         assert!(source.lines().count() <= 4096);
         assert_eq!(source.lines().count(), goal.lines().count());
-        verify(&fixture.0).unwrap();
+        verify_rows(&fixture.0).unwrap();
+        assert!(verify(&fixture.0).unwrap_err().contains("finite.nodes"));
         assert_eq!(
             goal.lines()
                 .filter(|line| line.starts_with("count "))

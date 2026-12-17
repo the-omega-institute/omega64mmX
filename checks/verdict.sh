@@ -6,6 +6,7 @@ checker_record() (
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
+        crates/omega64mmx-cli/src/tick.rs \
         tests/ordered.rules tests/ch38.o64 tests/ch38.goal || exit 1
     CDPATH='' cd -P "$1" || exit 1
     for name in omega64mm0-cli mm0-c omega64mmx-cli omega64-audit; do
