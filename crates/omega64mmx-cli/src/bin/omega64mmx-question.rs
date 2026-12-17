@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
-use omega64mmx_core::arithmetic_question::{columns, Column, Operation};
+use omega64mmx_core::arithmetic_question::{columns, evaluate, Column, GraphOp, Operand, Operation};
 use omega64mmx_core::mismatch;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
@@ -14,14 +16,14 @@ const TARGET_LIMIT: usize = 16 * 1024 * 1024;
 const MAX_QUESTIONS: usize = 4096;
 
 struct Request<'a> {
-    name: &'a str,
+    name: Cow<'a, str>,
     op: Operation,
     left: u64,
     right: u64,
     result: u64,
 }
 
-// verus-boundary bd62f434afafffa26c773cbda9cda4ce7919d3032a6ce1a12cc3f3e94bade166 将接收端控制的行转换为有序算术请求，拒绝非法名称、重复名称与超额输入。
+// verus-boundary 8b291d5cee2ddae4243e775f6ac0c823d99216cf3a7c35a014889b820c49b557 将接收端控制的行转换为有序算术请求，拒绝非法名称、重复名称与超额输入。
 fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     let mut seen = BTreeSet::new();
     let mut selected = Vec::new();
@@ -44,7 +46,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
             _ => return Err(invalid()),
         };
         selected.push(Request {
-            name,
+            name: Cow::Borrowed(name),
             op,
             left: left.parse().map_err(|_| invalid())?,
             right: right.parse().map_err(|_| invalid())?,
@@ -53,6 +55,81 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     }
     if selected.is_empty() {
         return Err("receiver requests are empty".into());
+    }
+    Ok(selected)
+}
+
+// verus-boundary 26085fe74000469d044b487e16b8c010784e28e7ddf0b3137c9e54c85ed706fe 解析接收端槽中的十进制引用、十进制字面量或十六进制字面量。
+fn graph_operand(text: &str) -> Option<Operand> {
+    let (digits, radix, reference) = if let Some(digits) = text.strip_prefix('$') {
+        (digits, 10, true)
+    } else if let Some(digits) = text.strip_prefix("0x") {
+        (digits, 16, false)
+    } else {
+        (text, 10, false)
+    };
+    if !digits.bytes().all(|byte| byte.is_ascii_digit() || (radix == 16 && byte.is_ascii_hexdigit())) {
+        return None;
+    }
+    let word = u64::from_str_radix(digits, radix).ok()?;
+    Some(if reference { Operand::Prior(word) } else { Operand::Literal(word) })
+}
+
+// verus-boundary a8ec9fe4c70869f599c563af5bef8239d8cb64c2e852a37e203a1959ebbf63e9 从独立源码提取原槽和引用标志，将已解析的操作数送给已证求值函数，保留物理行的诊断。
+fn graph_requests(source: &str) -> Result<Vec<Request<'_>>, String> {
+    let mut selected = Vec::new();
+    let mut prior = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let code = line.split('#').next().unwrap_or_default();
+        let mut fields = code.split_ascii_whitespace();
+        let Some(mnemonic) = fields.next() else { continue };
+        let row = selected.len();
+        let line = index + 1;
+        if row == MAX_QUESTIONS {
+            return Err(format!("receiver source row limit on line {line}"));
+        }
+        let (op, opcode) = match mnemonic {
+            "plus" => (GraphOp::Plus, 22),
+            "minus" => (GraphOp::Minus, 24),
+            "neg" => (GraphOp::Neg, 32),
+            _ => return Err(format!("unsupported receiver operation on line {line}")),
+        };
+        let mut slots = [Operand::Literal(0); 3];
+        let mut raw = [0; 3];
+        let mut refs = 0;
+        for (slot, operand) in slots.iter_mut().enumerate() {
+            let word = fields.next().and_then(graph_operand)
+                .ok_or_else(|| format!("invalid receiver operand {} on line {line}", slot + 1))?;
+            let (reference, original) = word.raw();
+            if reference {
+                if original >= row as u64 {
+                    return Err(format!("invalid receiver reference at operand {} on line {line}", slot + 1));
+                }
+                refs |= 1 << slot;
+            }
+            raw[slot] = original;
+            *operand = word;
+        }
+        if fields.next().is_some() {
+            return Err(format!("extra receiver operand on line {line}"));
+        }
+        if !matches!(slots[2], Operand::Literal(0)) {
+            return Err(format!("receiver operand 3 must be literal zero on line {line}"));
+        }
+        let value = evaluate(op, slots[0], slots[1], &prior)
+            .ok_or_else(|| format!("receiver neg operand 2 must be literal zero on line {line}"))?;
+        let [x, y, z] = raw;
+        selected.push(Request {
+            name: Cow::Owned(format!("row{row}op{opcode}ref{refs}x{x}y{y}z{z}")),
+            op: value.operation,
+            left: value.left,
+            right: value.right,
+            result: value.result,
+        });
+        prior.push(value.result);
+    }
+    if selected.is_empty() {
+        return Err("receiver source has no arithmetic rows".into());
     }
     Ok(selected)
 }
@@ -83,21 +160,20 @@ fn write_theorem(name: &str, op: Operation, trace: &[Column], witness: bool) -> 
     line
 }
 
-// verus-boundary bdd3b3582a6ffbe2e164e7563c98a8638d8133757b83931abd7f9d3d4ceee615 按接收端顺序重建协议行，将原始候选字节送给已证首差比较器，报告第一个失败位置。
-fn check(genesis: &[u8], request_text: &str, target: &[u8]) -> Result<usize, String> {
+// verus-boundary e4461104b5f981b327fc5df65016d7a201d21aaf32c0ce4e9cb9f0d3dffa0cde 按接收端顺序重建协议行，将原始候选字节送给已证首差比较器，报告第一个失败位置。
+fn check_requests(genesis: &[u8], selected: &[Request<'_>], target: &[u8]) -> Result<usize, String> {
     if genesis.is_empty() || !genesis.ends_with(b"\n") {
         return Err("invalid receiver genesis".into());
     }
-    let selected = requests(request_text)?;
     let mut offset = genesis.len().min(target.len());
     if let Some(at) = mismatch(genesis, &target[..offset]) {
         return Err(format!("target MM0 genesis differs at byte {at}"));
     }
-    for &Request { name, op, left, right, result } in &selected {
-        let trace = columns(op, left, right, result)
+    for Request { name, op, left, right, result } in selected {
+        let trace = columns(*op, *left, *right, *result)
             .ok_or_else(|| format!("receiver request {name}: result disagrees with arithmetic"))?;
         for witness in [true, false] {
-            let line = write_theorem(name, op, &trace, witness);
+            let line = write_theorem(name, *op, &trace, witness);
             let end = offset + line.len().min(target.len() - offset);
             if let Some(at) = mismatch(line.as_bytes(), &target[offset..end]) {
                 let kind = if witness { "witness" } else { "sound" };
@@ -112,6 +188,16 @@ fn check(genesis: &[u8], request_text: &str, target: &[u8]) -> Result<usize, Str
     Ok(selected.len())
 }
 
+// verus-boundary 56e3d7554e03734bec37f5ac1e33ed947ff26a3cb3ea24f2bb9d8a5c68c39b78 将接收方字面请求转换后的记录传给 MM0 字节核对入口。
+fn check(genesis: &[u8], request_text: &str, target: &[u8]) -> Result<usize, String> {
+    check_requests(genesis, &requests(request_text)?, target)
+}
+
+// verus-boundary 7677f8a7f7560e9dd36bc4bc894478dade8c562229a7ec48e3acfdf79fd652f9 将接收方图源码转换后的记录传给同一个 MM0 字节核对入口。
+fn check_o64(genesis: &[u8], source: &str, target: &[u8]) -> Result<usize, String> {
+    check_requests(genesis, &graph_requests(source)?, target)
+}
+
 // verus-boundary ec7a86865c3d983e6f68b0cadfd424b9e2d5b436d088f6b12ec2f8957f1fbf73 读取指定文件至多 limit + 1 字节，把 I/O 和超量转成独立错误。
 fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
@@ -124,19 +210,29 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-// verus-boundary 7b5e47c1966ad0abc0a56e6e1edef6d110d2914e666b3782a3ea6b8a857af683 OS 参数区分接收端自有的 genesis 和请求文件与提交的目标，报告验题退出码。
+// verus-boundary 4d14d7c5531393aca52f0cec24091a604fad825593c76a823d315fb097c2de3c OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [genesis, selection, target] = args.as_slice() else {
-        eprintln!("usage: omega64mmx-question RECEIVER_GENESIS.mm0 RECEIVER_REQUESTS TARGET.mm0");
-        return ExitCode::from(2);
+    let (graph, genesis, selection, target) = match args.as_slice() {
+        [genesis, selection, target] if genesis != OsStr::new("--o64") =>
+            (false, genesis, selection, target),
+        [flag, genesis, selection, target] if flag == OsStr::new("--o64") =>
+            (true, genesis, selection, target),
+        _ => {
+            eprintln!("usage: omega64mmx-question [--o64] RECEIVER_GENESIS.mm0 RECEIVER_INPUT TARGET.mm0");
+            return ExitCode::from(2);
+        }
     };
     let verdict = (|| {
         let genesis = read(Path::new(genesis), SOURCE_LIMIT)?;
         let selection = read(Path::new(selection), SOURCE_LIMIT)?;
         let target = read(Path::new(target), TARGET_LIMIT)?;
         let selection = std::str::from_utf8(&selection).map_err(|e| format!("receiver requests: {e}"))?;
-        check(&genesis, selection, &target)
+        if graph {
+            check_o64(&genesis, selection, &target)
+        } else {
+            check(&genesis, selection, &target)
+        }
     })();
     match verdict {
         Ok(count) => {
@@ -202,4 +298,60 @@ fn receiver_smoke_requests_have_consistent_words() {
     for Request { op, left, right, result, .. } in selected {
         assert!(columns(op, left, right, result).is_some());
     }
+}
+
+#[test]
+fn graph_checks_raw_wiring_even_when_both_prior_words_are_zero() {
+    let genesis = b"fixed genesis\n";
+    let source = "plus 0 0 0\nplus 0 0 0\nplus $0 $1 0";
+    let board = " ok".repeat(64);
+    let witness = " ( sum000 ok bad )".repeat(64);
+    let sound = " ( add000 ok bad bad bad )".repeat(64);
+    let mut target = String::from("fixed genesis\n");
+    for name in ["row0op22ref0x0y0z0", "row1op22ref0x0y0z0", "row2op22ref3x0y1z0"] {
+        writeln!(target, "theorem {name}_witness: $ board{board} $ > $ board{witness} $;").unwrap();
+        writeln!(target, "theorem {name}_sound: $ board{board} $ > $ board{sound} $;").unwrap();
+    }
+    assert_eq!(check_o64(genesis, source, target.as_bytes()), Ok(3));
+    let error = check_o64(
+        genesis, "plus 0 0 0\nplus 0 0 0\nplus $1 $0 0", target.as_bytes(),
+    ).unwrap_err();
+    assert!(error.contains("row2op22ref3x1y0z0_witness"), "{error}");
+}
+
+#[test]
+fn graph_keeps_physical_lines_and_semantic_slots_distinct() {
+    let input = "# heading\r\n\nplus\t0xFFFFffffFFFFffff\x0c01 0 # wraps\r\n\
+                 minus $00 1 0\nneg $1 0 0";
+    let rows = graph_requests(input).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].name, "row0op22ref0x18446744073709551615y1z0");
+    assert_eq!(rows[0].result, 0);
+    assert_eq!(rows[1].name, "row1op24ref1x0y1z0");
+    assert_eq!(rows[1].result, u64::MAX);
+    assert_eq!(rows[2].name, "row2op32ref1x1y0z0");
+    assert_eq!(rows[2].op, Operation::Sub);
+    assert_eq!((rows[2].left, rows[2].right, rows[2].result), (0, u64::MAX, 1));
+}
+
+#[test]
+fn graph_rejects_out_of_range_references_and_nonzero_padding() {
+    for (source, message) in [
+        ("# comment\n\nplus $0 0 0", "reference at operand 1 on line 3"),
+        ("plus 0 0 0\nminus 1 $2 0", "reference at operand 2 on line 2"),
+        ("plus 0 0 0\nneg 0 $0 0", "neg operand 2 must be literal zero"),
+        ("plus 0 0 0\nplus 0 0 $0", "operand 3 must be literal zero"),
+        ("plus 0 0 1", "operand 3 must be literal zero"),
+        ("plus +1 0 0", "invalid receiver operand 1"),
+        ("plus 0x10000000000000000 0 0", "invalid receiver operand 1"),
+        ("plus 0 0 0 0", "extra receiver operand"),
+        ("# empty", "no arithmetic rows"),
+    ] {
+        let Err(error) = graph_requests(source) else { panic!("accepted {source}") };
+        assert!(error.contains(message), "{error}");
+    }
+    let source = "plus 0 0 0\n".repeat(MAX_QUESTIONS);
+    assert_eq!(graph_requests(&source).unwrap().len(), MAX_QUESTIONS);
+    let Err(error) = graph_requests(&(source + "plus 0 0 0")) else { panic!("accepted extra row") };
+    assert!(error.contains("line 4097"), "{error}");
 }

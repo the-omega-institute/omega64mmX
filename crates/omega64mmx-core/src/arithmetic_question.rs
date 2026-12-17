@@ -125,3 +125,107 @@ pub fn columns(op: Operation, left: u64, right: u64, expected: u64) -> Option<Ve
     }
     Some(columns)
 }
+
+#[derive(Clone, Copy)]
+pub enum Operand {
+    Literal(u64),
+    Prior(u64),
+}
+
+impl Operand {
+    /// Keep the ordinal in a reference slot, even when its value is zero.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self {
+            Operand::Literal(word) => (false, word),
+            Operand::Prior(row) => (true, row),
+        },
+    ))]
+    pub fn raw(self) -> (bool, u64) {
+        match self {
+            Operand::Literal(word) => (false, word),
+            Operand::Prior(row) => (true, row),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum GraphOp {
+    Plus,
+    Minus,
+    Neg,
+}
+
+pub struct Evaluated {
+    pub operation: Operation,
+    pub left: u64,
+    pub right: u64,
+    pub result: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn operand_value(operand: Operand, prior: Seq<u64>) -> Option<u64> {
+    match operand {
+        Operand::Literal(word) => Some(word),
+        Operand::Prior(row) => if row < prior.len() { Some(prior[row as int]) } else { None },
+    }
+}
+
+pub open spec fn graph_value(
+    op: GraphOp, x: Operand, y: Operand, prior: Seq<u64>,
+) -> Option<(Operation, u64, u64)> {
+    match (operand_value(x, prior), operand_value(y, prior)) {
+        (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Plus => Some((Operation::Add, x_value, y_value)),
+            GraphOp::Minus => Some((Operation::Sub, x_value, y_value)),
+            GraphOp::Neg => if matches!(y, Operand::Literal(0)) {
+                Some((Operation::Sub, 0, x_value))
+            } else {
+                None
+            },
+        },
+        _ => None,
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == operand_value(operand, prior@),
+))]
+fn resolve(operand: Operand, prior: &[u64]) -> Option<u64> {
+    match operand {
+        Operand::Literal(word) => Some(word),
+        Operand::Prior(row) if row < prior.len() as u64 => Some(prior[row as usize]),
+        Operand::Prior(_) => None,
+    }
+}
+
+/// Resolve only already consumed rows and compute the wrapping result.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() == graph_value(op, x, y, prior@).is_some(),
+        out.is_some() ==> {
+            let value = out.unwrap();
+            &&& graph_value(op, x, y, prior@) == Some((value.operation, value.left, value.right))
+            &&& value.result as int == match value.operation {
+                Operation::Add => (value.left as int + value.right as int) % 0x10000000000000000int,
+                Operation::Sub => (value.left as int - value.right as int) % 0x10000000000000000int,
+            }
+        },
+))]
+pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Evaluated> {
+    let x_value = resolve(x, prior)?;
+    let y_value = resolve(y, prior)?;
+    let (operation, left, right) = match op {
+        GraphOp::Plus => (Operation::Add, x_value, y_value),
+        GraphOp::Minus => (Operation::Sub, x_value, y_value),
+        GraphOp::Neg if matches!(y, Operand::Literal(0)) => (Operation::Sub, 0, x_value),
+        GraphOp::Neg => return None,
+    };
+    let result = match operation {
+        Operation::Add => left.wrapping_add(right),
+        Operation::Sub => left.wrapping_sub(right),
+    };
+    Some(Evaluated { operation, left, right, result })
+}
