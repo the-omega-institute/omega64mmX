@@ -265,6 +265,9 @@ fn graph_rejects_out_of_range_references_and_nonzero_padding() {
         ("plus 0 0 1", "operand 3 must be literal zero"),
         ("plus +1 0 0", "invalid receiver operand 1"),
         ("plus 0x10000000000000000 0 0", "invalid receiver operand 1"),
+        ("plus 0 0 0\nneg 1 1 0 extra\n", "neg operand 2 must be literal zero on line 2"),
+        ("neg 1 1 bad", "neg operand 2 must be literal zero on line 1"),
+        ("plus 0 0 1 extra", "operand 3 must be literal zero on line 1"),
         ("plus 0 0 0 0", "extra receiver operand"),
         ("# empty", "no arithmetic rows"),
     ] {

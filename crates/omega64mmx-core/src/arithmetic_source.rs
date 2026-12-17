@@ -248,17 +248,17 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     };
     let (x, j) = argument(s, i, 1, row)?;
     let (y, k) = argument(s, j, 2, row)?;
+    let Some(v) = evaluate(op, x, y, prior) else {
+        return Err(Problem::NegPadding);
+    };
     let (z, l) = argument(s, k, 3, row)?;
+    if !matches!(z, Operand::Literal(0)) {
+        return Err(Problem::Padding);
+    }
     let (extra, _h) = next(s, l);
     if !extra.is_empty() {
         return Err(Problem::Extra);
     }
-    if !matches!(z, Operand::Literal(0)) {
-        return Err(Problem::Padding);
-    }
-    let Some(v) = evaluate(op, x, y, prior) else {
-        return Err(Problem::NegPadding);
-    };
     let name = graph_name(row as u64, op, x, y);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -399,6 +399,235 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
     &&& r.name@==q.name@
     &&& r.op==q.op && r.left==q.left && r.right==q.right && r.result==q.result
 }
+proof fn token_unique(s:Seq<u8>,start:int,b:Seq<u8>,c:Seq<u8>,end:int,finish:int)
+    requires token(s,start,b,end),token(s,start,c,finish),
+    ensures end==finish,b==c,
+{
+    let i=end-b.len();
+    let j=finish-c.len();
+    if i<j {
+        assert(space(s[i]));
+        if b.len()==0 { assert(i<s.len() && s[i]==35); }
+        else { assert(word(s[i])); }
+    }
+    if j<i {
+        assert(space(s[j]));
+        if c.len()==0 { assert(j<s.len() && s[j]==35); }
+        else { assert(word(s[j])); }
+    }
+    assert(i==j);
+    if end<finish { assert(word(s[end]) && !word(s[end])); }
+    if finish<end { assert(word(s[finish]) && !word(s[finish])); }
+}
+
+proof fn empty_has_no_instruction(s:Seq<u8>,prior:Seq<u64>,r:Row)
+    requires empty(s),denotes(s,prior,r),
+    ensures false,
+{
+    let e=choose |h:int| #[trigger] token(s,0,seq![],h);
+    let (op,x,y)=choose |op:GraphOp,
+        x:Operand,y:Operand|
+        #[trigger] form(s,op,x,y) &&
+        graph_value(op,x,y,prior)==Some((r.op,r.left,r.right)) &&
+        r.name@==identity(prior.len() as u64,op,x,y);
+    let (b,i,j,k,l,h)=choose |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int|
+        #[trigger] token(s,0,b,i) && instruction(b,op) &&
+        #[trigger] field(s,i,j,x) && #[trigger] field(s,j,k,y) &&
+        #[trigger] field(s,k,l,Operand::Literal(0)) &&
+        #[trigger] token(s,l,seq![],h);
+    token_unique(s,0,b,seq![],i,e);
+    assert(b.len()>0);
+}
+
+proof fn breaks_between_lines(src:Seq<u8>,end:int,prior:Seq<u64>,rows:Seq<Row>)
+    requires parsed(src,end,prior,rows),0<end<src.len(),
+    ensures src[end-1]==10,
+{
+    reveal_with_fuel(parsed,2);
+    let (start,s)=choose |start:int,s:Seq<u8>|
+        #[trigger] physical(src,start,end,s) &&
+        ((empty(s) && parsed(src,start,prior,rows)) ||
+          (rows.len()>0 && prior.last()==rows.last().result &&
+           denotes(s,prior.drop_last(),rows.last()) &&
+           parsed(src,start,prior.drop_last(),rows.drop_last())));
+    assert(end==start+s.len()+1);
+}
+proof fn same_physical_line(src:Seq<u8>,i:int,j:int,end:int,s:Seq<u8>,t:Seq<u8>)
+    requires physical(src,i,end,s),physical(src,j,end,t),
+        i==0 || src[i-1]==10,
+        j==0 || src[j-1]==10,
+    ensures i==j,s==t,
+{
+    let m=i+s.len();
+    let n=j+t.len();
+    if m<n {
+        assert(m<src.len());
+        assert(end==m+1 && n==end);
+        assert(j<=m<n);
+        assert(src[m]==10 && src[m]!=10);
+    }
+    if n<m {
+        assert(n<src.len());
+        assert(end==n+1 && m==end);
+        assert(i<=n<m);
+        assert(src[n]==10 && src[n]!=10);
+    }
+    assert(m==n);
+    if i<j {
+        assert(i<=j-1<m);
+        assert(src[j-1]==10 && src[j-1]!=10);
+    }
+    if j<i {
+        assert(j<=i-1<n);
+        assert(src[i-1]==10 && src[i-1]!=10);
+    }
+}
+
+proof fn field_unique(s:Seq<u8>,i:int,j:int,k:int,
+    x:Operand,y:Operand)
+    requires field(s,i,j,x),field(s,i,k,y),
+    ensures j==k,x==y,
+{
+    let b=choose |b:Seq<u8>| #[trigger] token(s,i,b,j) && operand(b,x);
+    let c=choose |c:Seq<u8>| #[trigger] token(s,i,c,k) && operand(c,y);
+    token_unique(s,i,b,c,j,k);
+}
+
+
+proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
+    requires form(s,op,x,y),form(s,p,u,v),
+    ensures op==p,x==u,y==v,
+{
+    hide(token);
+    hide(field);
+    hide(operand);
+    let (b,i,j,k,l,h)=choose |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int|
+        #[trigger] token(s,0,b,i) && instruction(b,op) &&
+        #[trigger] field(s,i,j,x) && #[trigger] field(s,j,k,y) &&
+        #[trigger] field(s,k,l,Operand::Literal(0)) && #[trigger] token(s,l,seq![],h);
+    let (c,a,d,e,f,g)=choose |c:Seq<u8>,a:int,d:int,e:int,f:int,g:int|
+        #[trigger] token(s,0,c,a) && instruction(c,p) &&
+        #[trigger] field(s,a,d,u) && #[trigger] field(s,d,e,v) &&
+        #[trigger] field(s,e,f,Operand::Literal(0)) && #[trigger] token(s,f,seq![],g);
+    token_unique(s,0,b,c,i,a);
+    assert(op==p) by {
+        match op { GraphOp::Plus=>assert(b.len()==4),GraphOp::Minus=>assert(b.len()==5),GraphOp::Neg=>assert(b.len()==3),}
+        match p { GraphOp::Plus=>assert(c.len()==4),GraphOp::Minus=>assert(c.len()==5),GraphOp::Neg=>assert(c.len()==3),}
+    }
+    field_unique(s,i,j,d,x,u);
+    field_unique(s,j,k,e,y,v);
+}
+
+pub open spec fn equal_row(r:Row,t:Row)->bool {
+    &&& r.name@==t.name@
+    &&& r.op==t.op && r.left==t.left && r.right==t.right && r.result==t.result
+}
+
+proof fn denotes_unique(s:Seq<u8>,prior:Seq<u64>,r:Row,t:Row)
+    requires denotes(s,prior,r),denotes(s,prior,t),
+    ensures equal_row(r,t),
+{
+    let (op,x,y)=choose |op:GraphOp,x:Operand,y:Operand|
+        #[trigger] form(s,op,x,y) && graph_value(op,x,y,prior)==Some((r.op,r.left,r.right)) &&
+        r.name@==identity(prior.len() as u64,op,x,y);
+    let (p,u,v)=choose |p:GraphOp,u:Operand,v:Operand|
+        #[trigger] form(s,p,u,v) && graph_value(p,u,v,prior)==Some((t.op,t.left,t.right)) &&
+        t.name@==identity(prior.len() as u64,p,u,v);
+    form_unique(s,op,p,x,y,u,v);
+}
+
+proof fn physical_bounds(src:Seq<u8>,i:int,end:int,s:Seq<u8>)
+    requires physical(src,i,end,s),
+    ensures 0<=i<end<=src.len(),
+{}
+
+proof fn parsed_unique(src:Seq<u8>,end:int,prior:Seq<u64>,ps:Seq<u64>,rows:Seq<Row>,rs:Seq<Row>)
+    requires parsed(src,end,prior,rows),parsed(src,end,ps,rs),
+    ensures prior==ps,rows.len()==rs.len(),
+        forall |k:int| 0<=k<rows.len() ==> #[trigger] equal_row(rows[k],rs[k]),
+    decreases end,
+{
+    hide(physical);
+    hide(denotes);
+    hide(empty);
+    reveal_with_fuel(parsed,2);
+    if end==0 {
+        assert(rows.len()==0 && rs.len()==0);
+        assert(ext_equal(prior,ps));
+    } else {
+        let (i,s)=choose |i:int,s:Seq<u8>| #[trigger] physical(src,i,end,s)
+            && ((empty(s) && parsed(src,i,prior,rows))
+                || (rows.len()>0 && prior.last()==rows.last().result && denotes(s,prior.drop_last(),rows.last())
+                    && parsed(src,i,prior.drop_last(),rows.drop_last())));
+        let (j,t)=choose |j:int,t:Seq<u8>| #[trigger] physical(src,j,end,t)
+            && ((empty(t) && parsed(src,j,ps,rs))
+                || (rs.len()>0 && ps.last()==rs.last().result && denotes(t,ps.drop_last(),rs.last())
+                    && parsed(src,j,ps.drop_last(),rs.drop_last())));
+        physical_bounds(src,i,end,s);
+        physical_bounds(src,j,end,t);
+        if i>0 {
+            if empty(s) {
+                if parsed(src,i,prior,rows) { breaks_between_lines(src,i,prior,rows); }
+                else { empty_has_no_instruction(s,prior.drop_last(),rows.last()); }
+            } else { breaks_between_lines(src,i,prior.drop_last(),rows.drop_last()); }
+        }
+        if j>0 {
+            if empty(t) {
+                if parsed(src,j,ps,rs) { breaks_between_lines(src,j,ps,rs); }
+                else { empty_has_no_instruction(t,ps.drop_last(),rs.last()); }
+            } else { breaks_between_lines(src,j,ps.drop_last(),rs.drop_last()); }
+        }
+        same_physical_line(src,i,j,end,s,t);
+        if empty(s) {
+            if !parsed(src,i,prior,rows) { empty_has_no_instruction(s,prior.drop_last(),rows.last()); }
+            if !parsed(src,i,ps,rs) { empty_has_no_instruction(s,ps.drop_last(),rs.last()); }
+            parsed_unique(src,i,prior,ps,rows,rs);
+        } else {
+            let a=prior.drop_last();
+            let b=ps.drop_last();
+            let r=rows.drop_last();
+            let u=rs.drop_last();
+            parsed_unique(src,i,a,b,r,u);
+            denotes_unique(s,a,rows.last(),rs.last());
+            assert(a==b && prior.len()==ps.len());
+            assert(prior.last()==ps.last());
+            assert forall |k:int| 0<=k<prior.len() implies prior[k]==ps[k] by {
+                if k<a.len() {assert(prior[k]==a[k] && ps[k]==b[k]);}
+                else {assert(k==prior.len()-1);}
+            }
+            assert(ext_equal(prior,ps));
+            assert forall |k:int| 0<=k<rows.len() implies #[trigger] equal_row(rows[k],rs[k]) by {
+                if k<r.len() {assert(rows[k]==r[k] && rs[k]==u[k]);}
+                else {assert(k==rows.len()-1);}
+            }
+        }
+    }
+}
+
+// A receiver may use its own parsing derivation of the same input bytes.
+pub proof fn recover_questions(g:Seq<u8>,src:Seq<u8>,target:Seq<u8>,n:usize,
+    prior:Seq<u64>,rows:Seq<Row>)
+    requires bound_graph(g,src,target,n),parsed(src,src.len() as int,prior,rows),
+    ensures rows.len()==n,
+        exists |qs:Seq<Question>| {
+            &&& qs.len()==n
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i])
+            &&& #[trigger] through(target,g,qs,n as int,target.len() as usize)
+        },
+{
+    let (ps,rs,qs)=choose |ps:Seq<u64>,rs:Seq<Row>,qs:Seq<Question>| {
+        &&& rs.len()==n && qs.len()==n
+        &&& #[trigger] parsed(src,src.len() as int,ps,rs)
+        &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i])
+        &&& #[trigger] through(target,g,qs,n as int,target.len() as usize)
+    };
+    parsed_unique(src,src.len() as int,prior,ps,rows,rs);
+    assert forall |i:int| 0<=i<n implies #[trigger] same_row(rows[i],qs[i]) by {
+        assert(equal_row(rows[i],rs[i]));
+        assert(same_row(rs[i],qs[i]));
+    }
+}
+
 pub open spec fn bound_graph(genesis:Seq<u8>,src:Seq<u8>,target:Seq<u8>,n:usize)->bool {
     &&& 0<n<=4096 && src.len()<=524288
     &&& genesis.len()>0 && genesis[genesis.len()-1]==10

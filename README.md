@@ -294,7 +294,11 @@ proves that success accounts for every source line and matches exactly
 the supplied genesis and all ordered theorem pairs through EOF. Blank lines
 and comments contribute no results. The source relation checks each numeric
 token against its mathematical value, resolves references from earlier
-results and requires every unused slot to be a literal zero.
+results and requires every unused slot to be a literal zero. The
+`recover_questions` theorem shows that any valid parse of the same
+source bytes yields the same row count, names, operations, inputs and
+results for the matching target. The receiver checks padding in operand
+order before reporting extra fields.
 
 This is a receiver success theorem. It does not prove that compilation
 succeeds for every valid source. File selection, the producer's own parser
