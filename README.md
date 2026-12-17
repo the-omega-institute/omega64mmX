@@ -20,20 +20,24 @@ language commit acquired by the production entry point.
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 After both generations pass, this publishes C in the 48-file bundle layout.
 The verifier obtains this repository and [manifest](spec/replay.sha256) separately.
-Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to prepare three
-checkers without fetching the language compiler. Keep them outside the bundle.
+Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to build the four
+checkers, including `omega64-audit` from the pinned language source. This step
+builds the auditor only from that source. Keep the checkers outside the bundle.
 Keep the local `checker.receipt` from that build alongside the executables.
-For an older directory without a receipt, rebuild with `--tools` in a fresh
+For an older directory, rebuild with `--tools` in a fresh
 directory. Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE`
 from the checkout. The receiver locates omega64mm0-cli once and invokes all
-three checkers from its directory. Before and after replay it compares the
-pinned versions, local Rust inputs and three executable SHA-256 hashes with
+four checkers from its directory. Before and after replay it compares the
+pinned versions, local Rust inputs and four executable SHA-256 hashes with
 the receipt and requires both observations to agree. This detects stale or
 mixed tools. The receiver controls the checkout, build, directory and PATH.
 The local receipt cannot authenticate simultaneous replacement of the build
 and its record. Keep the tools and bundle stable and read-only. Replay checks
-the 48 regular files, original target and proof, then compares recorded
-Rust output. Only production compiles and executes Rust. Retain one export
+the 48 regular files, original targets, proof and recorded outputs. The
+language auditor also checks the delivered main and three segment Rust files
+against their checked sources and goals. For the selector, the bundle carries
+the source, goals, recorded output and proof. Only production compiles and
+executes the generated Rust. Retain one export
 until the receiving revision finishes validation. The owner can then remove it.
 
 ```text
@@ -90,9 +94,14 @@ different question. The receiver rejects that substitution at row 3001.
 The 48-point example excludes low bits 11. The size formula 2^(6-k) applies
 to consistent affine systems of rank k.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/49b91b1b16f2af3156c7473266eaf4f846efffd2/crates/omega64lang-core/src/native_proof.rs)
-covers the generated validity and arithmetic of opcodes 11, 12, 30 and 31.
-Runtime extraction, printing and tools remain external. For a successful
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/01666dd0a3f79a7d22030e47baf70999afe9bd32/crates/omega64lang-core/src/native_proof.rs)
+covers the generated domain checks and evaluation for all 33 word operations.
+For B and C, the production auditor binds the verified runtime bytes and
+canonical statements of the main program, selector and three segments to
+independent sources and checked goals before compiling the same bytes. The
+graph proof composes verified rows along prior references under that binding.
+Source-to-target byte binding, runtime extraction, printing and external tools
+remain outside the Verus proof. For a successful
 ranked step the local core proves the six lane equations, header preservation
 and strict decrease of their sum. A miss decreases the remaining scan length.
 The independent replay and frozen checks bind this measure to the actual trace.

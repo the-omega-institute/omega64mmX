@@ -1,4 +1,4 @@
-# Record the three locally built checkers, independently of the supplied bundle.
+# Record the locally built checkers, independently of the supplied bundle.
 checker_record() (
     versions || exit 1
     sha256sum Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml \
@@ -8,13 +8,13 @@ checker_record() (
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         tests/ordered.rules tests/ch38.o64 tests/ch38.goal || exit 1
     CDPATH='' cd -P "$1" || exit 1
-    for name in omega64mm0-cli mm0-c omega64mmx-cli; do
+    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64-audit; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
             printf 'invalid local checker %s\n' "$name" >&2
             exit 1
         }
     done
-    sha256sum omega64mm0-cli mm0-c omega64mmx-cli
+    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64-audit
 )
 
 check_local_tools() {
@@ -211,12 +211,35 @@ bounded_run() (
     timeout -k 2 30 "$@" < /dev/null
 )
 
+audit_business() {
+    bounded_run env -i LC_ALL=C PATH= "$1" --business "$2" "$3" "$4" "$5"
+}
+
+# The receiver has already validated the manifest, the recorded outputs and
+# the trajectory rebuilt from its own rules. The manifest pins the reference.
+verify_delivered_rust() (
+    work=$repo
+    auditor="$tools/omega64-audit"
+    reference_program="$1/program.rs"
+    audit_business "$auditor" "$repo/tests/ch38.o64" "$repo/tests/ch38.goal" \
+        "$reference_program" "$reference_program" || return $?
+    for segment in part0 part1 part2; do
+        base="$1/$segment"
+        audit_business "$auditor" "$base.o64" "$base.actual" "$base.rs" \
+            "$reference_program" || return $?
+    done
+)
+
 compile_rust() (
     [ "$#" = 4 ] || return 2
     [ "$(bootstrap_digest "$business_audit")" = "$audit_digest" ] || return 125
     [ "$(bootstrap_digest "$trusted_program")" = "$trusted_digest" ] || return 125
     observed=$(bootstrap_digest "$1") || return 1
-    bounded_run env -i LC_ALL=C PATH= "$business_audit" --business "$3" "$4" "$1" "$trusted_program" || return $?
+    printf 'business %s %s [%s] [%s] [%s]\n' "$audit_digest" "$business_audit" "$3" "$4" "$1" >> "$boot_log" || return 1
+    status=0
+    audit_business "$business_audit" "$3" "$4" "$1" "$trusted_program" || status=$?
+    printf 'business exit %s\n' "$status" >> "$boot_log" || return 1
+    [ "$status" = 0 ] || return "$status"
     [ "$(bootstrap_digest "$1")" = "$observed" ] || return 125
     [ "$(bootstrap_digest "$boot_rustc")" = "$boot_rustc_digest" ] ||
         { bootstrap_error 'rustc identity changed'; return 1; }
