@@ -68,6 +68,43 @@ expect_failure unproved-compile 1 'theorem declaration missing value' \
 reject_proof unproved 'invalid MMB command' "$control/program.mm0" "$work/unproved.mmb" 3 'at 9F00: stmt uses sorry
 error: some theorems used sorry'
 
+# Both alternative proofs must succeed on their own source before any
+# cross-check. For equal values even the stripped MMB stays unchanged.
+if [ "$mode" = --k3 ]; then
+    (
+        seed=0
+        while [ "$seed" -lt 64 ]; do
+            for variant in original rewire subtract; do
+                case "$variant" in
+                    original) last='plus $0 $1 0' ;;
+                    rewire) last='plus $2 $1 0' ;;
+                    subtract) last='minus $0 $1 0' ;;
+                esac
+                case_dir="$work/native-$seed-$variant"
+                printf '%s\n' "plus $seed 0 0" 'plus 64 0 0' "plus 0 $seed 0" "$last" > "$case_dir.o64"
+                compile_input "$case_dir.o64" "$genesis" "$case_dir"
+                bounded_run "$mm1" compile -W -s "$case_dir/program.mm1" "$case_dir/program.mmb"
+                verify_business "$case_dir.o64" "$case_dir/program"
+                printf '%s seed=%s %s accepted\n' "$generation" "$seed" "$variant"
+                if [ "$variant" = original ]; then
+                    original=$case_dir
+                    continue
+                fi
+                if [ "$variant" = rewire ]; then
+                    cmp "$original/program.mmb" "$case_dir/program.mmb"
+                fi
+                expect_failure "$generation-$seed-$variant-target" 1 'row3op22ref3x0y1z0_witness differs at byte' \
+                    omega64mmx-question --verify-rust "$genesis" "$original.o64" \
+                    "$case_dir/program.mm0" "$case_dir/program.mmb" "$case_dir/program.rs"
+                expect_failure "$generation-$seed-$variant-rust" 1 'Row(3)' \
+                    omega64mmx-question --verify-rust "$genesis" "$original.o64" \
+                    "$original/program.mm0" "$original/program.mmb" "$case_dir/program.rs"
+            done
+            seed=$((seed+1))
+        done
+    )
+fi
+
 # Changed goals must reach the independent business judgment directly.
 reject_goal() {
     expect_failure "$1" 1 "business goal row $2: K5 Rule($2)" \

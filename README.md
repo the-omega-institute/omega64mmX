@@ -170,7 +170,38 @@ mismatch with exit 1. C must report the exact UTerm and offset with exit
 255. Restore each byte and compare the complete control after replay.
 Default replay covers both ends of each row. Separate tests on the raw
 production file exercise a missing hypothesis, stale reference, false
-reflexivity and missing proof. The 16,512 native errors remain a separate obligation.
+reflexivity and missing proof.
+
+### Six families of receiver errors
+
+The [receiver test](crates/omega64mmx-cli/src/bin/omega64mmx-question.rs)
+`native_k3_preserves_six_rejection_families` runs during workspace checks.
+For each s from 0 to 63 it independently constructs the two declarations
+per row for `plus(s,0)`, `plus(64,0)`, `plus(0,s)`, `plus($0,$1)`.
+The last operand is literal zero throughout. It checks the four-row
+control first. Indices start at zero except for source lines and slots.
+
+| Change for each seed | Count | First rejection |
+|---|---:|---|
+| Flip bit b in the raw x of both row 0 names | 4,096 | Row 0 name |
+| Change both the source and row 3 names to reference 3+b | 4,096 | Line 4, operand 1 |
+| Flip bit b in the requested result and both result columns | 4,096 | Arithmetic at row 3, and witness mismatch against the source |
+| Flip only witness bits b and (b+1) mod 64 | 4,096 | Row 3 witness, first bit 0 when b=63 |
+| Replace $0 with equal-valued $2 | 64 | Row 3 name |
+| Replace addition by subtraction and regenerate the result | 64 | Row 3 name |
+
+For each of the 16,512 targets the test locates the first differing
+MM0 byte. For a forward reference, parsing stops before comparison.
+All other byte mismatches must report that exact position. Each seed
+retains a distinct third row. Within a seed the test compares complete
+declarations for uniqueness under the same genesis.
+
+The production `--k3` run also builds the original and both valid
+alternatives for all 64 seeds in B and C. Each must pass its own
+Rust binding and both proof checkers. The original source must then
+reject the alternate target and, independently, the alternate Rust
+paired with the original proof. Equal-valued rewiring preserves the MMB.
+The in-memory errors and the 16,384 binary changes have separate counts.
 
 The 98-row selector also tests the following changes on the original binary.
 
