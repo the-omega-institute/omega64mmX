@@ -143,6 +143,8 @@ pub open spec fn instruction_names(names:Seq<Seq<u8>>)->bool {
     &&& instruction(names[3],GraphOp::Count)
     &&& instruction(names[4],GraphOp::Zoom)
     &&& instruction(names[5],GraphOp::Eyes)
+    &&& instruction(names[6],GraphOp::Step)
+    &&& instruction(names[7],GraphOp::Hit)
     &&& instruction(names[8],GraphOp::Dot)
     &&& instruction(names[9],GraphOp::Spin)
     &&& instruction(names[10],GraphOp::Quot)
@@ -186,6 +188,8 @@ pub fn rust_names() -> [&'static [u8]; 33] {
     names[3] = &[b'c', b'o', b'u', b'n', b't'];
     names[4] = &[b'z', b'o', b'o', b'm'];
     names[5] = &[b'e', b'y', b'e', b's'];
+    names[6] = &[b's', b't', b'e', b'p'];
+    names[7] = &[b'h', b'i', b't'];
     names[8] = &[b'd', b'o', b't'];
     names[9] = &[b's', b'p', b'i', b'n'];
     names[10] = &[b'q', b'u', b'o', b't'];
@@ -220,6 +224,8 @@ pub fn rust_names() -> [&'static [u8]; 33] {
         assert(ext_equal(table[3],seq![b'c', b'o', b'u', b'n', b't']));
         assert(ext_equal(table[4],seq![b'z', b'o', b'o', b'm']));
         assert(ext_equal(table[5],seq![b'e', b'y', b'e', b's']));
+        assert(ext_equal(table[6],seq![115u8,116u8,101u8,112u8]));
+        assert(ext_equal(table[7],seq![104u8,105u8,116u8]));
         assert(ext_equal(table[8],seq![b'd', b'o', b't']));
         assert(ext_equal(table[9],seq![b's', b'p', b'i', b'n']));
         assert(ext_equal(table[10],seq![b'q', b'u', b'o', b't']));
@@ -266,6 +272,7 @@ pub enum Problem {
     PlaneDomain,
     No11Padding,
     MatrixPadding,
+    TransitionDomain,
     ComponentDomain,
     CrtDomain,
     TickDomain,
@@ -298,6 +305,8 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Step=>seq![115u8,116u8,101u8,112u8],
+        GraphOp::Hit=>seq![104u8,105u8,116u8],
         GraphOp::Dot=>seq![100u8,111u8,116u8],
         GraphOp::Spin=>seq![115u8,112u8,105u8,110u8],
         GraphOp::Mulq=>seq![109u8,117u8,108u8,113u8],
@@ -396,6 +405,10 @@ fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
         GraphOp::Shl
     } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
         GraphOp::Shr
+    } else if crate::mismatch(b, &[b's', b't', b'e', b'p']).is_none() {
+        GraphOp::Step
+    } else if crate::mismatch(b, &[b'h', b'i', b't']).is_none() {
+        GraphOp::Hit
     } else if crate::mismatch(b, &[b'd', b'o', b't']).is_none() {
         GraphOp::Dot
     } else if crate::mismatch(b, &[b's', b'p', b'i', b'n']).is_none() {
@@ -446,6 +459,8 @@ fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
     #[cfg(verus_keep_ghost)]
     proof! {
         match op {
+            GraphOp::Step=>assert(ext_equal(b@,seq![115u8,116u8,101u8,112u8])),
+            GraphOp::Hit=>assert(ext_equal(b@,seq![104u8,105u8,116u8])),
             GraphOp::Dot=>assert(ext_equal(b@,seq![100u8,111u8,116u8])),
             GraphOp::Spin=>assert(ext_equal(b@,seq![115u8,112u8,105u8,110u8])),
             GraphOp::Mulq=>assert(ext_equal(b@,seq![109u8,117u8,108u8,113u8])),
@@ -504,11 +519,12 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     let (x, j) = argument(s, i, 1, row)?;
     let (y, k) = argument(s, j, 2, row)?;
     // Defer a padding diagnostic until the preceding operands have been checked.
-    let ternary = matches!(op, GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq);
+    let ternary = matches!(op, GraphOp::Step | GraphOp::Hit | GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq);
     let (z, end) = if ternary { argument(s, k, 3, row)? } else { (Operand::Literal(0), k) };
     let Some(v) = evaluate(op, x, y, z, prior) else {
         return Err(match op {
             GraphOp::Spin | GraphOp::Mulq => Problem::ComponentDomain,
+            GraphOp::Step | GraphOp::Hit => Problem::TransitionDomain,
             GraphOp::Crt => Problem::CrtDomain,
             GraphOp::Tick => Problem::TickDomain,
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => Problem::DivisionDomain,
@@ -674,6 +690,8 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
         let left=r.original==GraphOp::Shl;
         let d=r.right as u32;
         q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else if transition(r.original) {
+        (q.left,q.right)==transition_inputs(r.original==GraphOp::Step,r.left,r.right,r.third)
     } else if component(r.original) && r.third<4 {
         (q.left,q.right)==component_inputs(r.left,r.right,r.third,r.original!=GraphOp::Mulq)
     } else if r.original==GraphOp::Crt && crt_domain(r.left,r.right,r.third) {
@@ -966,6 +984,8 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     while i < rs.len() {
         let row = &rs[i];
         let (left, right) = match row.original {
+            GraphOp::Step | GraphOp::Hit =>
+                transition_parts(matches!(row.original, GraphOp::Step), row.left, row.right, row.third),
             GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => {
                 if row.third < 4 {
                     component_parts(row.left, row.right, row.third, !matches!(row.original, GraphOp::Mulq))
