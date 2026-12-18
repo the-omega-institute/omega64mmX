@@ -308,7 +308,7 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 ```
 
 Use the independently selected source and the genesis of the
-[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/7b0d75943cc5b40a072717d2483a7b134daab10e).
+[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/8bef632c3153e5707330ecd2a0def7d7400c3622).
 The two earlier modes only compare the question. This mode also requires
 the compiled MMB (up to 32 MiB). The CLI reads the target once.
 [The adapter](crates/omega64mmx-cli/src/joint.rs) passes that slice to both
@@ -331,9 +331,12 @@ witness and sound pairs, all the way to EOF. Each pair uses the same
 64 columns. The receiver's bit shifts agree with the kernel's successive
 division by two. The 65 flags start at zero and connect each column to
 the next. The input and output slots satisfy the kernel's column equations.
-This statement concerns the receiver's serialization. Identifying each
-slice with the corresponding internal MM0 row remains open.
+The receiver also proves the spelling and delimiter conditions for
+both declarations. Starting after the 126 definitions in genesis, each
+ordered pair identifies the actual theorem names and restored conclusions
+in the kernel's accepted layout. The final suffix is empty.
 
 File selection, the producer's parser and emitter, compilation of every
-valid input, the link to the checker's internal column layout and archive
+valid input, deriving the kernel's arithmetic request from each restored
+conclusion and archive
 adoption remain open. The candidate pin grants no freeze status.
