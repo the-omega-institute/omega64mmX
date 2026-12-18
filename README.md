@@ -266,7 +266,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 ```
 
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
-`and`, `or`, `xor`, `shl` and `shr`.
+`and`, `or`, `xor`, `shl`, `shr`, `plane` and `no11`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -286,7 +286,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all nine operations, the third slot must be literal zero. Given that
+For all eleven operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -353,6 +353,22 @@ borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
 
+### Address sets
+
+Each column is one address `i` from 0 through 63. Both theorems use a
+`meet` cell whose inputs the receiver reconstructs from the address.
+
+* `plane x y 0` (15) requires six-bit words with `x & y == y`.
+  The two selectors compare `i & x` to `y` on masks 7 and 56 respectively.
+* `no11 0 0 0` (19) requires three literal zeros. The selectors test that
+  `i & (i << 1)` vanishes on masks 14 and 48. The first includes the pair
+  spanning bits 2 and 3, so address 12 fails.
+
+`checked_board` derives membership and nonmembership from the accepted
+board and these inputs. A test of one bit alone cannot certify a singleton.
+For example, intersecting `plane 61 40 0` with `no11` gives both 40 and 42,
+even though shifting the result right by 42 gives 1.
+
 ### Shifts
 
 For distance `d` and output position `i`, the two inputs of the MM0
@@ -389,7 +405,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the nine supported operations, `exact_execution` derives each row
+For the eleven supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run

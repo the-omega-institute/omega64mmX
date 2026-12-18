@@ -147,6 +147,8 @@ pub enum Problem {
     Padding,
     NegPadding,
     ShiftDistance,
+    PlaneDomain,
+    No11Padding,
 }
 
 #[derive(Debug)]
@@ -171,6 +173,8 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Plane=>seq![112u8,108u8,97u8,110u8,101u8],
+        GraphOp::No11=>seq![110u8,111u8,49u8,49u8],
         GraphOp::Shl=>seq![115u8,104u8,108u8],
         GraphOp::Shr=>seq![115u8,104u8,114u8],
         GraphOp::Meet=>seq![109u8,101u8,101u8,116u8],
@@ -260,15 +264,22 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Shl
     } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
         GraphOp::Shr
+    } else if crate::mismatch(b, &[b'p', b'l', b'a', b'n', b'e']).is_none() {
+        GraphOp::Plane
+    } else if crate::mismatch(b, &[b'n', b'o', b'1', b'1']).is_none() {
+        GraphOp::No11
     } else {
         return Err(Problem::Operation);
     };
     let (x, j) = argument(s, i, 1, row)?;
     let (y, k) = argument(s, j, 2, row)?;
     let Some(v) = evaluate(op, x, y, prior) else {
-        return Err(if matches!(op, GraphOp::Shl | GraphOp::Shr) {
-            Problem::ShiftDistance
-        } else { Problem::NegPadding });
+        return Err(match op {
+            GraphOp::Plane => Problem::PlaneDomain,
+            GraphOp::No11 => Problem::No11Padding,
+            GraphOp::Shl | GraphOp::Shr => Problem::ShiftDistance,
+            _ => Problem::NegPadding,
+        });
     };
     let (z, l) = argument(s, k, 3, row)?;
     if !matches!(z, Operand::Literal(0)) {
@@ -283,6 +294,8 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     proof! {
         assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Plane=>assert(ext_equal(b@,seq![112u8,108u8,97u8,110u8,101u8])),
+            GraphOp::No11=>assert(ext_equal(b@,seq![110u8,111u8,49u8,49u8])),
             GraphOp::Shl=>assert(ext_equal(b@,seq![115u8,104u8,108u8])),
             GraphOp::Shr=>assert(ext_equal(b@,seq![115u8,104u8,114u8])),
             GraphOp::Meet=>assert(ext_equal(b@,seq![109u8,101u8,101u8,116u8])),
@@ -430,6 +443,9 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
         let left=r.original==GraphOp::Shl;
         let d=r.right as u32;
         q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else if board_op(r.original) {
+        let plane=r.original==GraphOp::Plane;
+        q.left==part(plane,r.left,r.right,true,64) && q.right==part(plane,r.left,r.right,false,64)
     } else { r.left==q.left && r.right==q.right }
 }
 proof fn token_unique(s:Seq<u8>,start:int,b:Seq<u8>,c:Seq<u8>,end:int,finish:int)
@@ -702,6 +718,8 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     while i < rs.len() {
         let row = &rs[i];
         let (left, right) = match row.original {
+            GraphOp::Plane | GraphOp::No11 =>
+                board_parts(matches!(row.original,GraphOp::Plane), row.left, row.right),
             GraphOp::Shl if row.right < 64 => {
                 let d = row.right as u32;
                 let bits = if d == 0 { row.left } else { (row.left << d) | (row.left >> (64-d)) };

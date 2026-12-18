@@ -180,6 +180,8 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Plane,
+    No11,
     Shl,
     Shr,
     And,
@@ -266,8 +268,82 @@ pub proof fn shift_result(left: bool, x: u64, d: u32)
     }
 }
 
+pub open spec fn board_op(op: GraphOp) -> bool {
+    matches!(op,GraphOp::Plane | GraphOp::No11)
+}
+
+pub open spec fn member(plane:bool,x:u64,y:u64,i:u64) -> bool {
+    if plane { (i & x)==y } else { (i & (i << 1u32))==0 }
+}
+
+pub open spec fn part_bit(plane:bool,x:u64,y:u64,i:u64,a:bool) -> bool {
+    if plane {
+        let mask=if a {7u64} else {56u64};
+        (i & x & mask)==(y & mask)
+    } else {
+        let mask=if a {14u64} else {48u64};
+        (i & (i << 1u32) & mask)==0
+    }
+}
+
+pub proof fn parts_cover(plane:bool,x:u64,y:u64,i:u64)
+    requires i<64,plane ==> y<64,
+    ensures member(plane,x,y,i)==(part_bit(plane,x,y,i,true) && part_bit(plane,x,y,i,false)),
+{
+    if plane {
+        assert(((i & x)==y)==(((i & x & 7)==(y & 7)) && ((i & x & 56)==(y & 56))))
+            by(bit_vector) requires i<64,y<64;
+    } else {
+        assert(((i & (i << 1u32))==0)==(((i & (i << 1u32) & 14)==0) && ((i & (i << 1u32) & 48)==0)))
+            by(bit_vector) requires i<64;
+    }
+}
+
+pub open spec fn part(plane:bool,x:u64,y:u64,a:bool,n:u64)->u64
+    decreases n,
+{
+    if n==0 {0} else {
+        let i=(n-1) as u64;
+        part(plane,x,y,a,i) | ((part_bit(plane,x,y,i,a) as u64) << i)
+    }
+}
+
+pub proof fn part_at(plane:bool,x:u64,y:u64,a:bool,n:u64,i:u64)
+    requires i<64,n<=64,
+    ensures ((part(plane,x,y,a,n)>>i)&1==1)==(i<n && part_bit(plane,x,y,i,a)),
+    decreases n,
+{
+    if n==0 {
+        assert(((0u64>>i)&1)==0) by(bit_vector);
+    } else {
+        let j=(n-1) as u64;
+        let z=part(plane,x,y,a,j);
+        let v=part_bit(plane,x,y,j,a) as u64;
+        part_at(plane,x,y,a,j,i);
+        assert((((z | (v<<j))>>i)&1==1)==(((z>>i)&1==1) || (i==j && v==1)))
+            by(bit_vector) requires i<64,j<64,v<=1;
+    }
+}
+
+pub open spec fn selected(plane:bool,x:u64,y:u64)->u64 {
+    part(plane,x,y,true,64) & part(plane,x,y,false,64)
+}
+
+pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
+    requires i<64,plane ==> y<64,
+    ensures ((selected(plane,x,y)>>i)&1==1)==member(plane,x,y,i),
+{
+    part_at(plane,x,y,true,64,i);
+    part_at(plane,x,y,false,64,i);
+    parts_cover(plane,x,y,i);
+    let a=part(plane,x,y,true,64);
+    let b=part(plane,x,y,false,64);
+    assert((((a&b)>>i)&1==1)==(((a>>i)&1==1) && ((b>>i)&1==1))) by(bit_vector);
+}
+
 pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
     match op {
+        GraphOp::Plane | GraphOp::No11 => selected(op==GraphOp::Plane,x,y) as int,
         GraphOp::Shl => (x << (y as u32)) as int,
         GraphOp::Shr => (x >> (y as u32)) as int,
         _ => match operation {
@@ -285,6 +361,12 @@ pub open spec fn graph_value(
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Plane => if x_value<64 && y_value<64 && x_value & y_value==y_value {
+                Some((Operation::And,x_value,y_value))
+            } else { None },
+            GraphOp::No11 => if x==Operand::Literal(0) && y==Operand::Literal(0) {
+                Some((Operation::And,0,0))
+            } else { None },
             GraphOp::Shl | GraphOp::Shr => if y_value<64 {
                 Some((Operation::And, x_value, y_value))
             } else { None },
@@ -316,6 +398,31 @@ fn resolve(operand: Operand, prior: &[u64]) -> Option<u64> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0==part(plane,x,y,true,64),out.1==part(plane,x,y,false,64),
+))]
+pub fn board_parts(plane:bool,x:u64,y:u64)->(u64,u64) {
+    let mut a=0u64;
+    let mut b=0u64;
+    let mut i=0u64;
+    #[cfg_attr(verus_keep_ghost,verus_spec(
+        invariant i<=64,a==part(plane,x,y,true,i),b==part(plane,x,y,false,i),
+        decreases 64-i,
+    ))]
+    while i<64 {
+        let (p,q) = if plane {
+            ((i & x & 7)==(y & 7), (i & x & 56)==(y & 56))
+        } else {
+            let adjacent=i & (i << 1);
+            (adjacent & 14==0, adjacent & 48==0)
+        };
+        a |= (p as u64) << i;
+        b |= (q as u64) << i;
+        i += 1;
+    }
+    (a,b)
+}
+
 /// Resolve only already consumed rows and compute the wrapping result.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.is_some() == graph_value(op, x, y, prior@).is_some(),
@@ -329,6 +436,14 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Plane => {
+            if x_value >= 64 || y_value >= 64 || x_value & y_value != y_value { return None; }
+            (Operation::And, x_value, y_value)
+        }
+        GraphOp::No11 => {
+            if !matches!(x, Operand::Literal(0)) || !matches!(y, Operand::Literal(0)) { return None; }
+            (Operation::And, 0, 0)
+        }
         GraphOp::Shl | GraphOp::Shr => {
             if y_value >= 64 { return None; }
             (Operation::And, x_value, y_value)
@@ -342,6 +457,10 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg => return None,
     };
     let result = match op {
+        GraphOp::Plane | GraphOp::No11 => {
+            let (low, high) = board_parts(matches!(op, GraphOp::Plane), left, right);
+            low & high
+        }
         GraphOp::Shl => left << (right as u32),
         GraphOp::Shr => left >> (right as u32),
         _ => match operation {
@@ -804,6 +923,8 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Plane=>seq![49u8,53u8],
+        GraphOp::No11=>seq![49u8,57u8],
         GraphOp::Shl=>seq![50u8,56u8],
         GraphOp::Shr=>seq![50u8,57u8],
         GraphOp::Meet=>seq![50u8,49u8],
@@ -942,6 +1063,8 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Plane => out.extend_from_slice(&[b'1', b'5']),
+        GraphOp::No11 => out.extend_from_slice(&[b'1', b'9']),
         GraphOp::Shl => out.extend_from_slice(&[b'2', b'8']),
         GraphOp::Shr => out.extend_from_slice(&[b'2', b'9']),
         GraphOp::Meet => out.extend_from_slice(&[b'2', b'1']),
