@@ -20,6 +20,7 @@ use std::process::ExitCode;
 
 const SOURCE_LIMIT: usize = 512 * 1024;
 const TARGET_LIMIT: usize = 16 * 1024 * 1024;
+const PROGRAM_LIMIT: usize = 16 * 1024 * 1024;
 const PROOF_LIMIT: usize = 32 * 1024 * 1024;
 
 struct Request<'a> {
@@ -140,19 +141,23 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-// verus-boundary f301dcbe50569e58c0eac750b092de0de5f882add4d40fbd1a056667357c080c OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
+// verus-boundary 0edc3ef9037983d2ad79f669a222254fb0c7bc263f048fb66ae240b91b146314 OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let (graph, genesis, selection, target, proof) = match args.as_slice() {
-        [genesis, selection, target] if genesis != OsStr::new("--o64") && genesis != OsStr::new("--verify-o64") =>
-            (false, genesis, selection, target, None),
+    let (graph, genesis, selection, target, proof, program) = match args.as_slice() {
+        [genesis, selection, target] if genesis != OsStr::new("--o64")
+            && genesis != OsStr::new("--verify-o64") && genesis != OsStr::new("--verify-rust") =>
+            (false, genesis, selection, target, None, None),
         [flag, genesis, selection, target] if flag == OsStr::new("--o64") =>
-            (true, genesis, selection, target, None),
+            (true, genesis, selection, target, None, None),
         [flag, genesis, selection, target, proof] if flag == OsStr::new("--verify-o64") =>
-            (true, genesis, selection, target, Some(proof)),
+            (true, genesis, selection, target, Some(proof), None),
+        [flag, genesis, selection, target, proof, program] if flag == OsStr::new("--verify-rust") =>
+            (true, genesis, selection, target, Some(proof), Some(program)),
         _ => {
             eprintln!("usage: omega64mmx-question [--o64] RECEIVER_GENESIS.mm0 RECEIVER_INPUT TARGET.mm0");
             eprintln!("       omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 SOURCE.o64 TARGET.mm0 PROOF.mmb");
+            eprintln!("       omega64mmx-question --verify-rust RECEIVER_GENESIS.mm0 SOURCE.o64 TARGET.mm0 PROOF.mmb PROGRAM.rs");
             return ExitCode::from(2);
         }
     };
@@ -163,9 +168,20 @@ fn main() -> ExitCode {
         let selection = std::str::from_utf8(&selection).map_err(|e| format!("receiver requests: {e}"))?;
         if let Some(path) = proof {
             let mmb = read(Path::new(path), PROOF_LIMIT)?;
-            joint::verify(&genesis, selection.as_bytes(), &target, &mmb).map_err(|e| match e {
+            let (actual, mut reference);
+            let rust = if let Some(path) = program {
+                actual = read(Path::new(path), PROGRAM_LIMIT)?;
+                reference = omega64lang_core::business_runtime::proved_prefix()
+                    .map_err(|e| format!("receiver runtime: {e}"))?.into_bytes();
+                reference.extend_from_slice(omega64lang_core::business_render::ENTRY);
+                Some((actual.as_slice(), reference.as_slice()))
+            } else {
+                None
+            };
+            joint::verify(&genesis, selection.as_bytes(), &target, &mmb, rust).map_err(|e| match e {
                 joint::Failure::Question(e) => graph_error(e),
                 joint::Failure::Proof(e) => format!("MM0 proof rejected: {e}"),
+                joint::Failure::Rust(e) => format!("Rust program rejected: {e:?}"),
                 joint::Failure::Count => "MM0 theorem count disagrees with receiver".into(),
             })
         } else if graph {
@@ -176,7 +192,13 @@ fn main() -> ExitCode {
     })();
     match verdict {
         Ok(count) => {
-            let action = if proof.is_some() { "verified MMB and bound" } else { "bound" };
+            let action = if program.is_some() {
+                "verified Rust bytes and MMB and bound"
+            } else if proof.is_some() {
+                "verified MMB and bound"
+            } else {
+                "bound"
+            };
             println!("{action} {count} receiver arithmetic questions and {} MM0 theorems", 2 * count);
             ExitCode::SUCCESS
         }
@@ -313,9 +335,48 @@ fn correct_question_still_needs_its_proof_and_fixed_genesis() {
     let target = [GENESIS.as_slice(), pair.as_bytes()].concat();
     let source = "plus 0 0 0";
     assert_eq!(check_o64(GENESIS, source, &target), Ok(1));
-    assert!(matches!(joint::verify(GENESIS, source.as_bytes(), &target, b""), Err(joint::Failure::Proof(_))));
-    assert!(matches!(joint::verify(GENESIS, b"minus 0 0 0", &target, b""), Err(joint::Failure::Question(_))));
+    assert!(matches!(joint::verify(GENESIS, source.as_bytes(), &target, b"", None), Err(joint::Failure::Proof(_))));
+    assert!(matches!(joint::verify(GENESIS, b"minus 0 0 0", &target, b"", None), Err(joint::Failure::Question(_))));
     let other = b"fixed genesis\n";
     let forged = [other.as_slice(), pair.as_bytes()].concat();
-    assert!(matches!(joint::verify(other, source.as_bytes(), &forged, b""), Err(joint::Failure::Proof("GENESIS_MISMATCH"))));
+    assert!(matches!(joint::verify(other, source.as_bytes(), &forged, b"", None), Err(joint::Failure::Proof("GENESIS_MISMATCH"))));
+}
+
+#[test]
+fn rust_binding_preserves_edges_and_checks_the_entire_file() {
+    use omega64lang_core::business_render::ProgramError;
+    use omega64mm0_core::GENESIS;
+    let source = b"plus 0 0 0\nplus 0 0 0\nplus $0 $1 0";
+    let board = " ok".repeat(64);
+    let witness = " ( sum000 ok bad )".repeat(64);
+    let sound = " ( add000 ok bad bad bad )".repeat(64);
+    let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+    for name in ["row0op22ref0x0y0z0", "row1op22ref0x0y0z0", "row2op22ref3x0y1z0"] {
+        writeln!(target, "theorem {name}_witness: $ board{board} $ > $ board{witness} $;").unwrap();
+        writeln!(target, "theorem {name}_sound: $ board{board} $ > $ board{sound} $;").unwrap();
+    }
+    let prefix = omega64lang_core::business_runtime::proved_prefix().unwrap();
+    let reference = prefix + "fn main(){\n";
+    let rust = reference.clone() + "let v0=m_row(\"plus\",0,22,0u64,0u64,0u64);\n\
+        let v1=m_row(\"plus\",1,22,0u64,0u64,0u64);\n\
+        let v2=m_row(\"plus\",2,22,v0,v1,0u64);\n}\n";
+    let check = |p: &str, r: &str| joint::verify(
+        GENESIS, source, target.as_bytes(), b"", Some((p.as_bytes(), r.as_bytes())),
+    );
+    // Correct Rust must reach the independent proof check, which rejects an empty MMB.
+    assert!(matches!(check(&rust, &reference), Err(joint::Failure::Proof(_))));
+    for altered in [
+        rust.replace("22,v0,v1,", "22,v1,v0,"),
+        rust.replace("22,v0,v1,", "22,0u64,v1,"),
+        rust.replace("22,v0,v1,", "24,v0,v1,"),
+        rust.replace("v0,v1,0u64", "v0,v1,v0"),
+        rust.replace("\"plus\",2", "\"minus\",2"),
+        rust.trim_end().to_owned(),
+        rust.clone() + "\0",
+    ] {
+        assert!(matches!(check(&altered, &reference), Err(joint::Failure::Rust(ProgramError::Body(..)))));
+    }
+    let altered = format!("!{}", &rust[1..]);
+    assert!(matches!(check(&altered, &reference), Err(joint::Failure::Rust(ProgramError::Prefix(0)))));
+    assert!(matches!(check(&rust, &rust), Err(joint::Failure::Rust(ProgramError::InvalidEntry))));
 }

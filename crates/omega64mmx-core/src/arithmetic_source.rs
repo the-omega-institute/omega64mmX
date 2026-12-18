@@ -156,6 +156,9 @@ pub struct Error {
 
 #[derive(Debug)]
 pub struct Row {
+    pub original: GraphOp,
+    pub x: Operand,
+    pub y: Operand,
     pub name: Vec<u8>,
     pub op: Operation,
     pub left: u64,
@@ -185,11 +188,9 @@ pub open spec fn form(s:Seq<u8>,op:GraphOp,x:Operand,y:Operand)->bool {
 }
 pub open spec fn denotes(s:Seq<u8>,prior:Seq<u64>,r:Row)->bool {
     &&& prior.len()<4096
-    &&& exists |op:GraphOp,x:Operand,y:Operand| {
-        &&& #[trigger] form(s,op,x,y)
-        &&& graph_value(op,x,y,prior)==Some((r.op,r.left,r.right))
-        &&& r.name@==identity(prior.len() as u64,op,x,y)
-    }
+    &&& form(s,r.original,r.x,r.y)
+    &&& graph_value(r.original,r.x,r.y,prior)==Some((r.op,r.left,r.right))
+    &&& r.name@==identity(prior.len() as u64,r.original,r.x,r.y)
     &&& r.result as int==match r.op {
         Operation::Add=>(r.left as int+r.right as int)%0x10000000000000000int,
         Operation::Sub=>(r.left as int-r.right as int)%0x10000000000000000int,
@@ -272,6 +273,9 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         assert(form(s@,op,x,y));
     }
     Ok(Some(Row {
+        original: op,
+        x,
+        y,
         name,
         op: v.operation,
         left: v.left,
@@ -425,11 +429,7 @@ proof fn empty_has_no_instruction(s:Seq<u8>,prior:Seq<u64>,r:Row)
     ensures false,
 {
     let e=choose |h:int| #[trigger] token(s,0,seq![],h);
-    let (op,x,y)=choose |op:GraphOp,
-        x:Operand,y:Operand|
-        #[trigger] form(s,op,x,y) &&
-        graph_value(op,x,y,prior)==Some((r.op,r.left,r.right)) &&
-        r.name@==identity(prior.len() as u64,op,x,y);
+    let (op,x,y)=(r.original,r.x,r.y);
     let (b,i,j,k,l,h)=choose |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int|
         #[trigger] token(s,0,b,i) && instruction(b,op) &&
         #[trigger] field(s,i,j,x) && #[trigger] field(s,j,k,y) &&
@@ -437,6 +437,32 @@ proof fn empty_has_no_instruction(s:Seq<u8>,prior:Seq<u64>,r:Row)
         #[trigger] token(s,l,seq![],h);
     token_unique(s,0,b,seq![],i,e);
     assert(b.len()>0);
+}
+
+/// Index the physical-line derivation by executable row, skipping comments.
+pub proof fn parsed_row(src:Seq<u8>,end:int,prior:Seq<u64>,rows:Seq<Row>,i:int)
+    requires parsed(src,end,prior,rows),0<=i<rows.len(),
+    ensures prior[i]==rows[i].result,
+        exists |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rows[i]),
+    decreases end,
+{
+    reveal_with_fuel(parsed,2);
+    let (start,s)=choose |start:int,s:Seq<u8>|
+        #[trigger] physical(src,start,end,s) &&
+        ((empty(s) && parsed(src,start,prior,rows)) ||
+          (rows.len()>0 && prior.last()==rows.last().result &&
+           denotes(s,prior.drop_last(),rows.last()) &&
+           parsed(src,start,prior.drop_last(),rows.drop_last())));
+    if empty(s) && parsed(src,start,prior,rows) {
+        parsed_row(src,start,prior,rows,i);
+    } else if i+1==rows.len() {
+        assert(ext_equal(prior.take(i),prior.drop_last()));
+        assert(denotes(s,prior.take(i),rows[i]));
+    } else {
+        parsed_row(src,start,prior.drop_last(),rows.drop_last(),i);
+        assert(ext_equal(prior.drop_last().take(i),prior.take(i)));
+        assert(rows.drop_last()[i]==rows[i]);
+    }
 }
 
 proof fn breaks_between_lines(src:Seq<u8>,end:int,prior:Seq<u64>,rows:Seq<Row>)
@@ -519,6 +545,7 @@ proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,u:Operan
 }
 
 pub open spec fn equal_row(r:Row,t:Row)->bool {
+    &&& r.original==t.original && r.x==t.x && r.y==t.y
     &&& r.name@==t.name@
     &&& r.op==t.op && r.left==t.left && r.right==t.right && r.result==t.result
 }
@@ -527,13 +554,7 @@ proof fn denotes_unique(s:Seq<u8>,prior:Seq<u64>,r:Row,t:Row)
     requires denotes(s,prior,r),denotes(s,prior,t),
     ensures equal_row(r,t),
 {
-    let (op,x,y)=choose |op:GraphOp,x:Operand,y:Operand|
-        #[trigger] form(s,op,x,y) && graph_value(op,x,y,prior)==Some((r.op,r.left,r.right)) &&
-        r.name@==identity(prior.len() as u64,op,x,y);
-    let (p,u,v)=choose |p:GraphOp,u:Operand,v:Operand|
-        #[trigger] form(s,p,u,v) && graph_value(p,u,v,prior)==Some((t.op,t.left,t.right)) &&
-        t.name@==identity(prior.len() as u64,p,u,v);
-    form_unique(s,op,p,x,y,u,v);
+    form_unique(s,r.original,t.original,r.x,r.y,t.x,t.y);
 }
 
 proof fn physical_bounds(src:Seq<u8>,i:int,end:int,s:Seq<u8>)
@@ -541,7 +562,7 @@ proof fn physical_bounds(src:Seq<u8>,i:int,end:int,s:Seq<u8>)
     ensures 0<=i<end<=src.len(),
 {}
 
-proof fn parsed_unique(src:Seq<u8>,end:int,prior:Seq<u64>,ps:Seq<u64>,rows:Seq<Row>,rs:Seq<Row>)
+pub proof fn parsed_unique(src:Seq<u8>,end:int,prior:Seq<u64>,ps:Seq<u64>,rows:Seq<Row>,rs:Seq<Row>)
     requires parsed(src,end,prior,rows),parsed(src,end,ps,rs),
     ensures prior==ps,rows.len()==rs.len(),
         forall |k:int| 0<=k<rows.len() ==> #[trigger] equal_row(rows[k],rs[k]),
@@ -677,22 +698,36 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     ensures r.is_ok() ==> bound_graph(genesis@,src@,target@,r.unwrap()),
 ))]
 pub fn check_graph(genesis: &[u8], src: &[u8], target: &[u8]) -> Result<usize, GraphError> {
+    match check_rows(genesis, src, target) {
+        Ok(rows) => Ok(rows.len()),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(r =>
+    ensures r.is_ok() ==> {
+        &&& bound_graph(genesis@,src@,target@,r.unwrap()@.len() as usize)
+        &&& exists |prior:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,prior,r.unwrap()@)
+    },
+))]
+pub fn check_rows(genesis: &[u8], src: &[u8], target: &[u8]) -> Result<Vec<Row>, GraphError> {
     let rows = match parse(src) {
         Err(e) => return Err(GraphError::Source(e)),
         Ok(rs) => rs,
     };
     let qs = questions(&rows);
     match match_target(genesis, &qs, target) {
-        Ok(n) => {
+        Ok(_n) => {
             #[cfg(verus_keep_ghost)]
             proof! {
+                let n=_n;
                 let prior=choose |v:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,v,rows@);
                 assert(through(target@,genesis@,qs@,n as int,target@.len() as usize));
                 assert forall |i:int| 0<=i<n implies #[trigger] same_row(rows@[i],qs@[i]) by {}
                 assert(parsed(src@,src@.len() as int,prior,rows@));
                 assert(bound_graph(genesis@,src@,target@,n));
             }
-            Ok(n)
+            Ok(rows)
         }
         Err(e) => Err(GraphError::Target(e, rows)),
     }

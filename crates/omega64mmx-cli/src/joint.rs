@@ -1,7 +1,27 @@
 //! Join the receiver and the pure checker on one immutable target.
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 use omega64mm0_core::verify_strict;
-pub use omega64mmx_core::arithmetic_source::Failure;
-use omega64mmx_core::arithmetic_source::{check_graph, pair_results};
+use omega64lang_core::{business_graph::RawNode, business_render as render};
+use omega64mmx_core::arithmetic_question::GraphOp;
+#[cfg(verus_keep_ghost)]
+use omega64lang_core::business_graph::{self as graph, rendered};
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{graph_value,operand_value,Operand};
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{mask,ordinal};
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_source::{equal_row,parsed_unique};
+use omega64mmx_core::arithmetic_source::{check_rows, pair_results, Failure as PairFailure, GraphError};
+
+#[derive(Debug)]
+pub enum Failure {
+    Question(GraphError),
+    Proof(&'static str),
+    Count,
+    Rust(render::ProgramError),
+}
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -574,26 +594,203 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
     &&& 0 < rows <= 4096
     &&& omega64mm0_core::checked(target, mmb, (2 * rows) as usize)
 }
+
+// An opcode and two raw slots retain distinctions erased by evaluation.
+pub open spec fn raw(row:Row, node:RawNode) -> bool {
+    &&& node.op == match row.original { GraphOp::Plus=>22u64, GraphOp::Minus=>24u64, GraphOp::Neg=>32u64 }
+    &&& node.refs == mask(row.x,row.y) as u64
+    &&& node.x == ordinal(row.x) && node.y == ordinal(row.y) && node.z == 0
 }
 
-// verus-boundary 345198439bce7ec52ef7296b6fe6400c23c2c546fbba31f248df3862950588e7 将同一借用目标传给验题和纯 MM0 核验，原样传回配对判决。verify.sh 用两个库的实际契约检查此处的联合断言。
-pub fn verify(genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8]) -> Result<usize, Failure> {
-    let questions = check_graph(genesis, source, target);
-    let theorems = verify_strict(genesis, target, mmb);
-    let verdict = pair_results(questions, theorems);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if verdict.is_ok() {
-            every_row(genesis@,source@,target@,verdict.unwrap());
-            restore_layout(source@,target@,mmb@,verdict.unwrap());
+
+// Relate Rust argument order to the arithmetic request. Negation's only
+// value is argument x, but it is the right input of the subtraction.
+pub open spec fn event(row:Row) -> graph::Observation {
+    match row.original {
+        GraphOp::Plus => graph::io(22,row.left,row.right,0,row.result),
+        GraphOp::Minus => graph::io(24,row.left,row.right,0,row.result),
+        GraphOp::Neg => graph::io(32,row.right,0,0,row.result),
+    }
+}
+
+proof fn argument(a:Operand,prev:Seq<u64>,i:int,value:u64,refs:u64,slot:int)
+    requires 0<=i<=prev.len(),
+        operand_value(a,prev.take(i))==Some(value),
+        graph::reference_at(refs,slot)==matches!(a,Operand::Prior(_)),
+    ensures graph::resolves(graph::operand(refs,slot,ordinal(a)),prev,i,value),
+{
+    if let Operand::Prior(k)=a {
+        assert(k<i);
+        assert(prev.take(i)[k as int]==prev[k as int]);
+    }
+}
+
+proof fn flags(x:Operand,y:Operand,refs:u64)
+    requires refs==mask(x,y) as u64,
+    ensures graph::reference_at(refs,0)==matches!(x,Operand::Prior(_)),
+        graph::reference_at(refs,1)==matches!(y,Operand::Prior(_)),
+        !graph::reference_at(refs,2),
+{
+    assert(refs<4);
+    assert((refs & 1 != 0) == (refs==1 || refs==3) && (refs & 2 != 0) == (refs>=2) && (refs & 4)==0)
+        by(bit_vector) requires refs<4;
+}
+
+proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
+    requires 0<=i<prev.len(), raw(row,node),
+        exists |s:Seq<u8>| #[trigger] denotes(s,prev.take(i),row),
+    ensures graph::args_match(graph::statement(node,i),prev,i,event(row)),
+{
+    let s=choose |s:Seq<u8>| #[trigger] denotes(s,prev.take(i),row);
+    assert(denotes(s,prev.take(i),row));
+    let g=event(row);
+    assert(graph_value(row.original,row.x,row.y,prev.take(i))==Some((row.op,row.left,row.right)));
+    assert(operand_value(row.x,prev.take(i))==Some(g.x));
+    assert(operand_value(row.y,prev.take(i))==Some(g.y));
+    flags(row.x,row.y,node.refs);
+    argument(row.x,prev,i,g.x,node.refs,0);
+    argument(row.y,prev,i,g.y,node.refs,1);
+}
+
+pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
+    exists |names:Seq<Seq<u8>>, split:int| {
+        &&& names.len()==32
+        &&& names[21]==seq![112u8,108u8,117u8,115u8]
+        &&& names[23]==seq![109u8,105u8,110u8,117u8,115u8]
+        &&& names[31]==seq![110u8,101u8,103u8]
+        &&& #[trigger] render::sole_entry(reference,split)
+        &&& split+render::ENTRY@.len()==reference.len()
+        &&& #[trigger] render::exact_entry(program.skip(split),nodes,names)
+        &&& program==reference.take(split)+render::statement_body(render::canonical_statements(nodes),names)
+        &&& rendered(nodes,render::canonical_statements(nodes))
+        &&& render::well_formed(render::canonical_statements(nodes),names)
+    }
+}
+
+pub open spec fn applies(rows:Seq<Row>,nodes:Seq<RawNode>,prior:Seq<u64>,i:int) -> bool {
+    &&& prior[i]==rows[i].result
+    &&& graph::args_match(render::canonical_statements(nodes)[i],prior,i,event(rows[i]))
+}
+
+pub open spec fn translation(program:Seq<u8>,reference:Seq<u8>,prior:Seq<u64>,rows:Seq<Row>,nodes:Seq<RawNode>) -> bool {
+    &&& nodes.len()==rows.len()
+    &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i])
+    &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] applies(rows,nodes,prior,i)
+    &&& emitted(program,reference,nodes)
+}
+
+pub open spec fn rust_bound(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,n:usize) -> bool {
+    &&& exists |prior:Seq<u64>,rows:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rows)
+    &&& exists |nodes:Seq<RawNode>| {
+        &&& #[trigger] emitted(program,reference,nodes)
+        &&& forall |prior:Seq<u64>,rows:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rows)
+            ==> rows.len()==n && translation(program,reference,prior,rows,nodes)
+    }
+}
+
+proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:usize,nodes:Seq<RawNode>)
+    requires rows.len()==n,nodes.len()==rows.len(),emitted(program,reference,nodes),
+        forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i]),
+        exists |prior:Seq<u64>| #[trigger] parsed(src,src.len() as int,prior,rows),
+    ensures rust_bound(src,program,reference,n),
+{
+    let ps=choose |prior:Seq<u64>| #[trigger] parsed(src,src.len() as int,prior,rows);
+    assert forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs)
+        implies rs.len()==n && translation(program,reference,prior,rs,nodes) by {
+        parsed_unique(src,src.len() as int,ps,prior,rows,rs);
+        assert forall |i:int| 0<=i<rs.len() implies #[trigger] raw(rs[i],nodes[i]) by {
+            assert(equal_row(rows[i],rs[i]));
+            assert(raw(rows[i],nodes[i]));
         }
-        assert(verdict.is_ok() ==> joined(genesis@, source@, target@, mmb@, verdict.unwrap()));
-        assert(verdict.is_ok() && reference::established(genesis@)
-            ==> certified(source@,target@,mmb@,verdict.unwrap())) by {
-            if verdict.is_ok() && reference::established(genesis@) {
-                from_joined(genesis@,source@,target@,mmb@,verdict.unwrap());
+        assert forall |i:int| 0<=i<rs.len() implies #[trigger] applies(rs,nodes,prior,i) by {
+            parsed_row(src,src.len() as int,prior,rs,i);
+            assert(raw(rs[i],nodes[i]));
+            call_inputs(rs[i],prior,i,nodes[i]);
+            assert(render::canonical_statements(nodes)[i]==graph::statement(nodes[i],i));
+        }
+        assert(translation(program,reference,prior,rs,nodes));
+    }
+}
+}
+
+// verus-boundary 9b6de34a49bb761ae2b9e724c85691d8ec6a63528fc8dcaba80f86d83aefaed7 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+pub fn verify(
+    genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
+) -> Result<usize, Failure> {
+    let rows = match check_rows(genesis, source, target) {
+        Err(e) => return Err(Failure::Question(e)),
+        Ok(rows) => rows,
+    };
+    if let Some((program, reference)) = rust {
+        let mut nodes = Vec::<RawNode>::new();
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i<=rows.len(), nodes.len()==i,
+                forall |j:int| 0<=j<i ==> #[trigger] raw(rows@[j],nodes@[j]),
+            decreases rows.len()-i,
+        ))]
+        while i < rows.len() {
+            let row = &rows[i];
+            let op = match row.original {
+                GraphOp::Plus => 22,
+                GraphOp::Minus => 24,
+                GraphOp::Neg => 32,
+            };
+            let (rx, x) = row.x.raw();
+            let (ry, y) = row.y.raw();
+            let refs = rx as u64 + 2 * ry as u64;
+            nodes.push(RawNode { op, refs, x, y, z: 0 });
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(raw(rows@[i as int],nodes@[i as int]));
             }
+            i += 1;
+        }
+        let mut names: [&[u8]; 32] = [&[]; 32];
+        names[21] = &[b'p',b'l',b'u',b's'];
+        names[23] = &[b'm',b'i',b'n',b'u',b's'];
+        names[31] = &[b'n',b'e',b'g'];
+        let head = match render::check_program(program, reference, &nodes, &names) {
+            Ok(prefix) => prefix,
+            Err(error) => return Err(Failure::Rust(error)),
+        };
+        if reference.len() - head.len() != render::ENTRY.len() {
+            return Err(Failure::Rust(render::ProgramError::InvalidEntry));
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let table=render::catalogue(names@);
+            assert(ext_equal(table[21],seq![112u8,108u8,117u8,115u8]));
+            assert(ext_equal(table[23],seq![109u8,105u8,110u8,117u8,115u8]));
+            assert(ext_equal(table[31],seq![110u8,101u8,103u8]));
+            assert(render::sole_entry(reference@,head@.len() as int));
+            assert(render::exact_entry(program@.skip(head@.len() as int),nodes@,table));
+            assert(emitted(program@,reference@,nodes@));
+            bind_all(source@,program@,reference@,rows@,rows.len(),nodes@);
         }
     }
-    verdict
+    let theorems = verify_strict(genesis, target, mmb);
+    let verdict = pair_results(Ok(rows.len()), theorems);
+    match &verdict {
+        Err(PairFailure::Proof(e)) => return Err(Failure::Proof(e)),
+        Err(_) => return Err(Failure::Count),
+        Ok(_) => {}
+    }
+    let out: Result<usize, Failure> = Ok(rows.len());
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(verdict.is_ok() && verdict.unwrap()==rows.len());
+        every_row(genesis@,source@,target@,verdict.unwrap());
+        restore_layout(source@,target@,mmb@,verdict.unwrap());
+        assert(joined(genesis@,source@,target@,mmb@,verdict.unwrap()));
+        if reference::established(genesis@) {
+            from_joined(genesis@,source@,target@,mmb@,verdict.unwrap());
+        }
+        assert(out.is_ok() ==> {
+            &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
+            &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap())
+            &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
+        });
+    }
+    out
 }
