@@ -266,7 +266,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 ```
 
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
-`and`, `or` and `xor`.
+`and`, `or`, `xor`, `shl` and `shr`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -278,6 +278,7 @@ and its reference bit in the required
 `row{row}op{opcode}ref{mask}x{x}y{y}z{z}_{witness|sound}` theorem name.
 Each row's witness precedes its sound theorem. `plus`, `minus` and `neg` use
 22, 24 and 32. `meet`, `and`, `or` and `xor` use 21, 25, 26 and 27.
+`shl` and `shr` use 28 and 29. The distance must resolve to a word below 64.
 `meet` and `and` share the bit table and have distinct names. Neg keeps the original `x,0,0` slots in the name and
 uses `0 - x` in the arithmetic columns. The bit mask uses bit 0 for the first
 slot and numbers both rows and references from zero.
@@ -285,7 +286,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all seven operations, the third slot must be literal zero. Given that
+For all nine operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -352,6 +353,21 @@ borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
 
+### Shifts
+
+For distance `d` and output position `i`, the two inputs of the MM0
+`meet` definition are the routed input bit and a mask bit.
+
+| Operation | Source bit | Keep when |
+| --- | --- | --- |
+| shl | (i + 64 - d) mod 64 | i >= d |
+| shr | (i + d) mod 64 | i + d < 64 |
+
+A masked position still records the source bit. Changing that bit changes
+the question even when the result stays zero. The stem and the Rust call
+retain the original operand and distance slots. `checked_shift` derives
+the result from the checked board and this wiring for every valid distance.
+
 ## Checking the generated Rust file
 
 ```sh
@@ -373,7 +389,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the seven supported operations, `exact_execution` derives each row
+For the nine supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run

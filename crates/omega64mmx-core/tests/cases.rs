@@ -714,3 +714,41 @@ fn bitwise_rows_bind_both_theorems_and_exact_references() {
         }
     }
 }
+
+#[test]
+fn shifts_preserve_masked_input_bits_and_distance_edges() {
+    use omega64mmx_core::arithmetic_source::{check_graph, parse};
+    let x = 0xaaaa_0001_0000_5555u64;
+    let premise = " ok".repeat(64);
+    for (label, id) in [("shl", 28), ("shr", 29)] {
+        for d in 0..64 {
+            let source = format!("{label} {x} {d} 0");
+            let mut target = String::from("fixed\n");
+            let mut cells = String::new();
+            for i in 0..64 {
+                let (j, keep) = if label == "shl" { ((i+64-d)%64, i>=d) }
+                    else { ((i+d)%64, i+d<64) };
+                let bit = x >> j & 1;
+                let slots = if keep && bit==1 { "bad ok" } else { "ok bad" };
+                cells.push_str(&format!(" ( meet{bit}{} {slots} )", keep as u8));
+            }
+            for suffix in ["witness","sound"] {
+                let name = format!("row0op{id}ref0x{x}y{d}z0_{suffix}");
+                target.push_str(&format!("theorem {name}: $ board{premise} $ > $ board{cells} $;\n"));
+            }
+            let check = |t:&str| check_graph(b"fixed\n",source.as_bytes(),t.as_bytes());
+            assert_eq!(check(&target).unwrap(),1);
+            if d==63 {
+                assert!(target.contains("meet10 ok bad"));
+                assert!(check(&target.replacen("meet10 ok bad","meet00 ok bad",1)).is_err());
+            }
+        }
+        let referenced = format!("plus 60 3 0\n{label} {x} $0 0");
+        let rows = parse(referenced.as_bytes()).unwrap();
+        assert_eq!(rows[1].name, format!("row1op{id}ref2x{x}y0z0").as_bytes());
+        assert_eq!(rows[1].result, if label=="shl" {x << 63} else {x >> 63});
+        for y in ["64","18446744073709551615","$0"] {
+            assert!(parse(format!("plus 63 1 0\n{label} {x} {y} 0").as_bytes()).is_err());
+        }
+    }
+}
