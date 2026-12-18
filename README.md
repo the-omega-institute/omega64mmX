@@ -349,8 +349,11 @@ locked Cargo release artifact. It links the upstream genesis reference
 test to that rlib, then requires the exact test to run and pass. This checks
 the fixed tables with an independent meet proof for this build. A missing,
 ignored or renamed test fails the check. Verus verifies the three libraries
-and imports their contracts to check the joint assertion on the returned
-verdict. This establishes
+and imports their contracts to prove the public postcondition of
+`joint::verify`. In both modes, `Ok(n)` gives `joined` and `typed_source`.
+The latter supplies a valid parse and one typed sequence of raw nodes
+matching every parse of the same source, including all three slot tags.
+The former gives
 `bound_graph` and `checked` for the same target and the compiled genesis.
 For every valid parse of those source bytes, one sequence of strictly
 increasing offsets partitions the target after genesis into consecutive
@@ -372,8 +375,7 @@ sound theorem. For arithmetic, given reference success on this build,
 spells the kernel's request for that source row. It calls `from_checked`
 on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
-subtraction from zero. The joint assertion is checked at the adapter's
-return. The fixed reference is a separate build premise.
+subtraction from zero. The fixed reference is a separate build premise.
 
 ### Multiplication and Euclidean steps
 
@@ -515,9 +517,10 @@ positions in the chapter and its selector extension.
 The reverse pattern needs the extension. The shift example at 40 through
 46 allows an unrelated row at 44. Changing the second plane from (42,42)
 to (40,40) adds address 40 while the final right shift still returns 1.
-The call verifies the joint assertion internally. A public success contract
-for the executable adapter and replay of the complete chapter on this
-protocol remain open.
+Given the same build's `reference::established` fact, callers can use
+`certified` and `board_evidence` after success. Applying `section_38_25`
+still requires the selected graph and the address range. Full chapter
+replay remains a separate obligation.
 
 ### Shifts
 
@@ -568,8 +571,9 @@ This concerns the straight-line statement semantics. Ordered
 rules, natural termination and the serialized clock trace have separate obligations.
 
 The receiver checks the Rust file without executing it.
-The assertion covers the adapter's successful return. It does not certify
-the Rust compiler, printing, or execution of the full runtime.
+A successful call with Rust supplies `rust_bound`. The same-build reference
+fact also gives `paired_execution`. File selection, rustc, printing and
+execution of the full runtime remain outside this contract.
 
 File selection, the producer's parser and emitter, compilation of every
 valid input, process semantics and final independent adoption remain open. The
