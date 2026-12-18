@@ -141,7 +141,7 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-// verus-boundary 0edc3ef9037983d2ad79f669a222254fb0c7bc263f048fb66ae240b91b146314 OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
+// verus-boundary 092006639e9b2bb0a50e26e662d7f8e82794e07343b8e9bf45528868f70225a2 OS 参数选择接收方独立的字面请求或图源码，读取有界文件并报告验题退出码。
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let (graph, genesis, selection, target, proof, program) = match args.as_slice() {
@@ -180,6 +180,7 @@ fn main() -> ExitCode {
             };
             joint::verify(&genesis, selection.as_bytes(), &target, &mmb, rust).map_err(|e| match e {
                 joint::Failure::Question(e) => graph_error(e),
+                joint::Failure::Layout(e) => format!("layout rejected at row {}: {:?}", e.row, e.problem),
                 joint::Failure::Proof(e) => format!("MM0 proof rejected: {e}"),
                 joint::Failure::Rust(e) => format!("Rust program rejected: {e:?}"),
                 joint::Failure::Count => "MM0 theorem count disagrees with receiver".into(),
@@ -379,4 +380,29 @@ fn rust_binding_preserves_edges_and_checks_the_entire_file() {
     let altered = format!("!{}", &rust[1..]);
     assert!(matches!(check(&altered, &reference), Err(joint::Failure::Rust(ProgramError::Prefix(0)))));
     assert!(matches!(check(&rust, &rust), Err(joint::Failure::Rust(ProgramError::InvalidEntry))));
+}
+
+#[test]
+fn meet_rejects_word_references_even_when_all_values_are_zero() {
+    use omega64lang_core::business_graph::{ViewError, ViewProblem};
+    use omega64mm0_core::GENESIS;
+    let source = "plus 0 0 0\nmeet $0 0 0";
+    let premise = " ok".repeat(64);
+    let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+    for (name, witness, sound) in [
+        ("row0op22ref0x0y0z0", "sum000 ok bad", "add000 ok bad bad bad"),
+        ("row1op21ref1x0y0z0", "meet00 ok bad", "meet00 ok bad"),
+    ] {
+        for (suffix, body) in [("witness", witness), ("sound", sound)] {
+            let cells = format!(" ( {body} )").repeat(64);
+            writeln!(target, "theorem {name}_{suffix}: $ board{premise} $ > $ board{cells} $;").unwrap();
+        }
+    }
+    assert_eq!(check_o64(GENESIS, source, target.as_bytes()), Ok(2));
+    for mode in [None, Some((&b""[..], &b""[..]))] {
+        assert!(matches!(
+            joint::verify(GENESIS, source.as_bytes(), target.as_bytes(), b"", mode),
+            Err(joint::Failure::Layout(ViewError { row: 1, problem: ViewProblem::Layout(1) }))
+        ));
+    }
 }

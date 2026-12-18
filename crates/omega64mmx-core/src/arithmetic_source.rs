@@ -170,6 +170,10 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Meet=>seq![109u8,101u8,101u8,116u8],
+        GraphOp::And=>seq![97u8,110u8,100u8],
+        GraphOp::Or=>seq![111u8,114u8],
+        GraphOp::Xor=>seq![120u8,111u8,114u8],
         GraphOp::Plus=>seq![112u8,108u8,117u8,115u8],
         GraphOp::Minus=>seq![109u8,105u8,110u8,117u8,115u8],
         GraphOp::Neg=>seq![110u8,101u8,103u8],
@@ -192,6 +196,9 @@ pub open spec fn denotes(s:Seq<u8>,prior:Seq<u64>,r:Row)->bool {
     &&& graph_value(r.original,r.x,r.y,prior)==Some((r.op,r.left,r.right))
     &&& r.name@==identity(prior.len() as u64,r.original,r.x,r.y)
     &&& r.result as int==match r.op {
+        Operation::And=>(r.left & r.right) as int,
+        Operation::Or=>(r.left | r.right) as int,
+        Operation::Xor=>(r.left ^ r.right) as int,
         Operation::Add=>(r.left as int+r.right as int)%0x10000000000000000int,
         Operation::Sub=>(r.left as int-r.right as int)%0x10000000000000000int,
     }
@@ -244,6 +251,14 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Minus
     } else if crate::mismatch(b, &[b'n', b'e', b'g']).is_none() {
         GraphOp::Neg
+    } else if crate::mismatch(b, &[b'm', b'e', b'e', b't']).is_none() {
+        GraphOp::Meet
+    } else if crate::mismatch(b, &[b'a', b'n', b'd']).is_none() {
+        GraphOp::And
+    } else if crate::mismatch(b, &[b'o', b'r']).is_none() {
+        GraphOp::Or
+    } else if crate::mismatch(b, &[b'x', b'o', b'r']).is_none() {
+        GraphOp::Xor
     } else {
         return Err(Problem::Operation);
     };
@@ -265,6 +280,10 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     proof! {
         assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Meet=>assert(ext_equal(b@,seq![109u8,101u8,101u8,116u8])),
+            GraphOp::And=>assert(ext_equal(b@,seq![97u8,110u8,100u8])),
+            GraphOp::Or=>assert(ext_equal(b@,seq![111u8,114u8])),
+            GraphOp::Xor=>assert(ext_equal(b@,seq![120u8,111u8,114u8])),
             GraphOp::Plus=>assert(ext_equal(b@,seq![112u8,108u8,117u8,115u8])),
             GraphOp::Minus=>assert(ext_equal(b@,seq![109u8,105u8,110u8,117u8,115u8])),
             GraphOp::Neg=>assert(ext_equal(b@,seq![110u8,101u8,103u8])),
@@ -537,8 +556,7 @@ proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,u:Operan
         #[trigger] field(s,e,f,Operand::Literal(0)) && #[trigger] token(s,f,seq![],g);
     token_unique(s,0,b,c,i,a);
     assert(op==p) by {
-        match op { GraphOp::Plus=>assert(b.len()==4),GraphOp::Minus=>assert(b.len()==5),GraphOp::Neg=>assert(b.len()==3),}
-        match p { GraphOp::Plus=>assert(c.len()==4),GraphOp::Minus=>assert(c.len()==5),GraphOp::Neg=>assert(c.len()==3),}
+        assert(b.len()==c.len() && b[0]==c[0]);
     }
     field_unique(s,i,j,d,x,u);
     field_unique(s,j,k,e,y,v);
