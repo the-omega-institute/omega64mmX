@@ -187,6 +187,7 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Crt,
     Tick,
     Times,
     Quot,
@@ -216,6 +217,7 @@ pub struct Evaluated {
     pub operation: Operation,
     pub left: u64,
     pub right: u64,
+    pub third: u64,
     pub result: u64,
 }
 
@@ -695,8 +697,33 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
     assert((((a&b)>>i)&1==1)==(((a>>i)&1==1) && ((b>>i)&1==1))) by(bit_vector);
 }
 
-pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
+pub open spec fn crt_domain(x:u64,y:u64,z:u64)->bool {
+    x<3 && y<4 && z<5
+}
+
+pub open spec fn crt_sum(x:u64,y:u64,z:u64)->int {
+    40*x as int + 45*y as int + 36*z as int
+}
+
+pub open spec fn crt_inputs(x:u64,y:u64,z:u64)->(u64,u64) {
+    division_inputs(GraphOp::Mod,crt_sum(x,y,z) as u64,60)
+}
+
+pub proof fn crt_columns(x:u64,y:u64,z:u64)
+    requires crt_domain(x,y,z),
+    ensures ({
+        let (a,b)=crt_inputs(x,y,z);
+        &&& a==crt_sum(x,y,z) && b==(a/60)*60 && b<=a
+        &&& a-b==crt_sum(x,y,z)%60 && 0<=a-b<60
+        &&& (a-b)%3==x && (a-b)%4==y && (a-b)%5==z
+    }),
+{
+    division_columns(GraphOp::Mod,crt_sum(x,y,z) as u64,60);
+}
+
+pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64, z: u64) -> int {
     match op {
+        GraphOp::Crt => crt_sum(x,y,z)%60,
         GraphOp::Tick => clock_ticks(x,y) as int,
         GraphOp::Times => (x as int*y as int)%18446744073709551616int,
         GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => division_value(op,x,y),
@@ -719,48 +746,51 @@ pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> 
 }
 
 pub open spec fn graph_value(
-    op: GraphOp, x: Operand, y: Operand, prior: Seq<u64>,
-) -> Option<(Operation, u64, u64)> {
-    match (operand_value(x, prior), operand_value(y, prior)) {
-        (Some(x_value), Some(y_value)) => match op {
-            GraphOp::Tick => if y_value>0 {Some((Operation::Add,x_value,y_value))} else {None},
-            GraphOp::Times => Some((Operation::Add,x_value,y_value)),
+    op: GraphOp, x: Operand, y: Operand, z: Operand, prior: Seq<u64>,
+) -> Option<(Operation, u64, u64, u64)> {
+    if op!=GraphOp::Crt && z!=Operand::Literal(0) {None} else {match (operand_value(x, prior), operand_value(y, prior), operand_value(z, prior)) {
+        (Some(x_value), Some(y_value), Some(z_value)) => match op {
+            GraphOp::Crt => if crt_domain(x_value,y_value,z_value) {
+                Some((Operation::Sub,x_value,y_value,z_value))
+            } else {None},
+            GraphOp::Tick => if y_value>0 {Some((Operation::Add,x_value,y_value,0))} else {None},
+            GraphOp::Times => Some((Operation::Add,x_value,y_value,0)),
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod =>
-                if divides(op,x_value,y_value) { Some((division_kind(op),x_value,y_value)) }
+                if divides(op,x_value,y_value) { Some((division_kind(op),x_value,y_value,0)) }
                 else { None },
             GraphOp::Count | GraphOp::Eyes | GraphOp::Shell =>
                 if count_domain(op,x_value) && y==Operand::Literal(0) {
-                    Some((count_kind(op),x_value,0))
+                    Some((count_kind(op),x_value,0,0))
                 } else {None},
             GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
                 if field_domain(op,x_value,y_value) &&
                     (!(op==GraphOp::Conj || op==GraphOp::Shadow) || y==Operand::Literal(0)) {
-                    Some((field_kind(op),x_value,y_value))
+                    Some((field_kind(op),x_value,y_value,0))
                 } else { None },
             GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose =>
-                if y==Operand::Literal(0) {Some((Operation::And,x_value,0))} else {None},
+                if y==Operand::Literal(0) {Some((Operation::And,x_value,0,0))} else {None},
             GraphOp::Plane => if x_value<64 && y_value<64 && x_value & y_value==y_value {
-                Some((Operation::And,x_value,y_value))
+                Some((Operation::And,x_value,y_value,0))
             } else { None },
             GraphOp::No11 => if x==Operand::Literal(0) && y==Operand::Literal(0) {
-                Some((Operation::And,0,0))
+                Some((Operation::And,0,0,0))
             } else { None },
             GraphOp::Shl | GraphOp::Shr => if y_value<64 {
-                Some((Operation::And, x_value, y_value))
+                Some((Operation::And, x_value, y_value,0))
             } else { None },
-            GraphOp::Meet | GraphOp::And => Some((Operation::And, x_value, y_value)),
-            GraphOp::Or => Some((Operation::Or, x_value, y_value)),
-            GraphOp::Xor => Some((Operation::Xor, x_value, y_value)),
-            GraphOp::Plus => Some((Operation::Add, x_value, y_value)),
-            GraphOp::Minus => Some((Operation::Sub, x_value, y_value)),
+            GraphOp::Meet | GraphOp::And => Some((Operation::And, x_value, y_value,0)),
+            GraphOp::Or => Some((Operation::Or, x_value, y_value,0)),
+            GraphOp::Xor => Some((Operation::Xor, x_value, y_value,0)),
+            GraphOp::Plus => Some((Operation::Add, x_value, y_value,0)),
+            GraphOp::Minus => Some((Operation::Sub, x_value, y_value,0)),
             GraphOp::Neg => if matches!(y, Operand::Literal(0)) {
-                Some((Operation::Sub, 0, x_value))
+                Some((Operation::Sub, 0, x_value,0))
             } else {
                 None
             },
         },
         _ => None,
-    }
+    }}
 }
 
 } // verus!
@@ -945,17 +975,39 @@ pub fn field_parts(op: GraphOp, x: u64, y: u64) -> (u64, u64) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.is_some() == graph_value(op, x, y, prior@).is_some(),
-        out.is_some() ==> {
-            let value = out.unwrap();
-            &&& graph_value(op, x, y, prior@) == Some((value.operation, value.left, value.right))
-            &&& value.result as int == computed(op,value.operation,value.left,value.right)
-        },
+    requires crt_domain(x,y,z),
+    ensures out==crt_inputs(x,y,z),
 ))]
-pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Evaluated> {
+pub fn crt_parts(x: u64, y: u64, z: u64) -> (u64, u64) {
+    division_parts(GraphOp::Mod, 40 * x + 45 * y + 36 * z, 60)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+spec fn in_domain(op:GraphOp,x:u64,y:u64,z:u64)->bool {
+    &&& op==GraphOp::Crt ==> crt_domain(x,y,z)
+    &&& op==GraphOp::Tick ==> y>0
+    &&& division_op(op) ==> divides(op,x,y)
+    &&& count_op(op) ==> count_domain(op,x)
+    &&& field_op(op) ==> field_domain(op,x,y)
+    &&& shift(op) ==> y<64
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == graph_value(op,x,y,z,prior@),
+        out.is_some() ==> in_domain(op,out.unwrap().1,out.unwrap().2,out.unwrap().3),
+))]
+fn inputs(op: GraphOp, x: Operand, y: Operand, z: Operand, prior: &[u64])
+    -> Option<(Operation, u64, u64, u64)>
+{
+    if !matches!(op, GraphOp::Crt) && !matches!(z, Operand::Literal(0)) { return None; }
+    let third = resolve(z, prior)?;
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Crt if x_value < 3 && y_value < 4 && third < 5 => (Operation::Sub, x_value, y_value),
+        GraphOp::Crt => return None,
         GraphOp::Tick if y_value == 0 => return None,
         GraphOp::Tick | GraphOp::Times => (Operation::Add, x_value, y_value),
         GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
@@ -1006,7 +1058,21 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg if matches!(y, Operand::Literal(0)) => (Operation::Sub, 0, x_value),
         GraphOp::Neg => return None,
     };
-    let result = match op {
+    Some((operation, left, right, third))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires in_domain(op,left,right,third),
+    ensures out as int == computed(op,operation,left,right,third),
+))]
+fn compute(op: GraphOp, operation: Operation, left: u64, right: u64, third: u64) -> u64 {
+    match op {
+        GraphOp::Crt => {
+            let (a, b) = crt_parts(left, right, third);
+            #[cfg(verus_keep_ghost)]
+            proof! { crt_columns(left,right,third); }
+            a - b
+        }
         GraphOp::Times => left.wrapping_mul(right),
         GraphOp::Tick => clock(left, right),
         GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
@@ -1044,11 +1110,25 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
             Operation::Add => left.wrapping_add(right),
             Operation::Sub => left.wrapping_sub(right),
         },
-    };
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() == graph_value(op, x, y, z, prior@).is_some(),
+        out.is_some() ==> {
+            let value = out.unwrap();
+            &&& graph_value(op, x, y, z, prior@) == Some((value.operation, value.left, value.right, value.third))
+            &&& value.result as int == computed(op,value.operation,value.left,value.right,value.third)
+        },
+))]
+pub fn evaluate(op: GraphOp, x: Operand, y: Operand, z: Operand, prior: &[u64]) -> Option<Evaluated> {
+    let (operation, left, right, third) = inputs(op, x, y, z, prior)?;
+    let result = compute(op, operation, left, right, third);
     Some(Evaluated {
         operation,
         left,
         right,
+        third,
         result,
     })
 }
@@ -1492,11 +1572,13 @@ pub open spec fn digits(n:u64) -> Seq<u8>
 pub open spec fn ordinal(a:Operand)->u64 {
     match a { Operand::Prior(n) | Operand::Literal(n) => n }
 }
-pub open spec fn mask(x:Operand,y:Operand)->u8 {
-    ((matches!(x,Operand::Prior(_)) as int)+2*(matches!(y,Operand::Prior(_)) as int)) as u8
+pub open spec fn mask(x:Operand,y:Operand,z:Operand)->u8 {
+    ((matches!(x,Operand::Prior(_)) as int)+2*(matches!(y,Operand::Prior(_)) as int)
+        +4*(matches!(z,Operand::Prior(_)) as int)) as u8
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Crt=>seq![49u8,51u8],
         GraphOp::Tick=>seq![49u8,52u8],
         GraphOp::Times=>seq![50u8,51u8],
         GraphOp::Quot=>seq![49u8,49u8],
@@ -1526,15 +1608,15 @@ pub open spec fn opcode(op:GraphOp)->Seq<u8> {
         GraphOp::Neg=>seq![51u8,50u8],
     }
 }
-spec fn values(x:Operand,y:Operand)->Seq<u8> {
-    digits(ordinal(x)) + (seq![121u8] + (digits(ordinal(y)) + seq![122u8,48u8]))
+spec fn values(x:Operand,y:Operand,z:Operand)->Seq<u8> {
+    digits(ordinal(x)) + (seq![121u8] + (digits(ordinal(y)) + (seq![122u8] + digits(ordinal(z)))))
 }
-spec fn operation(op:GraphOp,x:Operand,y:Operand)->Seq<u8> {
+spec fn operation(op:GraphOp,x:Operand,y:Operand,z:Operand)->Seq<u8> {
     seq![111u8,112u8] + opcode(op)
-        + seq![114u8,101u8,102u8,(48+mask(x,y)) as u8,120u8] + values(x,y)
+        + seq![114u8,101u8,102u8,(48+mask(x,y,z)) as u8,120u8] + values(x,y,z)
 }
-pub closed spec fn identity(row:u64,op:GraphOp,x:Operand,y:Operand)->Seq<u8> {
-    seq![114u8,111u8,119u8] + (digits(row) + operation(op,x,y))
+pub closed spec fn identity(row:u64,op:GraphOp,x:Operand,y:Operand,z:Operand)->Seq<u8> {
+    seq![114u8,111u8,119u8] + (digits(row) + operation(op,x,y,z))
 }
 
 proof fn digits_law(n:u64)
@@ -1583,45 +1665,49 @@ proof fn field(a:u64,b:u64,p:Seq<u8>,q:Seq<u8>)
     unique_digits(a,b);
 }
 
-proof fn equal_values(x:Operand,y:Operand,u:Operand,v:Operand)
-    requires values(x,y)==values(u,v),mask(x,y)==mask(u,v),
-    ensures x==u,y==v,
+proof fn equal_values(x:Operand,y:Operand,z:Operand,u:Operand,v:Operand,w:Operand)
+    requires values(x,y,z)==values(u,v,w),mask(x,y,z)==mask(u,v,w),
+    ensures x==u,y==v,z==w,
 {
-    let end=seq![122u8,48u8];
-    let p=digits(ordinal(y))+end;
-    let q=digits(ordinal(v))+end;
+    let t=seq![122u8]+digits(ordinal(z));
+    let s=seq![122u8]+digits(ordinal(w));
+    let p=digits(ordinal(y))+t;
+    let q=digits(ordinal(v))+s;
     field(ordinal(x),ordinal(u),seq![121u8]+p,seq![121u8]+q);
     assert(ext_equal((seq![121u8]+p).skip(1),p));
     assert(ext_equal((seq![121u8]+q).skip(1),q));
-    field(ordinal(y),ordinal(v),end,end);
+    field(ordinal(y),ordinal(v),t,s);
+    assert(ext_equal(t.skip(1),digits(ordinal(z))));
+    assert(ext_equal(s.skip(1),digits(ordinal(w))));
+    unique_digits(ordinal(z),ordinal(w));
 }
 
-proof fn equal_ops(a:GraphOp,b:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
-    requires operation(a,x,y)==operation(b,u,v),
-    ensures a==b,x==u,y==v,
+proof fn equal_ops(a:GraphOp,b:GraphOp,x:Operand,y:Operand,z:Operand,u:Operand,v:Operand,w:Operand)
+    requires operation(a,x,y,z)==operation(b,u,v,w),
+    ensures a==b,x==u,y==v,z==w,
 {
-    let h=operation(a,x,y);
+    let h=operation(a,x,y,z);
     // A one-digit opcode ends at 'r' of 'ref'. A second digit is never 'r'.
     assert(h[2]==opcode(a)[0] && h[2]==opcode(b)[0]);
     assert(h[3]==if opcode(a).len()==1 {114u8} else {opcode(a)[1]});
     assert(h[3]==if opcode(b).len()==1 {114u8} else {opcode(b)[1]});
     assert(a==b);
     let start=opcode(a).len() as int+2;
-    assert(h[start+3]==48+mask(x,y) && h[start+3]==48+mask(u,v));
-    assert(ext_equal(h.skip(start+5),values(x,y)));
-    assert(ext_equal(h.skip(start+5),values(u,v)));
-    equal_values(x,y,u,v);
+    assert(h[start+3]==48+mask(x,y,z) && h[start+3]==48+mask(u,v,w));
+    assert(ext_equal(h.skip(start+5),values(x,y,z)));
+    assert(ext_equal(h.skip(start+5),values(u,v,w)));
+    equal_values(x,y,z,u,v,w);
 }
 
-pub proof fn unique_identity(r:u64,s:u64,a:GraphOp,b:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
-    requires identity(r,a,x,y)==identity(s,b,u,v),
-    ensures r==s,a==b,x==u,y==v,
+pub proof fn unique_identity(r:u64,s:u64,a:GraphOp,b:GraphOp,x:Operand,y:Operand,z:Operand,u:Operand,v:Operand,w:Operand)
+    requires identity(r,a,x,y,z)==identity(s,b,u,v,w),
+    ensures r==s,a==b,x==u,y==v,z==w,
 {
-    let p=identity(r,a,x,y).skip(3);
-    assert(ext_equal(p,digits(r)+operation(a,x,y)));
-    assert(ext_equal(p,digits(s)+operation(b,u,v)));
-    field(r,s,operation(a,x,y),operation(b,u,v));
-    equal_ops(a,b,x,y,u,v);
+    let p=identity(r,a,x,y,z).skip(3);
+    assert(ext_equal(p,digits(r)+operation(a,x,y,z)));
+    assert(ext_equal(p,digits(s)+operation(b,u,v,w)));
+    field(r,s,operation(a,x,y,z),operation(b,u,v,w));
+    equal_ops(a,b,x,y,z,u,v,w);
 }
 }
 
@@ -1639,23 +1725,25 @@ fn append_number(out: &mut Vec<u8>, n: u64) {
 }
 
 #[cfg_attr(verus_keep_ghost,verus_spec(
-    ensures final(out)@==old(out)@+values(x,y),
+    ensures final(out)@==old(out)@+values(x,y,z),
 ))]
-fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
+fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand, z: Operand) {
     append_number(out, x.raw().1);
     out.push(b'y');
     append_number(out, y.raw().1);
-    out.extend_from_slice(&[b'z', b'0']);
+    out.push(b'z');
+    append_number(out, z.raw().1);
     #[cfg(verus_keep_ghost)]
-    proof! {assert(ext_equal(out@,old(out)@+values(x,y)));}
+    proof! {assert(ext_equal(out@,old(out)@+values(x,y,z)));}
 }
 
 #[cfg_attr(verus_keep_ghost,verus_spec(
-    ensures final(out)@==old(out)@+operation(op,x,y),
+    ensures final(out)@==old(out)@+operation(op,x,y,z),
 ))]
-fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
+fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand, z: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Crt => out.extend_from_slice(&[b'1', b'3']),
         GraphOp::Tick => out.extend_from_slice(&[b'1', b'4']),
         GraphOp::Times => out.extend_from_slice(&[b'2', b'3']),
         GraphOp::Quot => out.extend_from_slice(&[b'1', b'1']),
@@ -1684,22 +1772,22 @@ fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
         GraphOp::Minus => out.extend_from_slice(&[b'2', b'4']),
         GraphOp::Neg => out.extend_from_slice(&[b'3', b'2']),
     }
-    let refs = x.raw().0 as u8 + 2 * y.raw().0 as u8;
+    let refs = x.raw().0 as u8 + 2 * y.raw().0 as u8 + 4 * z.raw().0 as u8;
     out.extend_from_slice(&[b'r', b'e', b'f', b'0' + refs, b'x']);
-    append_values(out, x, y);
+    append_values(out, x, y, z);
     #[cfg(verus_keep_ghost)]
-    proof! {assert(ext_equal(out@,old(out)@+operation(op,x,y)));}
+    proof! {assert(ext_equal(out@,old(out)@+operation(op,x,y,z)));}
 }
 
 #[cfg_attr(verus_keep_ghost,verus_spec(out =>
-    ensures out@==identity(row,op,x,y),
+    ensures out@==identity(row,op,x,y,z),
 ))]
-pub fn graph_name(row: u64, op: GraphOp, x: Operand, y: Operand) -> Vec<u8> {
+pub fn graph_name(row: u64, op: GraphOp, x: Operand, y: Operand, z: Operand) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&[b'r', b'o', b'w']);
     append_number(&mut out, row);
-    append_op(&mut out, op, x, y);
+    append_op(&mut out, op, x, y, z);
     #[cfg(verus_keep_ghost)]
-    proof! {assert(ext_equal(out@,identity(row,op,x,y)));}
+    proof! {assert(ext_equal(out@,identity(row,op,x,y,z)));}
     out
 }

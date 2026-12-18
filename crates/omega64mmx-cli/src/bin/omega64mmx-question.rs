@@ -66,7 +66,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary c54c2299377bac571c67f6d213b33d04b271610fd5eaed6c8710de42dacebe20 显示已证解析器的物理行号及拒绝原因。
+// verus-boundary 80f59b3eb6d5b6c9c9dfb7ac74b8db7d6548ad634dad4b31b586f00dbca1e80d 显示已证解析器的物理行号及拒绝原因。
 fn source_error(Error { line, problem }: Error) -> String {
     match problem {
         Problem::Empty => "receiver source has no arithmetic rows".into(),
@@ -77,6 +77,7 @@ fn source_error(Error { line, problem }: Error) -> String {
         Problem::Reference(slot) => format!("invalid receiver reference at operand {slot} on line {line}"),
         Problem::Extra => format!("extra receiver operand on line {line}"),
         Problem::Padding => format!("receiver operand 3 must be literal zero on line {line}"),
+        Problem::CrtDomain => format!("invalid CRT residues on line {line}"),
         Problem::TickDomain => format!("zero tick divisor on line {line}"),
         Problem::DivisionDomain => format!("invalid division operand on line {line}"),
         Problem::CountDomain => format!("invalid count operand or padding on line {line}"),
@@ -318,6 +319,8 @@ fn graph_rejects_out_of_range_references_and_nonzero_padding() {
         ("plus 0x10000000000000000 0 0", "invalid receiver operand 1"),
         ("plus 0 0 0\nneg 1 1 0 extra\n", "neg operand 2 must be literal zero on line 2"),
         ("neg 1 1 bad", "neg operand 2 must be literal zero on line 1"),
+        ("crt 1 3 5", "invalid CRT residues on line 1"),
+        ("crt 1 3 $0", "reference at operand 3 on line 1"),
         ("plus 0 0 1 extra", "operand 3 must be literal zero on line 1"),
         ("plus 0 0 0 0", "extra receiver operand"),
         ("# empty", "no arithmetic rows"),
@@ -388,6 +391,31 @@ fn rust_binding_preserves_edges_and_checks_the_entire_file() {
     let altered = format!("!{}", &rust[1..]);
     assert!(matches!(check(&altered, &reference), Err(joint::Failure::Rust(ProgramError::Prefix(0)))));
     assert!(matches!(check(&rust, &rust), Err(joint::Failure::Rust(ProgramError::InvalidEntry))));
+}
+
+#[test]
+fn crt_rust_binding_checks_the_name_and_the_third_reference() {
+    use omega64lang_core::business_render::ProgramError;
+    use omega64mm0_core::GENESIS;
+    let source = b"plus 0 0 0\ncrt 0 0 $0";
+    let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+    let board = " ok".repeat(64);
+    let witness = " ( sum000 ok bad )".repeat(64);
+    for (name, op) in [("row0op22ref0x0y0z0", "add"), ("row1op13ref4x0y0z0", "sub")] {
+        let sound = format!(" ( {op}000 ok bad bad bad )").repeat(64);
+        writeln!(target, "theorem {name}_witness: $ board{board} $ > $ board{witness} $;").unwrap();
+        writeln!(target, "theorem {name}_sound: $ board{board} $ > $ board{sound} $;").unwrap();
+    }
+    let reference = omega64lang_core::business_runtime::proved_prefix().unwrap() + "fn main(){\n";
+    let rust = reference.clone() + "let v0=m_row(\"plus\",0,22,0u64,0u64,0u64);\n\
+        let v1=m_row(\"crt\",1,13,0u64,0u64,v0);\n}\n";
+    let check = |p: &str| joint::verify(
+        GENESIS, source, target.as_bytes(), b"", Some((p.as_bytes(), reference.as_bytes())),
+    );
+    assert!(matches!(check(&rust), Err(joint::Failure::Proof(_))));
+    for altered in [rust.replace("\"crt\"", "\"rem\""), rust.replace(",v0)", ",0u64)")] {
+        assert!(matches!(check(&altered), Err(joint::Failure::Rust(ProgramError::Body(..)))));
+    }
 }
 
 #[test]

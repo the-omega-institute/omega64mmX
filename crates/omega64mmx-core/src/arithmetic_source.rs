@@ -150,6 +150,7 @@ pub enum Problem {
     PlaneDomain,
     No11Padding,
     MatrixPadding,
+    CrtDomain,
     TickDomain,
     DivisionDomain,
     CountDomain,
@@ -167,10 +168,12 @@ pub struct Row {
     pub original: GraphOp,
     pub x: Operand,
     pub y: Operand,
+    pub z: Operand,
     pub name: Vec<u8>,
     pub op: Operation,
     pub left: u64,
     pub right: u64,
+    pub third: u64,
     pub result: u64,
 }
 
@@ -178,6 +181,7 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Crt=>seq![99u8,114u8,116u8],
         GraphOp::Tick=>seq![116u8,105u8,99u8,107u8],
         GraphOp::Times=>seq![116u8,105u8,109u8,101u8,115u8],
         GraphOp::Quot=>seq![113u8,117u8,111u8,116u8],
@@ -210,20 +214,20 @@ pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
 pub open spec fn field(s:Seq<u8>,i:int,j:int,a:Operand)->bool {
     exists |b:Seq<u8>| #[trigger] token(s,i,b,j) && operand(b,a)
 }
-pub open spec fn form(s:Seq<u8>,op:GraphOp,x:Operand,y:Operand)->bool {
+pub open spec fn form(s:Seq<u8>,op:GraphOp,x:Operand,y:Operand,z:Operand)->bool {
     exists |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int| {
         &&& #[trigger] token(s,0,b,i) && instruction(b,op)
         &&& #[trigger] field(s,i,j,x) && #[trigger] field(s,j,k,y)
-        &&& #[trigger] field(s,k,l,Operand::Literal(0))
+        &&& #[trigger] field(s,k,l,z)
         &&& #[trigger] token(s,l,seq![],h)
     }
 }
 pub open spec fn denotes(s:Seq<u8>,prior:Seq<u64>,r:Row)->bool {
     &&& prior.len()<4096
-    &&& form(s,r.original,r.x,r.y)
-    &&& graph_value(r.original,r.x,r.y,prior)==Some((r.op,r.left,r.right))
-    &&& r.name@==identity(prior.len() as u64,r.original,r.x,r.y)
-    &&& r.result as int==computed(r.original,r.op,r.left,r.right)
+    &&& form(s,r.original,r.x,r.y,r.z)
+    &&& graph_value(r.original,r.x,r.y,r.z,prior)==Some((r.op,r.left,r.right,r.third))
+    &&& r.name@==identity(prior.len() as u64,r.original,r.x,r.y,r.z)
+    &&& r.result as int==computed(r.original,r.op,r.left,r.right,r.third)
 }
 pub open spec fn empty(s:Seq<u8>)->bool {
     exists |h:int| #[trigger] token(s,0,seq![],h)
@@ -285,6 +289,8 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Shl
     } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
         GraphOp::Shr
+    } else if crate::mismatch(b, &[b'c', b'r', b't']).is_none() {
+        GraphOp::Crt
     } else if crate::mismatch(b, &[b't', b'i', b'c', b'k']).is_none() {
         GraphOp::Tick
     } else if crate::mismatch(b, &[b't', b'i', b'm', b'e', b's']).is_none() {
@@ -326,8 +332,12 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     };
     let (x, j) = argument(s, i, 1, row)?;
     let (y, k) = argument(s, j, 2, row)?;
-    let Some(v) = evaluate(op, x, y, prior) else {
+    // Defer a padding diagnostic until the preceding operands have been checked.
+    let ternary = matches!(op, GraphOp::Crt);
+    let (z, end) = if ternary { argument(s, k, 3, row)? } else { (Operand::Literal(0), k) };
+    let Some(v) = evaluate(op, x, y, z, prior) else {
         return Err(match op {
+            GraphOp::Crt => Problem::CrtDomain,
             GraphOp::Tick => Problem::TickDomain,
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => Problem::DivisionDomain,
             GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => Problem::CountDomain,
@@ -339,19 +349,23 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
             _ => Problem::NegPadding,
         });
     };
-    let (z, l) = argument(s, k, 3, row)?;
-    if !matches!(z, Operand::Literal(0)) {
-        return Err(Problem::Padding);
-    }
+    let l = if ternary {
+        end
+    } else {
+        let (padding, l) = argument(s, k, 3, row)?;
+        if !matches!(padding, Operand::Literal(0)) { return Err(Problem::Padding); }
+        l
+    };
     let (extra, _h) = next(s, l);
     if !extra.is_empty() {
         return Err(Problem::Extra);
     }
-    let name = graph_name(row as u64, op, x, y);
+    let name = graph_name(row as u64, op, x, y, z);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Crt=>assert(ext_equal(b@,seq![99u8,114u8,116u8])),
             GraphOp::Tick=>assert(ext_equal(b@,seq![116u8,105u8,99u8,107u8])),
             GraphOp::Times=>assert(ext_equal(b@,seq![116u8,105u8,109u8,101u8,115u8])),
             GraphOp::Quot=>assert(ext_equal(b@,seq![113u8,117u8,111u8,116u8])),
@@ -381,16 +395,18 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
             GraphOp::Neg=>assert(ext_equal(b@,seq![110u8,101u8,103u8])),
         }
         assert(instruction(b@,op));
-        assert(form(s@,op,x,y));
+        assert(form(s@,op,x,y,z));
     }
     Ok(Some(Row {
         original: op,
         x,
         y,
+        z,
         name,
         op: v.operation,
         left: v.left,
         right: v.right,
+        third: v.third,
         result: v.result,
     }))
 }
@@ -517,6 +533,8 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
         let left=r.original==GraphOp::Shl;
         let d=r.right as u32;
         q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else if r.original==GraphOp::Crt && crt_domain(r.left,r.right,r.third) {
+        (q.left,q.right)==crt_inputs(r.left,r.right,r.third)
     } else if r.original==GraphOp::Times {
         (q.left,q.right)==product_inputs(r.left,r.right)
     } else if r.original==GraphOp::Tick && r.right>0 {
@@ -560,11 +578,11 @@ proof fn empty_has_no_instruction(s:Seq<u8>,prior:Seq<u64>,r:Row)
     ensures false,
 {
     let e=choose |h:int| #[trigger] token(s,0,seq![],h);
-    let (op,x,y)=(r.original,r.x,r.y);
+    let (op,x,y,z)=(r.original,r.x,r.y,r.z);
     let (b,i,j,k,l,h)=choose |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int|
         #[trigger] token(s,0,b,i) && instruction(b,op) &&
         #[trigger] field(s,i,j,x) && #[trigger] field(s,j,k,y) &&
-        #[trigger] field(s,k,l,Operand::Literal(0)) &&
+        #[trigger] field(s,k,l,z) &&
         #[trigger] token(s,l,seq![],h);
     token_unique(s,0,b,seq![],i,e);
     assert(b.len()>0);
@@ -651,9 +669,9 @@ proof fn field_unique(s:Seq<u8>,i:int,j:int,k:int,
 }
 
 
-proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
-    requires form(s,op,x,y),form(s,p,u,v),
-    ensures op==p,x==u,y==v,
+proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,z:Operand,u:Operand,v:Operand,w:Operand)
+    requires form(s,op,x,y,z),form(s,p,u,v,w),
+    ensures op==p,x==u,y==v,z==w,
 {
     hide(token);
     hide(field);
@@ -661,30 +679,31 @@ proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,u:Operan
     let (b,i,j,k,l,h)=choose |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int|
         #[trigger] token(s,0,b,i) && instruction(b,op) &&
         #[trigger] field(s,i,j,x) && #[trigger] field(s,j,k,y) &&
-        #[trigger] field(s,k,l,Operand::Literal(0)) && #[trigger] token(s,l,seq![],h);
+        #[trigger] field(s,k,l,z) && #[trigger] token(s,l,seq![],h);
     let (c,a,d,e,f,g)=choose |c:Seq<u8>,a:int,d:int,e:int,f:int,g:int|
         #[trigger] token(s,0,c,a) && instruction(c,p) &&
         #[trigger] field(s,a,d,u) && #[trigger] field(s,d,e,v) &&
-        #[trigger] field(s,e,f,Operand::Literal(0)) && #[trigger] token(s,f,seq![],g);
+        #[trigger] field(s,e,f,w) && #[trigger] token(s,f,seq![],g);
     token_unique(s,0,b,c,i,a);
     assert(op==p) by {
         assert(b.len()==c.len() && b[0]==c[0] && b.last()==c.last());
     }
     field_unique(s,i,j,d,x,u);
     field_unique(s,j,k,e,y,v);
+    field_unique(s,k,l,f,z,w);
 }
 
 pub open spec fn equal_row(r:Row,t:Row)->bool {
-    &&& r.original==t.original && r.x==t.x && r.y==t.y
+    &&& r.original==t.original && r.x==t.x && r.y==t.y && r.z==t.z
     &&& r.name@==t.name@
-    &&& r.op==t.op && r.left==t.left && r.right==t.right && r.result==t.result
+    &&& r.op==t.op && r.left==t.left && r.right==t.right && r.third==t.third && r.result==t.result
 }
 
 proof fn denotes_unique(s:Seq<u8>,prior:Seq<u64>,r:Row,t:Row)
     requires denotes(s,prior,r),denotes(s,prior,t),
     ensures equal_row(r,t),
 {
-    form_unique(s,r.original,t.original,r.x,r.y,t.x,t.y);
+    form_unique(s,r.original,t.original,r.x,r.y,r.z,t.x,t.y,t.z);
 }
 
 proof fn physical_bounds(src:Seq<u8>,i:int,end:int,s:Seq<u8>)
@@ -804,6 +823,8 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     while i < rs.len() {
         let row = &rs[i];
         let (left, right) = match row.original {
+            GraphOp::Crt if row.left < 3 && row.right < 4 && row.third < 5 =>
+                crt_parts(row.left, row.right, row.third),
             GraphOp::Times => product_parts(row.left, row.right),
             GraphOp::Tick if row.right != 0 => tick_parts(row.left, row.right),
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
