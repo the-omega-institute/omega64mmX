@@ -450,6 +450,27 @@ proof fn args_at(t:text::Expected,r:kernel::Word,c:Column,i:int,tail:Seq<u8>)
         args(c)+(seq![32u8,41u8,32u8]+tail)));
 }
 
+proof fn column_name(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
+    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<64,cs.len()==64,aligned(cs,q,i),
+    ensures ({
+        let r=word(cs,q.left,q.right,q.result,q.op);
+        let c=cs[i];
+        let id=kernel::pair_id(kernel::inputs(r,i),r.sub);
+        t.names@[id].0@==family(q.op,false)
+            +seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8]
+    }),
+{
+    let c=cs[i];
+    let r=word(cs,q.left,q.right,q.result,q.op);
+    let k=kernel::inputs(r,i);
+    let d=seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    reference::selected_name(t,k,r.sub);
+    assert(reference::operation_name(k,r.sub)==family(q.op,false)+d);
+    let id=kernel::pair_id(k,r.sub);
+    assert(t.names@[id].0@==family(q.op,false)+d);
+}
+
 proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
     requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<=i<64,cs.len()==64,aligned(cs,q,i),
@@ -462,11 +483,8 @@ proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
     let c=cs[i];
     let r=word(cs,q.left,q.right,q.result,q.op);
     let k=kernel::inputs(r,i);
-    let d=seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
-    reference::selected_name(t,k,r.sub);
-    assert(reference::operation_name(k,r.sub)==family(q.op,false)+d);
     let id=kernel::pair_id(k,r.sub);
-    assert(t.names@[id].0@==family(q.op,false)+d);
+    column_name(t,cs,q,i);
     let tail=kernel::cells_text(t,r,i+1);
     args_at(t,r,c,i,tail);
     let head=seq![40u8,32u8]+t.names@[id].0@;
@@ -672,11 +690,112 @@ pub open spec fn applies(rows:Seq<Row>,nodes:Seq<RawNode>,prior:Seq<u64>,i:int) 
     &&& graph::args_match(render::canonical_statements(nodes)[i],prior,i,event(rows[i]))
 }
 
+
+// Derive the executable graph premises from the receiver's parsed rows.
+// No returned trace, supplied result vector, or separate checker is assumed.
+pub open spec fn events(rows:Seq<Row>) -> Seq<graph::Observation> {
+    Seq::new(rows.len(), |i:int| event(rows[i]))
+}
+
+proof fn prior_slot(goals:Seq<graph::Observation>,prior:Seq<u64>,i:int,
+    refs:u64,slot:int,word:u64,value:u64)
+    requires 0<=i<prior.len(), prior.len()==goals.len(),
+        graph::agrees(prior,goals,i),
+        graph::resolves(graph::operand(refs,slot,word),prior,i,value),
+    ensures graph::premise(goals,i,graph::reference_at(refs,slot),word,value),
+{
+    if graph::reference_at(refs,slot) {
+        assert(word<i);
+        assert(prior[word as int]==goals[word as int].out);
+    }
+}
+
+proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
+    requires nodes.len()==rows.len()==prior.len(), 0<=i<rows.len(),
+        raw(rows[i],nodes[i]),applies(rows,nodes,prior,i),
+        graph::agrees(prior,events(rows),i),
+        exists |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rows[i]),
+    ensures graph::closed_row(nodes,events(rows),i),
+{
+    let row=rows[i];
+    let goals=events(rows);
+    let g=goals[i];
+    let node=nodes[i];
+    let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),row);
+    assert(denotes(s,prior.take(i),row));
+    assert(graph_value(row.original,row.x,row.y,prior.take(i))==Some((row.op,row.left,row.right)));
+    assert(graph::args_match(graph::statement(node,i),prior,i,g));
+    prior_slot(goals,prior,i,node.refs,0,node.x,g.x);
+    prior_slot(goals,prior,i,node.refs,1,node.y,g.y);
+    prior_slot(goals,prior,i,node.refs,2,node.z,g.z);
+    flags(row.x,row.y,node.refs);
+    assert(node.refs<4);
+    if g.op==32 {
+        assert(row.original==GraphOp::Neg);
+        assert(row.y==Operand::Literal(0));
+        assert(node.refs<2);
+    }
+    graph::arithmetic_meaning(g);
+}
+
+pub open spec fn full_trace(stmts:Seq<graph::Statement>,trace:Seq<graph::Observation>,out:Seq<u64>) -> bool {
+    &&& trace.len()==stmts.len() && out.len()==stmts.len()
+    &&& graph::run_prefix(stmts,trace,out,stmts.len() as int)
+}
+
+pub open spec fn exact_execution(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>) -> bool {
+    let stmts=render::canonical_statements(nodes);
+    let goals=events(rows);
+    &&& graph::closed(nodes,goals)
+    &&& full_trace(stmts,goals,prior)
+    &&& forall |i:int| 0<=i<rows.len() ==> {
+        let g=#[trigger] goals[i];
+        graph::row_domain(g.op,g.x,g.y,g.z)
+    }
+    &&& forall |trace:Seq<graph::Observation>,out:Seq<u64>|
+        #[trigger] full_trace(stmts,trace,out) ==> trace==goals && out==prior
+}
+
+proof fn complete_calls(src:Seq<u8>,rows:Seq<Row>,prior:Seq<u64>,nodes:Seq<RawNode>)
+    requires parsed(src,src.len() as int,prior,rows),0<rows.len()==nodes.len(),
+        forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i]),
+        forall |i:int| 0<=i<rows.len() ==> #[trigger] applies(rows,nodes,prior,i),
+    ensures exact_execution(nodes,rows,prior),
+{
+    let stmts=render::canonical_statements(nodes);
+    let goals=events(rows);
+    assert(rendered(nodes,stmts));
+    assert forall |i:int| 0<=i<rows.len() implies #[trigger] prior[i]==goals[i].out by {
+        assert(applies(rows,nodes,prior,i));
+    }
+    assert forall |i:int| 0<=i<nodes.len() implies #[trigger] graph::closed_row(nodes,goals,i) by {
+        parsed_row(src,src.len() as int,prior,rows,i);
+        assert(raw(rows[i],nodes[i]));
+        assert(applies(rows,nodes,prior,i));
+        assert(graph::agrees(prior,goals,i));
+        closed_call(nodes,rows,prior,i);
+    }
+    graph::checked_trace(nodes,stmts,goals);
+    assert(ext_equal(prior,Seq::new(goals.len(),|i:int| goals[i].out)));
+    assert(graph::observations(stmts,prior,goals));
+    assert(full_trace(stmts,goals,prior));
+    assert forall |trace:Seq<graph::Observation>,out:Seq<u64>|
+        #[trigger] full_trace(stmts,trace,out) implies trace==goals && out==prior by {
+        graph::graph_equivalence(nodes,stmts,goals,trace,out);
+        assert forall |i:int| 0<=i<out.len() implies #[trigger] out[i]==prior[i] by {
+            assert(graph::args_match(stmts[i],out,i,goals[i]));
+            assert(prior[i]==goals[i].out);
+        }
+        assert(ext_equal(out,prior));
+    }
+}
+
 pub open spec fn translation(program:Seq<u8>,reference:Seq<u8>,prior:Seq<u64>,rows:Seq<Row>,nodes:Seq<RawNode>) -> bool {
     &&& nodes.len()==rows.len()
     &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i])
     &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] applies(rows,nodes,prior,i)
     &&& emitted(program,reference,nodes)
+    &&& exact_execution(nodes,rows,prior)
 }
 
 pub open spec fn rust_bound(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,n:usize) -> bool {
@@ -688,8 +807,75 @@ pub open spec fn rust_bound(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,n:usiz
     }
 }
 
+// Pick one actual accepted layout for all runs, not a fresh target per row.
+pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -> bool {
+    exists |q:Question| {
+        &&& #[trigger] same_row(row,q)
+        &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
+        &&& match g.op {
+            22 => q.op==Operation::Add && q.left==g.x && q.right==g.y,
+            24 => q.op==Operation::Sub && q.left==g.x && q.right==g.y,
+            32 => q.op==Operation::Sub && q.left==0 && q.right==g.x && g.y==0,
+            _ => false,
+        }
+    }
+}
+
+pub open spec fn trace_rows(t:text::Expected,src:Seq<u8>,nodes:Seq<RawNode>) -> bool {
+    forall |prior:Seq<u64>,rows:Seq<Row>,trace:Seq<graph::Observation>,out:Seq<u64>|
+        #[trigger] parsed(src,src.len() as int,prior,rows)
+        && #[trigger] full_trace(render::canonical_statements(nodes),trace,out) ==> {
+            &&& out==prior && trace.len()==rows.len()
+            &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] confirms(t,i,rows[i],trace[i])
+        }
+}
+
+pub open spec fn paired_execution(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,
+    program:Seq<u8>,reference:Seq<u8>,n:usize) -> bool {
+    exists |t:text::Expected,nodes:Seq<RawNode>| {
+        &&& #[trigger] received(t,src,target,mmb,n)
+        &&& #[trigger] emitted(program,reference,nodes)
+        &&& trace_rows(t,src,nodes)
+        &&& forall |prior:Seq<u64>,rows:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rows)
+            ==> rows.len()==n && translation(program,reference,prior,rows,nodes)
+    }
+}
+
+proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,n:usize)
+    requires certified(src,target,mmb,n), rust_bound(src,program,reference,n),
+    ensures paired_execution(src,target,mmb,program,reference,n),
+{
+    let t=choose |t:text::Expected| #[trigger] received(t,src,target,mmb,n) && exact_rows(t,src,n);
+    let nodes=choose |nodes:Seq<RawNode>| {
+        &&& #[trigger] emitted(program,reference,nodes)
+        &&& forall |prior:Seq<u64>,rows:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rows)
+            ==> rows.len()==n && translation(program,reference,prior,rows,nodes)
+    };
+    assert forall |prior:Seq<u64>,rows:Seq<Row>,trace:Seq<graph::Observation>,out:Seq<u64>|
+        #[trigger] parsed(src,src.len() as int,prior,rows)
+        && #[trigger] full_trace(render::canonical_statements(nodes),trace,out) implies ({
+            &&& out==prior && trace.len()==rows.len()
+            &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] confirms(t,i,rows[i],trace[i])
+        }) by {
+        assert(translation(program,reference,prior,rows,nodes));
+        assert(trace==events(rows));
+        let qs=choose |qs:Seq<Question>| {
+            &&& qs.len()==n
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i]) && arithmetic(t,i,qs[i])
+        };
+        assert forall |i:int| 0<=i<rows.len() implies #[trigger] confirms(t,i,rows[i],trace[i]) by {
+            parsed_row(src,src.len() as int,prior,rows,i);
+            let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rows[i]);
+            assert(denotes(s,prior.take(i),rows[i]));
+            assert(same_row(rows[i],qs[i]));
+            assert(trace[i]==event(rows[i]));
+        }
+    }
+    assert(trace_rows(t,src,nodes));
+}
+
 proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:usize,nodes:Seq<RawNode>)
-    requires rows.len()==n,nodes.len()==rows.len(),emitted(program,reference,nodes),
+    requires 0<rows.len()==n,nodes.len()==rows.len(),emitted(program,reference,nodes),
         forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i]),
         exists |prior:Seq<u64>| #[trigger] parsed(src,src.len() as int,prior,rows),
     ensures rust_bound(src,program,reference,n),
@@ -708,12 +894,13 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
             call_inputs(rs[i],prior,i,nodes[i]);
             assert(render::canonical_statements(nodes)[i]==graph::statement(nodes[i],i));
         }
+        complete_calls(src,rs,prior,nodes);
         assert(translation(program,reference,prior,rs,nodes));
     }
 }
 }
 
-// verus-boundary 9b6de34a49bb761ae2b9e724c85691d8ec6a63528fc8dcaba80f86d83aefaed7 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 2ac6b7f6eb2abbf3388e0ef88e78e23bd61c2189baed6067f6bd23d66afef846 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -785,11 +972,16 @@ pub fn verify(
         assert(joined(genesis@,source@,target@,mmb@,verdict.unwrap()));
         if reference::established(genesis@) {
             from_joined(genesis@,source@,target@,mmb@,verdict.unwrap());
+            if let Some((program,reference))=rust {
+                pair_trace(source@,target@,mmb@,program@,reference@,rows.len());
+            }
         }
         assert(out.is_ok() ==> {
             &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
             &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap())
             &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
+            &&& rust.is_some() && reference::established(genesis@) ==>
+                paired_execution(source@,target@,mmb@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
         });
     }
     out

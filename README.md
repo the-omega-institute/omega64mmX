@@ -365,6 +365,18 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
+For the three supported arithmetic operations, `exact_execution` derives
+each row guard and a full trace from the parsed operands and wrapping
+equations. The language library's `checked_trace` and `graph_equivalence`
+show that the expected sequence is a run and every complete normal run
+has those arguments and results in order. A truncated prefix cannot be
+a full run. With the same-build reference premise, `paired_execution`
+matches every complete run to a single accepted layout for this target
+and proof. Each event has the requested operands and result, including
+the reversed position of the input for subtraction from zero.
+This concerns the straight-line statement semantics. Ordered
+rules, natural termination and the Euclidean clock have separate obligations.
+
 The receiver checks the Rust file without executing it.
 The assertion covers the adapter's successful return. It does not certify
 the Rust compiler, printing, or execution of the full runtime.
