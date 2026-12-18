@@ -752,3 +752,60 @@ fn shifts_preserve_masked_input_bits_and_distance_edges() {
         }
     }
 }
+
+#[test]
+fn planes_and_no11_cover_every_address() {
+    use omega64mmx_core::arithmetic_source::parse;
+    let mut valid = 0;
+    for x in 0..64u64 {
+        for y in 0..64u64 {
+            let src = format!("plane {x} {y} 0");
+            let rows = parse(src.as_bytes());
+            if y & !x != 0 {
+                assert!(rows.is_err(), "{src}");
+                continue;
+            }
+            valid += 1;
+            let out = rows.unwrap()[0].result;
+            for i in 0..64u64 {
+                assert_eq!(out >> i & 1, u64::from(i & x == y), "{src}, {i}");
+            }
+        }
+    }
+    assert_eq!(valid, 729);
+    let rows = parse(b"plane 61 40 0\nno11 0 0 0\nmeet $0 $1 0\nshr $2 42 0").unwrap();
+    for i in 0..64u64 {
+        let free = (0..5).all(|j| i >> j & 3 != 3);
+        assert_eq!(rows[1].result >> i & 1, u64::from(free));
+    }
+    assert_eq!(rows[1].result >> 12 & 1, 0);
+    assert_eq!(rows[2].result, (1 << 40) | (1 << 42));
+    assert_eq!(rows[3].result, 1);
+    for bad in ["plane 64 0 0", "plane 63 64 0", "plane 0 0 1", "no11 1 0 0",
+                "no11 0 1 0", "no11 0 0 1", "plus 0 0 0\nno11 $0 0 0",
+                "plus 0 0 0\nno11 0 $0 0", "plus 0 0 0\nno11 0 0 $0"] {
+        assert!(parse(bad.as_bytes()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn both_address_constructions_keep_the_direction_condition() {
+    use omega64mmx_core::arithmetic_source::parse;
+    let a = b"plane 1 0 0\nplane 2 2 0\nplane 4 0 0\nplane 8 8 0\n\
+              plane 16 0 0\nplane 32 32 0\nmeet $0 $2 0\nmeet $6 $4 0\n\
+              meet $1 $3 0\nmeet $8 $5 0\nmeet $7 $9 0";
+    let b = b"plane 9 1 0\nplane 9 8 0\nor $0 $1 0\n\
+              plane 18 2 0\nplane 18 16 0\nor $3 $4 0\n\
+              plane 36 4 0\nplane 36 32 0\nor $6 $7 0\n\
+              meet $2 $5 0\nmeet $9 $8 0\nno11 0 0 0\nmeet $10 $11 0\n\
+              plane 32 32 0\nmeet $12 $13 0\nplane 32 0 0\nmeet $12 $15 0";
+    let first = parse(a).unwrap();
+    let second = parse(b).unwrap();
+    assert_eq!(first[10].result, 1 << 42);
+    assert_eq!(second[12].result, (1 << 21) | (1 << 42));
+    assert_eq!(second[14].result, 1 << 42);
+    assert_eq!(second[16].result, 1 << 21);
+    for i in 0..64 {
+        assert_eq!((second[10].result >> i) & 1, u64::from(i / 8 + i % 8 == 7));
+    }
+}
