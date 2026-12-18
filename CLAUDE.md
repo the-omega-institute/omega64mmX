@@ -216,5 +216,42 @@ Clean promptly and preserve work. Use the host’s registered lifecycle entry to
 
 ## Project instructions
 
-<!-- Add project-specific instructions here. -->
+### Omega64 independent acceptance
+
+Follow the [Omega64 architecture](https://github.com/the-omega-institute/omega64mm0/blob/dev/CLAUDE.md#omega64-architecture).
+Keep this agreement local to Omega64. Change it only on explicit owner
+instruction. Use the exact native 64-bit `genesis.mm0` fixed by omega64mm0.
+Keep trials against candidates distinct from acceptance of a frozen version.
+The compiler in omega64lang owns generation from `.o64`. Do not patch
+its Rust, MM0 claims or proof scripts to obtain a passing run.
+
+```text
+Independent .o64 and requirements --> expected rows, guards, references and trace
+Compiler .mm0 --> check fixed prefix, premises and every row against that request
+Same .mm0 + .mmb from .mm1 --> independent proof checks
+Generated .rs + .nodes --> check source binding, compile and compare actual trace
+Any mismatch or missing evidence --> leave the affected claim unverified
+```
+
+Bind both paths to the same original source and generation. Check operand
+order, literal versus reference, exact prior row, intermediate steps,
+all result bits and the allowed premises. A valid proof of 42 + 0 can
+share its MMB with a proposed proof of 6 times 7. Reject a substituted
+question even when the numeric answer matches. A checked final addition
+leaves the origin of both partial products to be proved. Report MM0
+expansion, Verus results, execution, bootstrap identity and independent
+delivery separately. Keep [all acceptance criteria](https://github.com/the-omega-institute/omega64mmX/issues/42)
+open wherever evidence is missing.
+
+### Stage delivery
+
+Define the stage outcome and its original acceptance criteria in the
+owning issue before implementation. Push intermediate commits to the
+stage's integration branch and validate the pinned changes locally.
+Keep failures and partial results on that branch. Open a merge PR for
+the complete stage only after the local evidence covers its agreed
+scope. Run the required CI for that candidate, merge the stage and
+verify the landed tree and actual consumers. Never turn a partial
+result into a completed stage by narrowing its scope. A stage merge
+does not authorize a kernel freeze or release.
 
