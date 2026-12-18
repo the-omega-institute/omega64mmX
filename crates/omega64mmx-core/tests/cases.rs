@@ -961,3 +961,33 @@ fn crt_recovers_three_residues_and_retains_every_reference() {
         assert!(parse(bad.as_bytes()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn hamilton_order_conjugation_and_signed_extremes() {
+    use omega64mmx_core::arithmetic_source::parse;
+    let words = [0, 1, 1 << 16, 1 << 32, 1 << 48, u64::MAX,
+        0x8000800080008000, 0x7fff7fff7fff7fff, 0x80007fff0001ffff];
+    for x in words {
+        for y in words {
+            for op in ["dot", "spin", "mulq"] {
+                let expected = product(x, y, op != "mulq");
+                for (z, value) in expected.iter().enumerate() {
+                    let src = format!("{op} {x} {y} {z}");
+                    let rows = parse(src.as_bytes());
+                    if op == "dot" && z != 0 {
+                        assert!(rows.is_err(), "{src}");
+                    } else {
+                        assert_eq!(rows.unwrap()[0].result as i64 as i128, *value, "{src}");
+                    }
+                }
+            }
+        }
+    }
+    let src = b"plus 3 0 0\nmulq 0x100000000 0x10000 $0\nmulq 0x10000 0x100000000 $0\nspin 0x100000000 0x10000 $0";
+    let rows = parse(src).unwrap();
+    assert_eq!([rows[1].result, rows[2].result, rows[3].result], [1, u64::MAX, u64::MAX]);
+    for bad in ["plus 0 0 0\ndot 0 0 $0", "spin 0 0 4", "mulq 0 0 4",
+                "plus 4 0 0\nmulq 0 0 $0", "spin 0 0 $0"] {
+        assert!(parse(bad.as_bytes()).is_err(), "{bad}");
+    }
+}

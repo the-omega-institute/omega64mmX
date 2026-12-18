@@ -66,7 +66,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary 80f59b3eb6d5b6c9c9dfb7ac74b8db7d6548ad634dad4b31b586f00dbca1e80d 显示已证解析器的物理行号及拒绝原因。
+// verus-boundary c87a049c92e3b2fdeed9365d8b7aef3d83cd1dd393b0497090f22e73077b9a2a 显示已证解析器的物理行号及拒绝原因。
 fn source_error(Error { line, problem }: Error) -> String {
     match problem {
         Problem::Empty => "receiver source has no arithmetic rows".into(),
@@ -77,6 +77,7 @@ fn source_error(Error { line, problem }: Error) -> String {
         Problem::Reference(slot) => format!("invalid receiver reference at operand {slot} on line {line}"),
         Problem::Extra => format!("extra receiver operand on line {line}"),
         Problem::Padding => format!("receiver operand 3 must be literal zero on line {line}"),
+        Problem::ComponentDomain => format!("invalid component on line {line}"),
         Problem::CrtDomain => format!("invalid CRT residues on line {line}"),
         Problem::TickDomain => format!("zero tick divisor on line {line}"),
         Problem::DivisionDomain => format!("invalid division operand on line {line}"),
@@ -415,6 +416,34 @@ fn crt_rust_binding_checks_the_name_and_the_third_reference() {
     assert!(matches!(check(&rust), Err(joint::Failure::Proof(_))));
     for altered in [rust.replace("\"crt\"", "\"rem\""), rust.replace(",v0)", ",0u64)")] {
         assert!(matches!(check(&altered), Err(joint::Failure::Rust(ProgramError::Body(..)))));
+    }
+}
+
+#[test]
+fn signed_zero_is_scalar_but_not_a_crt_residue() {
+    use omega64lang_core::business_graph::{ViewError, ViewProblem};
+    use omega64mm0_core::GENESIS;
+    let board = " ok".repeat(64);
+    let witness = " ( sum000 ok bad )".repeat(64);
+    for (source, tag, kind) in [
+        ("dot 0 0 0\ntimes $0 0 0", "row1op23ref1x0y0z0", "add"),
+        ("dot 0 0 0\ncrt 0 0 $0", "row1op13ref4x0y0z0", "sub"),
+    ] {
+        let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+        for (name, op) in [("row0op9ref0x0y0z0", "add"), (tag, kind)] {
+            let sound = format!(" ( {op}000 ok bad bad bad )").repeat(64);
+            writeln!(target, "theorem {name}_witness: $ board{board} $ > $ board{witness} $;").unwrap();
+            writeln!(target, "theorem {name}_sound: $ board{board} $ > $ board{sound} $;").unwrap();
+        }
+        assert_eq!(check_o64(GENESIS, source, target.as_bytes()), Ok(2));
+        let result = joint::verify(GENESIS, source.as_bytes(), target.as_bytes(), b"", None);
+        if kind == "add" {
+            assert!(matches!(result, Err(joint::Failure::Proof(_))));
+        } else {
+            assert!(matches!(result, Err(joint::Failure::Layout(ViewError {
+                row: 1, problem: ViewProblem::Layout(3),
+            }))));
+        }
     }
 }
 
