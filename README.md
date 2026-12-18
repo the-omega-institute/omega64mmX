@@ -117,13 +117,13 @@ replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
 independent Rust replay of these concrete inputs.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/45483db40f2be6af333b7f319c5d551106be78be/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/45483db40f2be6af333b7f319c5d551106be78be/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
@@ -136,8 +136,11 @@ reference and reports the first incompatible slot. It also reconstructs the runt
 row wrapper, then compares it with both the generated Rust and the verified
 implementation. A second read of the source and goal bytes binds unique nodes
 and observations to execution for a fixed mnemonic table. The production
-[business verdict](https://github.com/the-omega-institute/omega64lang/blob/45483db40f2be6af333b7f319c5d551106be78be/crates/omega64lang-core/src/business_verdict.rs)
-establishes that a complete normal trace exists and that every complete normal
+[business verdict](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/business_verdict.rs)
+accepts exactly when the source and goals parse, the graph is closed,
+the operand layouts agree, the reference has a unique entry, and the Rust
+bytes equal its prefix followed by the canonical statements. On success
+a complete normal trace exists and every complete normal
 trace of the decoded entry agrees with the goals row by row. Equivalence to the
 frozen parser, compilation of all valid inputs, runtime reconstruction and
 extraction, printing and external tools remain outside that proof.
