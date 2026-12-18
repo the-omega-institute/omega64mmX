@@ -1299,6 +1299,28 @@ fn component_word(x: u64, y: u64, z: u64, c: bool) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires divides(op,x,y),
+    ensures out as int == division_value(op,x,y),
+))]
+fn division_word(op: GraphOp, x: u64, y: u64) -> u64 {
+    let (a, b) = division_parts(op, x, y);
+    #[cfg(verus_keep_ghost)]
+    proof! { division_columns(op,x,y); }
+    if matches!(op, GraphOp::Quot | GraphOp::Div) { a + b } else { a - b }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires crt_domain(x,y,z),
+    ensures out as int == crt_sum(x,y,z)%60,
+))]
+fn crt_word(x: u64, y: u64, z: u64) -> u64 {
+    let (a, b) = crt_parts(x, y, z);
+    #[cfg(verus_keep_ghost)]
+    proof! { crt_columns(x,y,z); }
+    a - b
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires in_domain(op,left,right,third),
     ensures out as int == computed(op,operation,left,right,third),
 ))]
@@ -1309,20 +1331,11 @@ fn compute(op: GraphOp, operation: Operation, left: u64, right: u64, third: u64)
         }
         GraphOp::Step | GraphOp::Hit =>
             transition_word(matches!(op, GraphOp::Step), left, right, third),
-        GraphOp::Crt => {
-            let (a, b) = crt_parts(left, right, third);
-            #[cfg(verus_keep_ghost)]
-            proof! { crt_columns(left,right,third); }
-            a - b
-        }
+        GraphOp::Crt => crt_word(left, right, third),
         GraphOp::Times => left.wrapping_mul(right),
         GraphOp::Tick => clock(left, right),
-        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
-            let (a, b) = division_parts(op, left, right);
-            #[cfg(verus_keep_ghost)]
-            proof! { division_columns(op,left,right); }
-            if matches!(op, GraphOp::Quot | GraphOp::Div) { a + b } else { a - b }
-        }
+        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod =>
+            division_word(op, left, right),
         GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => {
             let (a, b) = count_parts(op, left);
             #[cfg(verus_keep_ghost)]
