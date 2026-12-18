@@ -4,6 +4,11 @@ use alloc::vec::Vec;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
+use vstd::arithmetic::div_mod::{lemma_div_pos_is_pos, lemma_fundamental_div_mod,
+    lemma_fundamental_div_mod_converse, lemma_mod_bound};
+#[cfg(verus_keep_ghost)]
+use vstd::arithmetic::mul::{lemma_mul_nonnegative, lemma_mul_inequality, lemma_mul_is_commutative};
+#[cfg(verus_keep_ghost)]
 use vstd::bits::{lemma_nat_count_ones_bound, lemma_unsigned_int_max_is_pow2_minus_1, nat_count_ones};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +187,10 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Quot,
+    Rem,
+    Div,
+    Mod,
     Count,
     Eyes,
     Shell,
@@ -278,6 +287,90 @@ pub proof fn shift_result(left: bool, x: u64, d: u32)
         assert((((x >> d) | (x << ((64-d) as u32))) & (u64::MAX >> d)) == x >> d)
             by(bit_vector) requires 0<d<64;
     }
+}
+
+pub open spec fn division_op(op:GraphOp)->bool {
+    matches!(op,GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod)
+}
+
+pub open spec fn positive(op:GraphOp)->bool {
+    op==GraphOp::Quot || op==GraphOp::Rem
+}
+
+pub open spec fn quotient_op(op:GraphOp)->bool {
+    op==GraphOp::Quot || op==GraphOp::Div
+}
+
+pub open spec fn divides(op:GraphOp,x:u64,y:u64)->bool {
+    division_op(op) && y>0 && (!positive(op) || x>0)
+}
+
+pub open spec fn division_kind(op:GraphOp)->Operation {
+    if quotient_op(op) {Operation::Add} else {Operation::Sub}
+}
+
+pub open spec fn division_value(op:GraphOp,x:u64,y:u64)->int {
+    let offset=positive(op) as int;
+    let t=x-offset;
+    if quotient_op(op) {t/(y as int)} else {t%(y as int)+offset}
+}
+
+pub open spec fn division_inputs(op:GraphOp,x:u64,y:u64)->(u64,u64) {
+    let t=x-(positive(op) as int);
+    let d=y as int;
+    if quotient_op(op) {
+        ((2*((t/2)/d)) as u64, (2*((t/2)%d)+t%2>=d) as u64)
+    } else {(x,((t/d)*d) as u64)}
+}
+
+proof fn quotient_limits(t:int,y:int)
+    requires 0<=t, 0<y,
+    ensures 0<=t/y<=t,0<=(t/y)*y<=t,0<=t%y<y,t==(t/y)*y+t%y,
+{
+    lemma_fundamental_div_mod(t,y);
+    lemma_mod_bound(t,y);
+    lemma_div_pos_is_pos(t,y);
+    lemma_mul_nonnegative(t/y,y);
+    lemma_mul_inequality(1,y,t/y);
+    lemma_mul_is_commutative(t/y,y);
+}
+
+proof fn halve_quotient(t:int,y:int)
+    requires 0<=t, 0<y,
+    ensures ({
+        let lo=2*((t/2)%y)+t%2;
+        let hi=2*((t/2)/y);
+        &&& 0<=hi<=t && 0<=lo<=t
+        &&& t/y==hi+(if lo>=y {1int} else {0int})
+    }),
+{
+    quotient_limits(t,2);
+    let h=t/2;
+    quotient_limits(h,y);
+    let lo=2*(h%y)+t%2;
+    let hi=2*(h/y);
+    assert(t==hi*y+lo) by(nonlinear_arith)
+        requires t==h*2+t%2,h==(h/y)*y+h%y,lo==2*(h%y)+t%2,hi==2*(h/y);
+    if lo>=y {
+        assert(t==(hi+1)*y+(lo-y)) by(nonlinear_arith) requires t==hi*y+lo;
+        lemma_fundamental_div_mod_converse(t,y,hi+1,lo-y);
+    } else {
+        lemma_fundamental_div_mod_converse(t,y,hi,lo);
+    }
+}
+
+pub proof fn division_columns(op:GraphOp,x:u64,y:u64)
+    requires divides(op,x,y),
+    ensures ({
+        let (a,b)=division_inputs(op,x,y);
+        let total=if quotient_op(op) {a+b} else {a-b};
+        &&& total==division_value(op,x,y)
+        &&& 0<=total<=x
+    }),
+{
+    let t=x-(positive(op) as int);
+    quotient_limits(t,y as int);
+    if quotient_op(op) {halve_quotient(t,y as int);}
 }
 
 pub open spec fn count_op(op:GraphOp) -> bool {
@@ -551,6 +644,7 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
 
 pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
     match op {
+        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => division_value(op,x,y),
         GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => count_value(op,x),
         GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
             field_value(op,x,y) as int,
@@ -574,6 +668,9 @@ pub open spec fn graph_value(
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod =>
+                if divides(op,x_value,y_value) { Some((division_kind(op),x_value,y_value)) }
+                else { None },
             GraphOp::Count | GraphOp::Eyes | GraphOp::Shell =>
                 if count_domain(op,x_value) && y==Operand::Literal(0) {
                     Some((count_kind(op),x_value,0))
@@ -680,6 +777,24 @@ pub fn matrix_parts(op: GraphOp, x: u64) -> (u64, u64) {
     }
 }
 
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    requires divides(op,x,y),
+    ensures out==division_inputs(op,x,y),
+))]
+pub fn division_parts(op: GraphOp, x: u64, y: u64) -> (u64, u64) {
+    let t = if matches!(op, GraphOp::Quot | GraphOp::Rem) { x - 1 } else { x };
+    if matches!(op, GraphOp::Quot | GraphOp::Div) {
+        #[cfg(verus_keep_ghost)]
+        proof! { halve_quotient(t as int,y as int); }
+        let half = t / 2;
+        (2 * (half / y), (2 * (half % y) + t % 2 >= y) as u64)
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! { quotient_limits(t as int,y as int); }
+        (x, (t / y) * y)
+    }
+}
+
 #[cfg_attr(verus_keep_ghost,verus_spec(n =>
     ensures n as nat == nat_count_ones(w as nat), n<=64,
 ))]
@@ -743,6 +858,17 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
+            if y_value == 0 || matches!(op, GraphOp::Quot | GraphOp::Rem) && x_value == 0 {
+                return None;
+            }
+            let kind = if matches!(op, GraphOp::Quot | GraphOp::Div) {
+                Operation::Add
+            } else {
+                Operation::Sub
+            };
+            (kind, x_value, y_value)
+        }
         GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => {
             if !matches!(y, Operand::Literal(0)) || matches!(op, GraphOp::Shell) && x_value >= 64 {
                 return None;
@@ -781,6 +907,12 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg => return None,
     };
     let result = match op {
+        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
+            let (a, b) = division_parts(op, left, right);
+            #[cfg(verus_keep_ghost)]
+            proof! { division_columns(op,left,right); }
+            if matches!(op, GraphOp::Quot | GraphOp::Div) { a + b } else { a - b }
+        }
         GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => {
             let (a, b) = count_parts(op, left);
             #[cfg(verus_keep_ghost)]
@@ -1263,6 +1395,10 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Quot=>seq![49u8,49u8],
+        GraphOp::Rem=>seq![49u8,50u8],
+        GraphOp::Div=>seq![51u8,48u8],
+        GraphOp::Mod=>seq![51u8,49u8],
         GraphOp::Count=>seq![52u8],
         GraphOp::Eyes=>seq![54u8],
         GraphOp::Shell=>seq![49u8,55u8],
@@ -1416,6 +1552,10 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Quot => out.extend_from_slice(&[b'1', b'1']),
+        GraphOp::Rem => out.extend_from_slice(&[b'1', b'2']),
+        GraphOp::Div => out.extend_from_slice(&[b'3', b'0']),
+        GraphOp::Mod => out.extend_from_slice(&[b'3', b'1']),
         GraphOp::Count => out.extend_from_slice(&[b'4']),
         GraphOp::Eyes => out.extend_from_slice(&[b'6']),
         GraphOp::Shell => out.extend_from_slice(&[b'1', b'7']),
