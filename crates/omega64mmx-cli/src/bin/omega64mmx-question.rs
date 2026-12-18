@@ -394,6 +394,31 @@ fn rust_binding_preserves_edges_and_checks_the_entire_file() {
 }
 
 #[test]
+fn crt_rust_binding_checks_the_name_and_the_third_reference() {
+    use omega64lang_core::business_render::ProgramError;
+    use omega64mm0_core::GENESIS;
+    let source = b"plus 0 0 0\ncrt 0 0 $0";
+    let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+    let board = " ok".repeat(64);
+    let witness = " ( sum000 ok bad )".repeat(64);
+    for (name, op) in [("row0op22ref0x0y0z0", "add"), ("row1op13ref4x0y0z0", "sub")] {
+        let sound = format!(" ( {op}000 ok bad bad bad )").repeat(64);
+        writeln!(target, "theorem {name}_witness: $ board{board} $ > $ board{witness} $;").unwrap();
+        writeln!(target, "theorem {name}_sound: $ board{board} $ > $ board{sound} $;").unwrap();
+    }
+    let reference = omega64lang_core::business_runtime::proved_prefix().unwrap() + "fn main(){\n";
+    let rust = reference.clone() + "let v0=m_row(\"plus\",0,22,0u64,0u64,0u64);\n\
+        let v1=m_row(\"crt\",1,13,0u64,0u64,v0);\n}\n";
+    let check = |p: &str| joint::verify(
+        GENESIS, source, target.as_bytes(), b"", Some((p.as_bytes(), reference.as_bytes())),
+    );
+    assert!(matches!(check(&rust), Err(joint::Failure::Proof(_))));
+    for altered in [rust.replace("\"crt\"", "\"rem\""), rust.replace(",v0)", ",0u64)")] {
+        assert!(matches!(check(&altered), Err(joint::Failure::Rust(ProgramError::Body(..)))));
+    }
+}
+
+#[test]
 fn meet_rejects_word_references_even_when_all_values_are_zero() {
     use omega64lang_core::business_graph::{ViewError, ViewProblem};
     use omega64mm0_core::GENESIS;

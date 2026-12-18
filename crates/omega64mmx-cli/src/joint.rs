@@ -1172,6 +1172,7 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[12]==seq![99u8,114u8,116u8]
         &&& names[13]==seq![116u8,105u8,99u8,107u8]
         &&& names[22]==seq![116u8,105u8,109u8,101u8,115u8]
         &&& names[10]==seq![113u8,117u8,111u8,116u8]
@@ -1506,7 +1507,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 3c4374c9c56df9a203eda6fafe7bf84a4c44ddef78d6d4dc0ad57cf2a5d45216 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 74a7255a0f4fa4c4531e252a58bb28a80aa86ef1cb5266ea262c463c46447c9c 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1570,6 +1571,7 @@ pub fn verify(
     };
     if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[12] = &[b'c', b'r', b't'];
         names[13] = &[b't', b'i', b'c', b'k'];
         names[22] = &[b't', b'i', b'm', b'e', b's'];
         names[10] = &[b'q', b'u', b'o', b't'];
@@ -1607,6 +1609,7 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[12],seq![99u8,114u8,116u8]));
             assert(ext_equal(table[13],seq![116u8,105u8,99u8,107u8]));
             assert(ext_equal(table[22],seq![116u8,105u8,109u8,101u8,115u8]));
             assert(ext_equal(table[10],seq![113u8,117u8,111u8,116u8]));
