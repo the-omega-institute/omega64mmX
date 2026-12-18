@@ -17,6 +17,8 @@ For a local trial with a supplied delivery, run `sh replay.sh --bootstrap B1_DEL
 The result saves both bundles, process records and verdicts. Its receipt records
 the trial and both cross-generation rejections. The standard export records the
 language commit acquired by the production entry point.
+The bootstrap provenance has three lines for the compiler source digest, seed
+digest and exact rustc version. The source digest is fixed by the receiver.
 
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 After B and C pass, this publishes C. Obtain this checkout and its
@@ -38,7 +40,7 @@ Links, missing or extra members, wrong versions and changed bytes fail replay.
 
 | Original members | Current evidence and consumer |
 | --- | --- |
-| versions (1) | versions records both kernel roles, language, MM0 reference and generation. The trial also records each executable digest. |
+| versions (1) | versions records the pure kernel, language, MM0 reference and generation. The trial also records each executable digest. |
 | program.rs, program.nodes, actual (3) | Same paths. Check the original goals, raw edges, emitted bytes, clock remainders and all observations. |
 | program.mm0, program.mm1, program.mmb, program.o64p (4) | The MM0, MM1 and MMB triplet covers 75 witness/sound pairs. The receiver checks the source and Rust against the same target. The language auditor separately checks the closed calculation. |
 | trajectory (1) | The independently computed index and final unsuccessful scan must match. |
@@ -55,9 +57,11 @@ Wrong graph, changed output, proof failure or missing evidence --> reject
 
 Each MM0 conversion assumes a board of 64 literal ok entries. The kernel
 candidate checks only MM0 and MMB under the selected genesis. The receiver
-chooses the original question. The language auditor and bootstrap still
-depend on frozen K5 for closed calculations. Replacing this last dependency
-with equally strong evidence remains open under [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
+chooses the original question. The language auditor and bootstrap use the
+language repository's own closed-calculation checks. The frozen K5 relation
+is retained there as a mathematical specification, with historical comparisons
+in a separate test workspace. Remaining proof and adoption obligations are
+tracked by [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
 
 ## What a successful replay establishes
 
@@ -113,18 +117,18 @@ replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
 independent Rust replay of these concrete inputs.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/94a53a47708b70ddae94f38246951d3612bbc4a2/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/3003747dcd4f75d1c64919d5285f39664bef9a6b/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/94a53a47708b70ddae94f38246951d3612bbc4a2/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/3003747dcd4f75d1c64919d5285f39664bef9a6b/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
 row count, operation codes and literal or reference operands in all three
-slots. After the frozen K5 check, the receiver independently verifies the
+slots. After the language's closure check, the receiver independently verifies the
 projected graph and goals using the generated guard, arity and evaluator.
 The proof shows this check accepts exactly closed graphs and constructs
 the numeric trace from the checked operands. The auditor checks the layout of each
@@ -137,7 +141,7 @@ extraction, printing and external tools remain outside that proof.
 For a successful
 ranked step the local core proves the six lane equations, header preservation
 and strict decrease of their sum. A miss decreases the remaining scan length.
-The independent replay and frozen checks bind this measure to the actual trace.
+The independent replay and closure checks bind this measure to the actual trace.
 
 ## Two selectors for 42
 

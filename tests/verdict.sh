@@ -175,20 +175,43 @@ rewire_cases sample check_case
         if delivery_manifest | bootstrap_manifest; then exit 1; fi
     done
     extra=
-    kernel=production-kernel
-    bootstrap_kernel=independent-bootstrap-kernel
-    tag=285211a729b2eb6c3c6dc62510348105273ae7ab
+    source_hash=$hash
+    seed_hash=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+    rust_version='rustc 1.100.1 (20ddd0171 2026-11-25)'
     provenance() {
-        printf 'kernel %s\ntag %s\nsource %s\nseed %s\nrustc 1.100.1\n' "$1" "$tag" "$hash" "$hash"
+        printf 'source %s\nseed %s\nrustc %s\n' "$1" "$2" "$3"
     }
-    provenance "$bootstrap_kernel" | bootstrap_provenance "$hash" 'rustc 1.100.1'
-    if provenance "$kernel" | bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
-    if provenance stale | bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
-    if provenance "$bootstrap_kernel" | bootstrap_provenance "$hash" 'rustc 1.100.2'; then exit 1; fi
-    if { provenance "$bootstrap_kernel"; printf 'tag %s\n' "$tag"; } |
-        bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
-    if { provenance "$bootstrap_kernel"; printf 'compiler malicious\n'; } |
-        bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
+    expected_provenance=$(provenance "$source_hash" "$seed_hash" "$rust_version")
+    canonical=$(provenance "$source_hash" "$seed_hash" "$rust_version" |
+        bootstrap_provenance "$source_hash" "$rust_version")
+    [ "$canonical" = "$expected_provenance" ] || exit 1
+    for bad_source in "$seed_hash" stale "$source_hash " ""; do
+        if provenance "$bad_source" "$seed_hash" "$rust_version" |
+            bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    done
+    for bad_seed in '' not-a-digest "$seed_hash " F$seed_hash; do
+        if provenance "$source_hash" "$bad_seed" "$rust_version" |
+            bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    done
+    for wrong_version in 'rustc 1.100.2' '1.100.1 (20ddd0171 2026-11-25)' "$rust_version "; do
+        if provenance "$source_hash" "$seed_hash" "$wrong_version" |
+            bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    done
+    for extra_line in "source $source_hash" "seed $seed_hash" "rustc $rust_version" \
+        'kernel obsolete' 'tag obsolete' 'compiler malicious' ''; do
+        if { provenance "$source_hash" "$seed_hash" "$rust_version"; printf '%s\n' "$extra_line"; } |
+            bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    done
+    if { printf 'kernel obsolete\ntag obsolete\n'; provenance "$source_hash" "$seed_hash" "$rust_version"; } |
+        bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    if printf 'seed %s\nsource %s\nrustc %s\n' "$seed_hash" "$source_hash" "$rust_version" |
+        bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    if printf 'source %s\nseed %s\n' "$source_hash" "$seed_hash" |
+        bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    if printf 'source %s\nseed %s\nrustc %s' "$source_hash" "$seed_hash" "$rust_version" |
+        bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
+    if { provenance "$source_hash" "$seed_hash" "$rust_version"; printf 'extra'; } |
+        bootstrap_provenance "$source_hash" "$rust_version"; then exit 1; fi
     hash=not-a-digest
     if delivery_manifest | bootstrap_manifest; then exit 1; fi
 
