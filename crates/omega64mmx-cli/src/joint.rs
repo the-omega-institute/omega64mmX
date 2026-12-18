@@ -12,6 +12,8 @@ use omega64mmx_core::arithmetic_source::{parsed_row,denotes,instruction_names,na
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::claims;
 #[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{transition,transition_value,transition_domain,transition_inputs,transition_columns};
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{component,component_term,component_columns,component_inputs,hamilton};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{crt_domain,crt_sum,crt_columns,crt_inputs};
@@ -804,6 +806,36 @@ proof fn same_ticks(x:u64,y:u64)
     if y>0 {same_ticks(y,(x%y) as u64);}
 }
 
+pub open spec fn transition_result(q:Question,step:bool,x:u64,y:u64,z:u64)->bool {
+    let g=graph::io(if step {7u64} else {8u64},x,y,z,q.result);
+    &&& transition_domain(x,y,z)
+    &&& q.op==if step {Operation::Add} else {Operation::And}
+    &&& (q.left,q.right)==transition_inputs(step,x,y,z)
+    &&& q.result==transition_value(step,x,y,z)
+    &&& graph::transition_lane_domain(g) && graph::transition_lanes(g)
+}
+
+pub proof fn lane_call(g:graph::Observation)
+    requires g.op==7 || g.op==8,transition_domain(g.x,g.y,g.z),
+        g.out==transition_value(g.op==7,g.x,g.y,g.z),
+    ensures graph::transition_value(0,g.x,g.y,g.z)==1,
+        graph::transition_value(g.op,g.x,g.y,g.z)==g.out,
+        graph::transition_lane_domain(g),graph::transition_lanes(g),
+{
+    graph::transition_lane_equivalence(g);
+}
+
+pub proof fn checked_transition(t:text::Expected,k:int,q:Question,step:bool,x:u64,y:u64,z:u64)
+    requires arithmetic(t,k,q),transition_domain(x,y,z),
+        q.op==if step {Operation::Add} else {Operation::And},
+        (q.left,q.right)==transition_inputs(step,x,y,z),
+    ensures transition_result(q,step,x,y,z),
+{
+    transition_columns(step,x,y,z);
+    if step {wrapped_arithmetic(t,k,q);} else {checked_logic(t,k,q);}
+    lane_call(graph::io(if step {7u64} else {8u64},x,y,z,q.result));
+}
+
 pub open spec fn component_result(q:Question,x:u64,y:u64,z:u64,c:bool)->bool {
     &&& z<4 && q.op==Operation::Add
     &&& (q.left,q.right)==component_inputs(x,y,z,c)
@@ -907,6 +939,7 @@ pub proof fn checked_field(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64,y:
 pub open spec fn row_wiring(r:Row,q:Question)->bool {
     &&& shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
     &&& r.original==GraphOp::Times ==> multiplied(q,r.left,r.right)
+    &&& transition(r.original) ==> transition_result(q,r.original==GraphOp::Step,r.left,r.right,r.third)
     &&& component(r.original) ==> component_result(q,r.left,r.right,r.third,r.original!=GraphOp::Mulq)
     &&& r.original==GraphOp::Crt ==> reconstructed(q,r.left,r.right,r.third)
     &&& r.original==GraphOp::Tick ==> ticked(q,r.left,r.right)
@@ -943,7 +976,7 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
         if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) || division_op(rs[i].original)
-            || component(rs[i].original) || rs[i].original==GraphOp::Crt || rs[i].original==GraphOp::Tick || rs[i].original==GraphOp::Times {
+            || transition(rs[i].original) || component(rs[i].original) || rs[i].original==GraphOp::Crt || rs[i].original==GraphOp::Tick || rs[i].original==GraphOp::Times {
             parsed_row(src,src.len() as int,prior,rs,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
             assert(denotes(s,prior.take(i),rs[i]));
@@ -951,6 +984,8 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
                 checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
             } else if rs[i].original==GraphOp::Times {
                 checked_product(t,i,qs[i],rs[i].left,rs[i].right);
+            } else if transition(rs[i].original) {
+                checked_transition(t,i,qs[i],rs[i].original==GraphOp::Step,rs[i].left,rs[i].right,rs[i].third);
             } else if component(rs[i].original) {
                 checked_component(t,i,qs[i],rs[i].left,rs[i].right,rs[i].third,rs[i].original!=GraphOp::Mulq);
             } else if rs[i].original==GraphOp::Crt {
@@ -969,6 +1004,15 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
                 checked_board(t,i,qs[i],rs[i].original==GraphOp::Plane,rs[i].left,rs[i].right);
             }
         }
+    }
+    assert(rs.len()==n && qs.len()==n);
+    assert(exists |questions:Seq<Question>| {
+        &&& questions.len()==n
+        &&& forall |j:int| 0<=j<n ==> #[trigger] same_row(rs[j],questions[j])
+            && arithmetic(t,j,questions[j]) && row_wiring(rs[j],questions[j])
+    }) by {
+        let witness=qs;
+        assert(witness.len()==n);
     }
 }
 
@@ -1088,6 +1132,8 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and three raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Step=>7u64,
+        GraphOp::Hit=>8u64,
         GraphOp::Dot=>9u64,
         GraphOp::Spin=>10u64,
         GraphOp::Mulq=>33u64,
@@ -1122,6 +1168,8 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Step => graph::io(7,row.left,row.right,row.third,row.result),
+        GraphOp::Hit => graph::io(8,row.left,row.right,row.third,row.result),
         GraphOp::Dot => graph::io(9,row.left,row.right,row.third,row.result),
         GraphOp::Spin => graph::io(10,row.left,row.right,row.third,row.result),
         GraphOp::Mulq => graph::io(33,row.left,row.right,row.third,row.result),
@@ -1263,13 +1311,16 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
     prior_slot(goals,prior,i,node.refs,2,node.z,g.z);
     flags(row.x,row.y,row.z,node.refs);
     assert(node.refs<8);
-    if g.op!=10 && g.op!=13 && g.op!=33 {assert(row.z==Operand::Literal(0) && node.refs<4);}
+    if g.op!=7 && g.op!=8 && g.op!=10 && g.op!=13 && g.op!=33 {assert(row.z==Operand::Literal(0) && node.refs<4);}
     if g.op==32 {
         assert(row.original==GraphOp::Neg);
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    if g.op==9 || g.op==10 || g.op==33 {
+    if g.op==7 || g.op==8 {
+        lane_call(g);
+        graph::transition_meaning(g);
+    } else if g.op==9 || g.op==10 || g.op==33 {
         component_columns(g.x,g.y,g.z,g.op!=33);
         component_call(g);
         graph::component_meaning(g);
@@ -1400,8 +1451,9 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
     exists |q:Question| {
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==row.third
-        &&& g.op!=10 && g.op!=13 && g.op!=33 ==> g.z==0
+        &&& g.op!=7 && g.op!=8 && g.op!=10 && g.op!=13 && g.op!=33 ==> g.z==0
         &&& match g.op {
+            7 | 8 => transition_result(q,g.op==7,g.x,g.y,g.z),
             9 | 10 | 33 => component_result(q,g.x,g.y,g.z,g.op!=33),
             13 => reconstructed(q,g.x,g.y,g.z),
             14 => ticked(q,g.x,g.y),
@@ -1523,7 +1575,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 02cca2b97d94ee4ce609af12e90ffe2a99726251ccd776c93aa56d5ad02505e2 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 6dacaffd396bebaec4a783ec1c2816a425d3820d102c52fb46b54980b4acefb6 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1541,6 +1593,8 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Step => 7,
+            GraphOp::Hit => 8,
             GraphOp::Dot => 9,
             GraphOp::Spin => 10,
             GraphOp::Mulq => 33,

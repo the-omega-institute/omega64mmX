@@ -991,3 +991,36 @@ fn hamilton_order_conjugation_and_signed_extremes() {
         assert!(parse(bad.as_bytes()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn transitions_reject_invalid_lanes_and_prioritize_misses() {
+    use omega64mmx_core::arithmetic_source::parse;
+    let check = |x, y, z| {
+        let src = format!("step {x} {y} {z}\nhit {x} {y} {z}");
+        if let Some((hit, next)) = prime(x, y, z) {
+            let rows = parse(src.as_bytes()).unwrap();
+            assert_eq!((rows[0].result, rows[1].result), (next, hit as u64), "{src}");
+        } else {
+            for line in src.lines() {
+                assert!(parse(line.as_bytes()).is_err(), "{line}");
+            }
+        }
+    };
+    for i in 0..6 {
+        let slot = 1u64 << (i * 10);
+        let other = 1u64 << ((i + 1) % 6 * 10);
+        for header in [0, 0xf000000000000000] {
+            for v in [0, 1, 255, 510, 511, 512, 1023] {
+                check(header + v * slot, slot, 0);
+                check(header + 511 * slot, v * slot, slot);
+                check(header + slot, slot, v * slot);
+            }
+            check(header + 511 * slot, slot, other);
+            check(header + 511 * slot, 512 * slot, other);
+        }
+    }
+    check(0, 1 << 60, 1);
+    check(0, 0, 1 << 60);
+    let rows = parse(b"step 1 2 1\nhit $0 1 2\nstep $0 $0 $0").unwrap();
+    assert_eq!((rows[0].result, rows[1].result, rows[2].result), (2, 1, 2));
+}

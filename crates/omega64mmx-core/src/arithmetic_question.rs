@@ -187,6 +187,8 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Step,
+    Hit,
     Dot,
     Spin,
     Mulq,
@@ -700,6 +702,61 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
     assert((((a&b)>>i)&1==1)==(((a>>i)&1==1) && ((b>>i)&1==1))) by(bit_vector);
 }
 
+pub open spec fn transition(op:GraphOp)->bool {op==GraphOp::Step || op==GraphOp::Hit}
+
+pub open spec fn guards()->u64 {0x0802008020080200u64}
+pub open spec fn difference(x:u64,z:u64)->u64 {
+    (x|guards()).wrapping_sub(z)
+}
+pub open spec fn fits(x:u64,z:u64)->bool {
+    difference(x,z)&guards()==guards()
+}
+pub open spec fn advanced(x:u64,y:u64,z:u64)->u64 {
+    (difference(x,z)&0xf7fdff7fdff7fdffu64).wrapping_add(y)
+}
+pub open spec fn transition_domain(x:u64,y:u64,z:u64)->bool {
+    &&& ((x&guards())|((y|z)&0xf802008020080200u64))==0
+    &&& fits(x,z) ==> advanced(x,y,z)&guards()==0
+}
+pub open spec fn transition_value(step:bool,x:u64,y:u64,z:u64)->u64 {
+    if step {
+        if fits(x,z) {advanced(x,y,z)} else {x}
+    } else {fits(x,z) as u64}
+}
+pub open spec fn transition_inputs(step:bool,x:u64,y:u64,z:u64)->(u64,u64) {
+    let d=difference(x,z);
+    if step {
+        if fits(x,z) {(x.wrapping_sub(z),y)} else {(x,0)}
+    } else {
+        (((d&0x20080200u64)==0x20080200u64) as u64,
+         ((d&0x0802008000000000u64)==0x0802008000000000u64) as u64)
+    }
+}
+pub proof fn transition_columns(step:bool,x:u64,y:u64,z:u64)
+    requires transition_domain(x,y,z),
+    ensures ({
+        let (a,b)=transition_inputs(step,x,y,z);
+        let result=transition_value(step,x,y,z);
+        if step {result==a.wrapping_add(b)}
+        else {result==a&b && a<=1 && b<=1}
+    }),
+{
+    let d=difference(x,z);
+    assert(x&0x0802008020080200u64==0) by(bit_vector)
+        requires ((x&0x0802008020080200u64)|((y|z)&0xf802008020080200u64))==0;
+    if step && fits(x,z) {
+        assert(d&0xf7fdff7fdff7fdffu64==x.wrapping_sub(z)) by(bit_vector)
+            requires x&0x0802008020080200u64==0,
+                d==(x|0x0802008020080200u64).wrapping_sub(z),
+                d&0x0802008020080200u64==0x0802008020080200u64;
+    } else if !step {
+        assert((d&0x0802008020080200u64==0x0802008020080200u64)
+            ==(d&0x20080200u64==0x20080200u64 && d&0x0802008000000000u64==0x0802008000000000u64)) by(bit_vector);
+        let (a,b)=transition_inputs(step,x,y,z);
+        assert((a&b)==if a==1 && b==1 {1u64} else {0u64}) by(bit_vector) requires a<=1,b<=1;
+    }
+}
+
 pub open spec fn component(op:GraphOp)->bool {
     op==GraphOp::Dot || op==GraphOp::Spin || op==GraphOp::Mulq
 }
@@ -797,6 +854,7 @@ pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64, z: 
     match op {
         GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq =>
             hamilton(x,y,z,op!=GraphOp::Mulq) as u64 as int,
+        GraphOp::Step | GraphOp::Hit => transition_value(op==GraphOp::Step,x,y,z) as int,
         GraphOp::Crt => crt_sum(x,y,z)%60,
         GraphOp::Tick => clock_ticks(x,y) as int,
         GraphOp::Times => (x as int*y as int)%18446744073709551616int,
@@ -822,10 +880,13 @@ pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64, z: 
 pub open spec fn graph_value(
     op: GraphOp, x: Operand, y: Operand, z: Operand, prior: Seq<u64>,
 ) -> Option<(Operation, u64, u64, u64)> {
-    if op!=GraphOp::Crt && op!=GraphOp::Spin && op!=GraphOp::Mulq && z!=Operand::Literal(0) {None} else {match (operand_value(x, prior), operand_value(y, prior), operand_value(z, prior)) {
+    if !transition(op) && op!=GraphOp::Crt && op!=GraphOp::Spin && op!=GraphOp::Mulq && z!=Operand::Literal(0) {None} else {match (operand_value(x, prior), operand_value(y, prior), operand_value(z, prior)) {
         (Some(x_value), Some(y_value), Some(z_value)) => match op {
             GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => if z_value<4 {
                 Some((Operation::Add,x_value,y_value,z_value))
+            } else {None},
+            GraphOp::Step | GraphOp::Hit => if transition_domain(x_value,y_value,z_value) {
+                Some((if op==GraphOp::Step {Operation::Add} else {Operation::And},x_value,y_value,z_value))
             } else {None},
             GraphOp::Crt => if crt_domain(x_value,y_value,z_value) {
                 Some((Operation::Sub,x_value,y_value,z_value))
@@ -1099,9 +1160,47 @@ pub fn crt_parts(x: u64, y: u64, z: u64) -> (u64, u64) {
     division_parts(GraphOp::Mod, 40 * x + 45 * y + 36 * z, 60)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
+    ensures valid==transition_domain(x,y,z),
+))]
+fn valid_transition(x: u64, y: u64, z: u64) -> bool {
+    let guard = 0x0802008020080200u64;
+    if (x & guard) | ((y | z) & 0xf802008020080200) != 0 { return false; }
+    let d = (x | guard).wrapping_sub(z);
+    // A miss precedes the overflow check in the other lanes.
+    d & guard != guard || (d & 0xf7fdff7fdff7fdff).wrapping_add(y) & guard == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out==transition_inputs(step,x,y,z),
+))]
+pub fn transition_parts(step: bool, x: u64, y: u64, z: u64) -> (u64, u64) {
+    let guard = 0x0802008020080200u64;
+    let d = (x | guard).wrapping_sub(z);
+    if step {
+        if d & guard == guard { (x.wrapping_sub(z), y) } else { (x, 0) }
+    } else {
+        let lo = 0x20080200u64;
+        let hi = 0x0802008000000000u64;
+        ((d & lo == lo) as u64, (d & hi == hi) as u64)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires transition_domain(x,y,z),
+    ensures out==transition_value(step,x,y,z),
+))]
+fn transition_word(step: bool, x: u64, y: u64, z: u64) -> u64 {
+    let (a, b) = transition_parts(step, x, y, z);
+    #[cfg(verus_keep_ghost)]
+    proof! { transition_columns(step,x,y,z); }
+    if step { a.wrapping_add(b) } else { a & b }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 spec fn in_domain(op:GraphOp,x:u64,y:u64,z:u64)->bool {
+    &&& transition(op) ==> transition_domain(x,y,z)
     &&& component(op) ==> z<4
     &&& op==GraphOp::Crt ==> crt_domain(x,y,z)
     &&& op==GraphOp::Tick ==> y>0
@@ -1119,7 +1218,7 @@ spec fn in_domain(op:GraphOp,x:u64,y:u64,z:u64)->bool {
 fn inputs(op: GraphOp, x: Operand, y: Operand, z: Operand, prior: &[u64])
     -> Option<(Operation, u64, u64, u64)>
 {
-    if !matches!(op, GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq) && !matches!(z, Operand::Literal(0)) { return None; }
+    if !matches!(op, GraphOp::Step | GraphOp::Hit | GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq) && !matches!(z, Operand::Literal(0)) { return None; }
     let third = resolve(z, prior)?;
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
@@ -1127,6 +1226,11 @@ fn inputs(op: GraphOp, x: Operand, y: Operand, z: Operand, prior: &[u64])
         GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => {
             if third >= 4 { return None; }
             (Operation::Add, x_value, y_value)
+        }
+        GraphOp::Step | GraphOp::Hit => {
+            if !valid_transition(x_value, y_value, third) { return None; }
+            let kind = if matches!(op, GraphOp::Step) { Operation::Add } else { Operation::And };
+            (kind, x_value, y_value)
         }
         GraphOp::Crt if x_value < 3 && y_value < 4 && third < 5 => (Operation::Sub, x_value, y_value),
         GraphOp::Crt => return None,
@@ -1195,6 +1299,28 @@ fn component_word(x: u64, y: u64, z: u64, c: bool) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires divides(op,x,y),
+    ensures out as int == division_value(op,x,y),
+))]
+fn division_word(op: GraphOp, x: u64, y: u64) -> u64 {
+    let (a, b) = division_parts(op, x, y);
+    #[cfg(verus_keep_ghost)]
+    proof! { division_columns(op,x,y); }
+    if matches!(op, GraphOp::Quot | GraphOp::Div) { a + b } else { a - b }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires crt_domain(x,y,z),
+    ensures out as int == crt_sum(x,y,z)%60,
+))]
+fn crt_word(x: u64, y: u64, z: u64) -> u64 {
+    let (a, b) = crt_parts(x, y, z);
+    #[cfg(verus_keep_ghost)]
+    proof! { crt_columns(x,y,z); }
+    a - b
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires in_domain(op,left,right,third),
     ensures out as int == computed(op,operation,left,right,third),
 ))]
@@ -1203,20 +1329,13 @@ fn compute(op: GraphOp, operation: Operation, left: u64, right: u64, third: u64)
         GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => {
             component_word(left, right, third, !matches!(op, GraphOp::Mulq))
         }
-        GraphOp::Crt => {
-            let (a, b) = crt_parts(left, right, third);
-            #[cfg(verus_keep_ghost)]
-            proof! { crt_columns(left,right,third); }
-            a - b
-        }
+        GraphOp::Step | GraphOp::Hit =>
+            transition_word(matches!(op, GraphOp::Step), left, right, third),
+        GraphOp::Crt => crt_word(left, right, third),
         GraphOp::Times => left.wrapping_mul(right),
         GraphOp::Tick => clock(left, right),
-        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
-            let (a, b) = division_parts(op, left, right);
-            #[cfg(verus_keep_ghost)]
-            proof! { division_columns(op,left,right); }
-            if matches!(op, GraphOp::Quot | GraphOp::Div) { a + b } else { a - b }
-        }
+        GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod =>
+            division_word(op, left, right),
         GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => {
             let (a, b) = count_parts(op, left);
             #[cfg(verus_keep_ghost)]
@@ -1714,6 +1833,8 @@ pub open spec fn mask(x:Operand,y:Operand,z:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Step=>seq![55u8],
+        GraphOp::Hit=>seq![56u8],
         GraphOp::Dot=>seq![57u8],
         GraphOp::Spin=>seq![49u8,48u8],
         GraphOp::Mulq=>seq![51u8,51u8],
@@ -1882,6 +2003,8 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand, z: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand, z: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Step => out.push(b'7'),
+        GraphOp::Hit => out.push(b'8'),
         GraphOp::Dot => out.push(b'9'),
         GraphOp::Spin => out.extend_from_slice(&[b'1', b'0']),
         GraphOp::Mulq => out.extend_from_slice(&[b'3', b'3']),

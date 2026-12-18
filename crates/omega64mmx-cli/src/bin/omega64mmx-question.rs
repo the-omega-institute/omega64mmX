@@ -66,7 +66,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary c87a049c92e3b2fdeed9365d8b7aef3d83cd1dd393b0497090f22e73077b9a2a 显示已证解析器的物理行号及拒绝原因。
+// verus-boundary 2fbd2dc72e9059bcbf208b5b33fc5a8b87f070502a113254dde9b50d249639de 显示已证解析器的物理行号及拒绝原因。
 fn source_error(Error { line, problem }: Error) -> String {
     match problem {
         Problem::Empty => "receiver source has no arithmetic rows".into(),
@@ -77,6 +77,7 @@ fn source_error(Error { line, problem }: Error) -> String {
         Problem::Reference(slot) => format!("invalid receiver reference at operand {slot} on line {line}"),
         Problem::Extra => format!("extra receiver operand on line {line}"),
         Problem::Padding => format!("receiver operand 3 must be literal zero on line {line}"),
+        Problem::TransitionDomain => format!("invalid transition on line {line}"),
         Problem::ComponentDomain => format!("invalid component on line {line}"),
         Problem::CrtDomain => format!("invalid CRT residues on line {line}"),
         Problem::TickDomain => format!("zero tick divisor on line {line}"),

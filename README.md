@@ -268,7 +268,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
 `and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence`, `transpose`,
 `zoom`, `cell`, `conj`, `shadow`, `count`, `eyes`, `shell`, `quot`, `rem`, `div`, `mod`,
-`times`, `tick`, `crt`, `dot`, `spin` and `mulq`.
+`times`, `tick`, `crt`, `dot`, `spin`, `mulq`, `step` and `hit`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -288,7 +288,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-`crt`, `spin` and `mulq` use the third slot. For the other operations the
+`crt`, `spin`, `mulq`, `step` and `hit` use the third slot. For other operations the
 third slot must be literal zero. The reference mask has weights 1, 2 and 4.
 Verus proves that equal names from `graph_name` imply equal row numbers,
 operations and all three original operands, including each reference tag.
@@ -359,6 +359,16 @@ return. The fixed reference is a separate build premise.
 For `times x y 0` (23), the receiver splits `y` into two 32-bit parts
 without moving the high part. It checks the sum of the two partial products
 modulo 2^64. The theorem name and Rust call keep the original operands.
+
+The transition operations `step x y z` (7) and `hit x y z` (8) use six
+10-bit lanes with values from 0 to 511. Only `x` may carry a four-bit header.
+Each reference must point to a previous Prime result. Invalid input bits
+reject the row. If any lane of `x` is below the corresponding lane of `z`,
+the state stays at `x` and `hit` returns 0 even if adding `y` elsewhere
+would overflow. Otherwise each updated lane must fit and `hit` returns 1.
+The MM0 inputs for `step` are `x, 0` on a miss or `x - z, y` on a hit.
+For `hit`, the inputs to bitwise AND report sufficiency of the low three
+and high three lanes. A single row alone cannot establish termination.
 
 The four signed 16-bit components of each input run from high to low.
 `mulq` (33) selects component `z < 4` of the Hamilton product.
@@ -524,7 +534,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the thirty-one supported operations, `exact_execution` derives each row
+For the thirty-three supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run
