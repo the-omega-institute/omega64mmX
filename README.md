@@ -19,45 +19,45 @@ the trial and both cross-generation rejections. The standard export records the
 language commit acquired by the production entry point.
 
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
-After both generations pass, this publishes C in the 48-file bundle layout.
-The verifier obtains this repository and [manifest](spec/replay.sha256) separately.
-Run `sh replay.sh --tools NEW_BIN` in that trusted checkout to build the four
-checkers, including `omega64-audit` from the pinned language source. This step
-builds the auditor only from that source. Keep the checkers outside the bundle.
-Keep the local `checker.receipt` from that build alongside the executables.
-For an older directory, rebuild with `--tools` in a fresh
-directory. Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE`
-from the checkout. The receiver locates omega64mm0-cli once and invokes all
-four checkers from its directory. Before and after replay it compares the
-pinned versions, local Rust inputs and four executable SHA-256 hashes with
-the receipt and requires both observations to agree. This detects stale or
-mixed tools. The receiver controls the checkout, build, directory and PATH.
-The local receipt cannot authenticate simultaneous replacement of the build
-and its record. Keep the tools and bundle stable and read-only. Replay checks
-the 48 regular files, original targets, proof and recorded outputs. The
-language auditor also checks the delivered main and three segment Rust files
-against their checked sources and goals. For the selector, the bundle carries
-the source, goals, recorded output and proof. Only production compiles and
-executes the generated Rust. Retain one export
-until the receiving revision finishes validation. The owner can then remove it.
+After B and C pass, this publishes C. Obtain this checkout and its
+[manifest](spec/replay.sha256) independently. Use `sh replay.sh --tools NEW_BIN`
+to build the pure Rust checker, standard C checker, question and research
+receivers, business auditor and same-build reference test. Keep these six
+executables, genesis and checker.receipt together in a trusted directory.
+Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE` from
+the checkout. Before and after replay the receiver compares local build
+inputs, versions and tool hashes against the receipt. Protect the checkout,
+bundle and tools throughout. Simultaneous replacement of the tools and
+receipt cannot be detected by this comparison alone.
+
+### Evidence mapping
+
+Each row below accounts for files in the original 48-file bundle.
+The current export has 36 hashed regular files and a separate versions file.
+Links, missing or extra members, wrong versions and changed bytes fail replay.
+
+| Original members | Current evidence and consumer |
+| --- | --- |
+| versions (1) | versions records both kernel roles, language, MM0 reference and generation. The trial also records each executable digest. |
+| program.rs, program.nodes, actual (3) | Same paths. Check the original goals, raw edges, emitted bytes, clock remainders and all observations. |
+| program.mm0, program.mm1, program.mmb, program.o64p (4) | The MM0, MM1 and MMB triplet covers 75 witness/sound pairs. The receiver checks the source and Rust against the same target. The language auditor separately checks the closed calculation. |
+| trajectory (1) | The independently computed index and final unsuccessful scan must match. |
+| partN.o64, partN.nodes, partN.rs, partN.actual (12) | Same paths for N = 0, 1, 2. Reconstruct every attempt from the ordered rules before consuming each source and result. |
+| partN.mm0, partN.mm1, partN.mmb, partN.o64p and partN.selector.{mm0,mm1,mmb} (21) | Each part now supplies a single MM0, MM1 and MMB triplet. Each pair checks the original row and all columns. Both checkers consume the same target. The independent audit checks the resolved arguments and results. |
+| selector.o64, selector.goal, selector.actual and selector.{mm0,mm1,mmb} (6) | Keep all six. Include selector.rs and selector.nodes so the fifth Rust file is available offline and the manifest binds the emitted nodes. |
 
 ```text
-ch38.o64 -> compiler -> independent structural audit -> Rust execution -> compare all lines with ch38.goal
-ch38.o64 + ch38.goal -> MM0 + native proof -> K1 closed checker
-ch38.goal + MM0 -> conditional conversion with an open hypothesis per row
-                     -> MM1 -> MMB + same MM0 -> mm0-c
+Receiver source and goals --> graph, constraints and observed results
+Compiler B or C --> Rust --> byte check and independent audit --> rustc and execution
+                +-> MM0 + MM1 --> stripped MMB --> Rust and C on the same MM0
+Wrong graph, changed output, proof failure or missing evidence --> reject
 ```
 
-The native checker receives a separate source and ordered goals. It checks
-the raw reference edges and 33 fixed rules without using the producer evaluator.
-Both compiler and business Rust compile as single files. The compiler uses
-Linux libc renameat2 with RENAME_NOREPLACE to publish a directory. Its
-runtime and the 33 word operations come from .o64. The business program
-recomputes rows from literals and prior results using the same word source.
-Independent goals, the frozen checker and finite enumerations catch shared
-errors. See the [adoption record](https://github.com/the-omega-institute/omega64mmX/issues/19). The MM0 theorems are conditional
-bit conversions. Verus checks the byte comparator. The host template follows
-omegamm0 at 35e5fed with digest checked downloads. See the [host guide](.chrono-harness/USAGE.md).
+Each MM0 conversion assumes a board of 64 literal ok entries. The kernel
+candidate checks only MM0 and MMB under the selected genesis. The receiver
+chooses the original question. The language auditor and bootstrap still
+depend on frozen K5 for closed calculations. Replacing this last dependency
+with equally strong evidence remains open under [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
 
 ## What a successful replay establishes
 
@@ -72,8 +72,8 @@ The [mask checker](crates/omega64mmx-core/src/claims.rs) proves with Verus
 that a witness lies inside the nonempty domain and no allowed address has
 unequal output bits on acceptance. It reports the first disagreement.
 The fixed graph, file parsing, generation of the expected masks, and replay
-control are independently reviewed Rust outside that proof. The frozen
-theorem still requires its fixed board. These checks do not establish the
+control are independently reviewed Rust outside that proof. Each MM0
+theorem requires its fixed board premise. These checks do not establish the
 semantics of all generated Rust or the correctness of rustc.
 
 Production checks 729 legal planes, 60 CRT triples, 2,016 Euclidean pairs
@@ -113,13 +113,13 @@ replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
 independent Rust replay of these concrete inputs.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/7f3702f4a5c2f3a9562af04a3ee3b12b4d515e7e/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/94a53a47708b70ddae94f38246951d3612bbc4a2/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/7f3702f4a5c2f3a9562af04a3ee3b12b4d515e7e/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/94a53a47708b70ddae94f38246951d3612bbc4a2/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
@@ -145,7 +145,7 @@ The research checker keeps all 75 rows and their reference indices from the book
 program. The 23 extra cases include dynamic masks, signed arithmetic, reverse
 selection of 21, word boundaries and guarded lane updates. A false hit after
 the first step or a wrong intermediate borrow must fail. It checks all 98 goals and recorded
-outputs. The six selector files carry source, goals, output, MM0, MM1 and
+outputs. The eight selector files carry source, goals, output, nodes, Rust, MM0, MM1 and
 stripped MMB. The Rust checker reconstructs the statement from the source
 and goals and verifies the MMB. The C checker checks it against the same
 MM0. Both routes yield bit 42 under a fixed board premise. Omitting the
@@ -154,68 +154,54 @@ target and a proof for different wiring with identical values.
 
 ## Verdicts
 
-Run `sh replay.sh --k3 NEW_DIR` to check 16,384 single-byte MMB mutations
-against both independent checkers. Both compiler generations produce the
-control. The full matrix runs once after the MM0 and MMB controls match.
-The directory receives the pinned versions,
-four-row control and verdicts with the first changed byte and both diagnostics.
-Default replay checks the first and last positions of each row. The K3
-corpus exercises result-term binding in the binary declaration stream.
-It is separate from native errors, other command classes and performance tests.
+Run `sh replay.sh --k3 NEW_DIR` for 16,384 distinct single-byte substitutions.
+Both B and C produce the four-row plane, meet and union control. The actual
+program pair is checked directly. Repeated terms share binary references.
+To exercise all 256 positions, [name_columns](checks/verdict.sh) gives
+each sound column its own binary definition over the exact emitted operator
+and leaves its two actual arguments and the witness unchanged. The two
+generations must agree on the raw and named MM0 and MMB. Their MMB hashes
+are pinned in [comparison.sh](checks/comparison.sh).
 
-Four additional cases use the same selector control. End the first declaration
-before its hypothesis, read an unallocated proof slot, claim reflexivity for
-distinct boards, or omit the first MM1 proof. The last case checks the binary
-left by a failed strict compilation. Rust and C must both reject each case.
-The C diagnostic must identify the expected instruction or statement.
+The named control uses IDs 129 through 384. Within each ID width, replace
+one result by an opposite-valued result. The two groups contribute
+2 × 63 × 64 and 2 × 65 × 64 ordered pairs. Rust must report expression
+mismatch with exit 1. C must report the exact UTerm and offset with exit
+255. Restore each byte and compare the complete control after replay.
+Default replay covers both ends of each row. Separate tests on the raw
+production file exercise a missing hypothesis, stale reference, false
+reflexivity and missing proof. The 16,512 native errors remain a separate obligation.
 
-The manifest pins a separate 98-row binary. Change one proof operand at a
-time, keeping the original MM0 and goal. Rust must report an MMB expression
-mismatch and exit 1. C must fail unification at the specified UTerm and exit
-255. Byte offsets start at zero. C instruction addresses are hexadecimal.
+The 98-row selector also tests the following changes on the original binary.
 
-| Change | Byte offset | C address and term |
-|---|---|---|
-| Row 74 bit 21 reads row 54 in place of the equal-valued row 73 | 1645041 | E8933, 17167 |
-| Row 84 bit 63 reads carry 61 in place of carry 62 | 1726440 | 1163B8, 21765 |
-| Row 19 trial 64 minus 1 uses sub100 for sub010 at bit 0, changing only the borrow output | 1882223 | 357F0, 93 |
+| Change | Byte offset | C instruction |
+| --- | --- | --- |
+| Row 74 bit 21 selects meet11 instead of meet10 | 76780 | 12BEB UTerm 8 |
+| Row 84 changes the initial addition | 81499 | 13E5A UTerm 117 |
+| Row 84 changes the final reference | 81635 | 13EE2 URef 1 |
+| Row 20 changes the borrow at bit 3 | 49446 | C125 UTerm 125 |
 
-Recompile three complete programs as positive controls. Reusing row 54
-selects only 42, intersecting row 72 with itself selects 21 and 42, and
-reversing the direction in row 73 selects only 21. Each must pass both
-checkers on its own. Rust rejects a substituted MM0 and MMB against the
-original program. With only the MMB replaced both checkers must reject.
-C must identify E849B term 15930, E849B term 17082 and E7A98 term 17,
-respectively. All six cases appear separately in the production output.
+At row 74 a rewire from row 73 to equal-valued row 54 preserves the stripped
+binary. The original question rejects the changed target at byte 249668
+and the changed Rust at row 74. Removing or reversing direction changes
+the proof as well. Each alternative must pass on its own first. A weaker
+mask admits 40 alongside 42 while the shifted result stays one. The first
+changed row is 41. Changing the first diagonal bit together with the
+selected term can yield a valid conversion for the wrong calculation.
+The original source and the independent goal check must each reject it.
+Timeouts, unexpected errors and crashes cannot count as correct rejections.
 
-The default replay and export use sed, GNU timeout and dd for
-[production comparisons](checks/comparison.sh). Four substituted MM0
-statements go to both checkers with the original target and original MMB.
-Compare the exact row and failure class. The weaker program also has to pass
-on its own, including its independent numerical target. Its extra bit 40
-disappears on shifting by 42. A false observation with a matching change mask
-can satisfy both conditional checks and still fail the closed arithmetic rule.
+### Ordered trajectory
 
-Keep the two MM1 failures, the two MMB-specific failures and native graph
-and arithmetic failures separate. Mock tests check process classification
-and never run the real tools. A timeout, a missing tool or a crash cannot
-establish rejection. See the [counts and inputs](README.zh-CN.md#判决对照).
-
-The bundle includes three ordered parts for [3 × 2^256](tests/ordered.rules).
-The rules divide by 3, 2 and 4 in order of priority. The independently
-computed exponent states are 1280, 129, 1 and 0 at the four boundaries.
-Part lengths are 383, 384 and 6 rows. The final scan tries all three rules.
-The research checker compares the index, local references, node records
-and 773 recorded observations before using them as native and selector goals.
-For each part the producer checks that the selector compiler emits the same
-nodes, Rust source and native certificate. The bundle adds three files per
-part, named `partN.selector.mm0`, `partN.selector.mm1` and `partN.selector.mmb`.
-Both receivers check the 764, 765 and 9 selector conversions under the fixed
-board premise with Rust and standard C. The trajectory checker supplies the
-cross-part link by checking both boundaries against the ordered rules.
-Replacing the last divisor 4 with 8 preserves the final state. Its proofs
-must pass against its own target and fail against the original. Offline
-replay also rejects a missing or swapped part proof.
+The [rules](tests/ordered.rules) for 3 × 2^256 try divisors 3, 2 and 4
+in order. Packed boundary states are 1280, 129, 1 and 0. The three
+parts have 383, 384 and 6 rows, with 766, 768 and 12 theorems.
+The final scan must exhaust all three rules. The independent receiver
+checks local edges and 773 observations across the boundaries.
+Changing the final divisor to 8 leaves both the final state and the
+stripped MMB unchanged. The target, Rust and original trajectory must
+reject substitution. A high-lane miss also changes the proof, which
+both checkers reject under the original target.
 
 ## Independent arithmetic questions
 
@@ -551,5 +537,5 @@ The assertion covers the adapter's successful return. It does not certify
 the Rust compiler, printing, or execution of the full runtime.
 
 File selection, the producer's parser and emitter, compilation of every
-valid input, other operations and archive adoption remain open. The
+valid input, process semantics and final independent adoption remain open. The
 candidate pin grants no freeze status.

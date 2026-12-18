@@ -2,8 +2,7 @@
 set -eu
 . ./checks/verdict.sh
 
-# Offline verifies the four delivered Rust files in order and preserves the
-# first auditor failure. The bundle has selector evidence without selector.rs.
+# Offline checks all five delivered Rust files and preserves the first failure.
 (
     repo=$PWD
     tools='/own tools'
@@ -13,6 +12,7 @@ set -eu
             [ "$6" = --business ] && [ "${10}" = "$bundle/program.rs" ] && [ "$work" = "$repo" ] || return 98
         case "$7|$8|$9" in
             "$repo/tests/ch38.o64|$repo/tests/ch38.goal|$bundle/program.rs") part=program ;;
+            "$bundle/selector.o64|$bundle/selector.goal|$bundle/selector.rs") part=selector ;;
             "$bundle/part0.o64|$bundle/part0.actual|$bundle/part0.rs") part=part0 ;;
             "$bundle/part1.o64|$bundle/part1.actual|$bundle/part1.rs") part=part1 ;;
             "$bundle/part2.o64|$bundle/part2.actual|$bundle/part2.rs") part=part2 ;;
@@ -24,13 +24,20 @@ set -eu
     rejected=
     report=$(verify_delivered_rust "$bundle")
     [ "$report" = 'program
+selector
 part0
 part1
 part2' ] || exit 1
+    rejected=selector
+    status=0
+    report=$(verify_delivered_rust "$bundle") || status=$?
+    [ "$status" = 124 ] && [ "$report" = 'program
+selector' ] || exit 1
     rejected=part1
     status=0
     report=$(verify_delivered_rust "$bundle") || status=$?
     [ "$status" = 124 ] && [ "$report" = 'program
+selector
 part0
 part1' ] || exit 1
 )
@@ -39,7 +46,7 @@ part1' ] || exit 1
 (
     versions() { printf 'kernel pinned\n'; }
     sha256sum() {
-        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs crates/omega64mmx-cli/src/tick.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal' ] || return 98
+        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs crates/omega64mmx-cli/src/tick.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256' ] || return 98
         printf 'partial digest\n'
         printf 'missing input\n' >&2
         return 1
@@ -111,6 +118,43 @@ positions=0 total=0 last_pos=0
 rewire_cases sample check_case
 [ "$positions" = 8 ] && [ "$total" = 8 ] || exit 1
 
+# Preserve the row and column positions in both the definitions and uses.
+(
+    input= defs= rows=
+    for r in 0 1 2 3; do
+        header="theorem row${r}_sound: \$ > \$ board "
+        input="$input$header"
+        rows="$rows$header"
+        j=0
+        while [ "$j" -lt 64 ]; do
+            case "$r" in
+                0) op=meet01; args='ok bad' ;;
+                1) op=meet10; args='ok bad' ;;
+                2) op=union10; args='bad ok' ;;
+                3) op=meet11; args='bad ok' ;;
+            esac
+            key=r${r}w$j
+            defs="${defs}def $key (f t: bit): bit = \$ $op f t \$;
+"
+            rows="$rows( $key $args ) "
+            if [ "$r:$j" = 3:63 ]; then
+                for invalid in '' '( meet11 ok bad ) ' '( meet11 bad ok ) ( meet11 bad ok ) '; do
+                    if printf '%s\n' "$input$invalid\$;" | name_columns >/dev/null; then exit 1; fi
+                done
+                if printf '%s' "$input" | name_columns >/dev/null; then exit 1; fi
+            fi
+            input="$input( $op $args ) "
+            j=$((j+1))
+        done
+        input="$input\$;
+"
+        rows="$rows\$;
+"
+    done
+    actual=$(printf '%s' "$input" | name_columns)
+    [ "$actual" = "$defs${rows%?}" ] || exit 1
+)
+
 # Bootstrap tests intercept external commands. They exercise dispatch and
 # rejection behavior without constructing compiler deliverables.
 (
@@ -131,15 +175,19 @@ rewire_cases sample check_case
         if delivery_manifest | bootstrap_manifest; then exit 1; fi
     done
     extra=
-    kernel=frozen-kernel
+    kernel=production-kernel
+    bootstrap_kernel=independent-bootstrap-kernel
     tag=285211a729b2eb6c3c6dc62510348105273ae7ab
     provenance() {
         printf 'kernel %s\ntag %s\nsource %s\nseed %s\nrustc 1.100.1\n' "$1" "$tag" "$hash" "$hash"
     }
-    provenance "$kernel" | bootstrap_provenance "$hash" 'rustc 1.100.1'
+    provenance "$bootstrap_kernel" | bootstrap_provenance "$hash" 'rustc 1.100.1'
+    if provenance "$kernel" | bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
     if provenance stale | bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
-    if provenance "$kernel" | bootstrap_provenance "$hash" 'rustc 1.100.2'; then exit 1; fi
-    if { provenance "$kernel"; printf 'tag %s\n' "$tag"; } |
+    if provenance "$bootstrap_kernel" | bootstrap_provenance "$hash" 'rustc 1.100.2'; then exit 1; fi
+    if { provenance "$bootstrap_kernel"; printf 'tag %s\n' "$tag"; } |
+        bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
+    if { provenance "$bootstrap_kernel"; printf 'compiler malicious\n'; } |
         bootstrap_provenance "$hash" 'rustc 1.100.1'; then exit 1; fi
     hash=not-a-digest
     if delivery_manifest | bootstrap_manifest; then exit 1; fi

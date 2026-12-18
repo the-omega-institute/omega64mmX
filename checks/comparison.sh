@@ -15,151 +15,143 @@
     expect_receiver_failure swapped-checker 'local checker identity mismatch' "$out"
 )
 
-# Each mutation changes one low ID byte in the theorem unifier. The hash
-# binds the exact table layout, offsets, command widths and control body.
+# Check the actual four-row pair, then expose each sound bit to the
+# original 16,384 same-width, opposite-value substitutions.
 control="$work/planes"
 printf '%s\n' 'plane 1 0 0' 'plane 1 1 0' 'meet $0 $1 0' 'or $0 $1 0' > "$control.o64"
 printf '%s\n' 'plane 1 0 0 6148914691236517205' 'plane 1 1 0 12297829382473034410' 'meet 6148914691236517205 12297829382473034410 0 0' 'or 6148914691236517205 12297829382473034410 0 18446744073709551615' > "$control.goal"
-compile_input --selectors "$control.o64" "$tables" "$control"
+compile_input --selectors "$control.o64" "$genesis" "$control"
 "$mm1" compile -W -s "$control/program.mm1" "$control/program.mmb"
-printf '%s  %s\n' '68f376bd034ce7dce79ec4e04f69ae95e61d943885a23841a690c1bbc184de3a' "$control/program.mmb" | sha256sum -c -
-omega64mm0-cli --selectors "$control.o64" "$control.goal" "$control/program.mm0" "$control/program.mmb"
-mm0-c "$control/program.mmb" < "$control/program.mm0"
+printf '%s  %s\n' 'eea88e866da70ea50599fa0d5e217d56c1244a190d33933abeb436efb7b637ff' "$control/program.mmb" | sha256sum -c -
+verify_business "$control.o64" "$control/program"
+audit_business "$business_audit" "$control.o64" "$control.goal" "$control/program.rs" "$trusted_program"
+for ext in mm0 mm1; do
+    name_columns < "$control/program.$ext" > "$control/columns.$ext"
+done
+"$mm1" compile -W -s "$control/columns.mm1" "$control/columns.mmb"
+printf '%s  %s\n' '26f1dd2ba7230b8bbdd66dfea00e9fe4da854097e425efb0836c9c5851feeb90' "$control/columns.mmb" | sha256sum -c -
+omega64mm0-cli verify --genesis "$genesis" --target "$control/columns.mm0" --proof "$control/columns.mmb" --require-witness
+mm0-c "$control/columns.mmb" < "$control/columns.mm0"
 changed="$work/rewired.mmb"
-cp "$control/program.mmb" "$changed"
+cp "$control/columns.mmb" "$changed"
 checked=0
 rewire_cases sample run_rewire
 [ "$checked" = 8 ]
-cmp "$control/program.mmb" "$changed"
+cmp "$control/columns.mmb" "$changed"
 printf 'paired MMB rejections %s\n' "$checked"
 
-# Exercise the premise and the proof separately from the 16,384 result edits.
-# The four-row digest above fixes both instruction streams and their offsets.
-reject_selector_proof() {
-    expect_failure "$1-rust" 1 "$2" omega64mm0-cli --selectors \
-        "$control.o64" "$control.goal" "$control/program.mm0" "$changed"
-    expect_failure "$1-c" "$3" "$4" mm0-c "$changed" < "$control/program.mm0"
+# Structural errors use the unmodified production layout.
+reject_proof() {
+    expect_failure "$1-rust" 1 "$2" omega64mm0-cli verify --genesis "$genesis" \
+        --target "$3" --proof "$4" --require-witness
+    expect_failure "$1-c" "$5" "$6" mm0-c "$4" < "$3"
 }
 change_instruction() {
     cp "$control/program.mmb" "$changed"
     printf '%b' "$2" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none
 }
-# End the first unifier before UHyp, refer past the proof heap, then
-# replace Cong with Refl on two distinct boards. Each starts from the control.
-change_instruction 52466 '\000'
-reject_selector_proof absent-hyp 'invalid MMB command' 255 'ucmd: CCF2: End
+change_instruction 37946 '\000'
+reject_proof absent-hyp 'invalid MMB command' "$control/program.mm0" "$changed" 255 'ucmd: 943A: End
 
 unfinished hypothesis stack'
-change_instruction 60113 '\004'
-reject_selector_proof stale-ref 'MMB stale reference' 255 'cmd: EAD0: Ref 4
+change_instruction 40781 '\004'
+reject_proof stale-ref 'MMB stale reference' "$control/program.mm0" "$changed" 255 'cmd: 9F4C: Ref 4
 
 bad ref step'
-change_instruction 60431 '\030'
-reject_selector_proof false-refl 'MMB expression mismatch' 255 'cmd: EC0F: Refl
+change_instruction 40913 '\030'
+reject_proof false-refl 'MMB expression mismatch' "$control/program.mm0" "$changed" 255 'cmd: 9FD1: Refl
 
 Refl unify failure'
-
-# A missing MM1 proof can leave a binary behind even when -W fails.
-sed "/^pub theorem row0op15ref0x1y0z0 /s/ = 'h;/;/" "$control/program.mm1" > "$work/unproved.mm1"
-changed="$work/unproved.mmb"
+sed "/^pub theorem row0op15ref0x1y0z0_witness /s/ = 'h;/;/" "$control/program.mm1" > "$work/unproved.mm1"
 expect_failure unproved-compile 1 'theorem declaration missing value' \
-    "$mm1" compile -W -s "$work/unproved.mm1" "$changed"
-reject_selector_proof unproved 'invalid MMB command' 3 'at EA84: stmt uses sorry
+    "$mm1" compile -W -s "$work/unproved.mm1" "$work/unproved.mmb"
+reject_proof unproved 'invalid MMB command' "$control/program.mm0" "$work/unproved.mmb" 3 'at 9F00: stmt uses sorry
 error: some theorems used sorry'
 
-# Output 56 of the transpose must select input 7. Change the fixed projection
-# while keeping the actual 128 -> 2^56 -> 128 goals and all applications.
+# Changed goals must reach the independent business judgment directly.
+reject_goal() {
+    expect_failure "$1" 1 "business goal row $2: K5 Rule($2)" \
+        "$business_audit" --business "$3" "$4" "$5" "$trusted_program"
+}
+sed '11s/ 0$/ 1/' "$out/selector.goal" > "$work/false-hit.goal"
+reject_goal false-hit 10 "$out/selector.o64" "$work/false-hit.goal" "$out/selector.rs"
+sed '75s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
+reject_goal selector-extra-bit 74 "$out/selector.o64" "$work/no-direction.goal" "$out/selector.rs"
+
+# Reject the fixed transpose projection even if a caller changes both inputs.
 for ext in mm0 mm1; do
     sed '/^def transpose56 /s/_b6 b7/b6 _b7/; /^def transpose56 /s/\$ b7 /$ b6 /' "$out/selector.$ext" > "$work/swapped.$ext"
 done
-expect_failure transpose-compile 1 'failed to unify' "$mm1" compile -W -s "$work/swapped.mm1" "$work/swapped.mmb"
-expect_failure transpose-rust 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$out/selector.o64" "$out/selector.goal" "$work/swapped.mm0" "$out/selector.mmb"
+expect_failure transpose-rust 1 'MMB expression mismatch' omega64mm0-cli verify --genesis "$genesis" \
+    --target "$work/swapped.mm0" --proof "$out/selector.mmb" --require-witness
 expect_failure transpose-c 255 'expression mismatch' mm0-c "$out/selector.mmb" < "$work/swapped.mm0"
 
-# Row 10 reads row 9. A miss must suppress writes across all lanes.
-sed '11s/ 0$/ 1/' "$out/selector.goal" > "$work/false-hit.goal"
-expect_failure false-hit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$out/selector.o64" "$work/false-hit.goal" "$out/selector.mm0" "$out/selector.mmb"
-
-# Trial 64 - 1 must borrow from the next column. Leave all row results intact.
+# At row 20, bit 3 of 64 - 56 has result 1 and outgoing borrow 1.
 for ext in mm0 mm1; do
-    sed '/theorem calc19n0subx64y1v63[: ]/s/sub010 bad bad bad ok/sub010 bad bad ok bad/' "$out/selector.$ext" > "$work/borrow.$ext"
+    sed '/theorem row20op12ref0x64y8z0_sound/s/sub010 bad bad bad ok/sub010 bad bad ok bad/' "$out/selector.$ext" > "$work/borrow.$ext"
 done
 expect_failure borrow-compile 1 'failed to unify' "$mm1" compile -W -s "$work/borrow.mm1" "$work/borrow.mmb"
-expect_failure borrow-rust 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$out/selector.o64" "$out/selector.goal" "$work/borrow.mm0" "$out/selector.mmb"
-expect_failure borrow-c 255 'expression mismatch' mm0-c "$out/selector.mmb" < "$work/borrow.mm0"
+expect_failure borrow-rust 1 'row20op12ref0x64y8z0_sound differs' omega64mmx-question --verify-o64 \
+    "$genesis" "$out/selector.o64" "$work/borrow.mm0" "$out/selector.mmb"
+expect_failure borrow-c 255 'ucmd: C12B: URef 2' mm0-c "$out/selector.mmb" < "$work/borrow.mm0"
 
-# The subtract must read the wrapped result, even though it equals zero.
 pair="$work/carry"
 printf '%s\n' 'plus 18446744073709551615 1 0' 'minus $0 1 0' > "$pair.o64"
 printf '%s\n' 'plus 18446744073709551615 1 0 0' 'minus 0 1 0 18446744073709551615' > "$pair.goal"
-compile_input --selectors "$pair.o64" "$tables" "$pair"
+compile_input --selectors "$pair.o64" "$genesis" "$pair"
 compile_rust "$pair/program.rs" "$pair.exe" "$pair.o64" "$pair.goal"
 run_rust "$pair.exe" > "$pair.actual"
 cmp "$pair.goal" "$pair.actual"
-"$mm1" compile -W -s "$pair/program.mm1" "$pair.mmb"
-omega64mm0-cli --selectors "$pair.o64" "$pair.goal" "$pair/program.mm0" "$pair.mmb"
-mm0-c "$pair.mmb" < "$pair/program.mm0"
+"$mm1" compile -W -s "$pair/program.mm1" "$pair/program.mmb"
+verify_business "$pair.o64" "$pair/program"
 sed '2s/18446744073709551615$/0/' "$pair.goal" > "$pair.wrong"
-expect_failure carry-wrong 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$pair.o64" "$pair.wrong" "$pair/program.mm0" "$pair.mmb"
+reject_goal carry-wrong 1 "$pair.o64" "$pair.wrong" "$pair/program.rs"
 sed '2s/\$0/0/' "$pair.o64" > "$pair.literal"
-expect_failure carry-literal 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$pair.literal" "$pair.goal" "$pair/program.mm0" "$pair.mmb"
+expect_failure carry-literal 1 'row1op24ref0x0y1z0_witness differs' omega64mmx-question --verify-o64 \
+    "$genesis" "$pair.literal" "$pair/program.mm0" "$pair/program.mmb"
 
-# The manifest already pins the 98-row control. Keep its MM0 fixed and
-# require the first C unification failure at the specified instruction.
-reject_binary() {
-    expect_failure "$1-rust" 1 'MMB expression mismatch' omega64mm0-cli --selectors \
-        "$out/selector.o64" "$out/selector.goal" "$out/selector.mm0" "$2"
-    expect_failure "$1-c" 255 "ucmd: $3: UTerm $4
-
-unify failure at term" mm0-c "$2" < "$out/selector.mm0"
-}
+# The manifest fixes the exact 98-row binary. Check the active instruction.
 edit_body() {
     cp "$out/selector.mmb" "$work/body.mmb"
     printf '%b' "$3" | dd of="$work/body.mmb" bs=1 seek="$2" conv=notrunc status=none
-    reject_binary "$1" "$work/body.mmb" "$4" "$5"
+    reject_proof "$1" 'MMB expression mismatch' "$out/selector.mm0" "$work/body.mmb" 255 "ucmd: $4"
 }
-# r74w21 reads r54w21 in place of r73w21. r84w63 reads carry 61
-# instead of 62. Trial 64 - 1 uses sub100 instead of sub010 at bit 0.
-edit_body body-link   1645041 '\0117\076' E8933 17167
-edit_body body-carry  1726440 '\002'      1163B8 21765
-edit_body body-borrow 1882223 '\0175'     357F0 93
+edit_body body-link 76780 '\010' '12BEB: UTerm 8'
+edit_body body-carry 81499 '\165' '13E5A: UTerm 117'
+edit_body body-last 81635 '\001' '13EE2: URef 1'
+edit_body body-borrow 49446 '\175' 'C125: UTerm 125'
 
-# Prove each alternative on its own, then submit both the replacement
-# statement and the binary alone against the original source and goal.
 compare_direction() {
     alt="$work/$1"
-    compile_input --selectors "$alt.o64" "$tables" "$alt"
-    "$mm1" compile -W -s "$alt/program.mm1" "$alt.mmb"
-    omega64mm0-cli --selectors "$alt.o64" "$alt.goal" "$alt/program.mm0" "$alt.mmb"
-    mm0-c "$alt.mmb" < "$alt/program.mm0"
-    expect_failure "selector-$1" 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-        "$out/selector.o64" "$out/selector.goal" "$alt/program.mm0" "$alt.mmb"
-    reject_binary "binary-$1" "$alt.mmb" "$2" "$3"
+    compile_input --selectors "$alt.o64" "$genesis" "$alt"
+    "$mm1" compile -W -s "$alt/program.mm1" "$alt/program.mmb"
+    verify_business "$alt.o64" "$alt/program"
+    audit_business "$business_audit" "$alt.o64" "$alt.goal" "$alt/program.rs" "$trusted_program"
+    expect_failure "selector-$1" 1 "differs at byte $2" omega64mmx-question --verify-rust \
+        "$genesis" "$out/selector.o64" "$alt/program.mm0" "$alt/program.mmb" "$alt/program.rs"
+    if [ "$1" = rewired ]; then
+        cmp "$out/selector.mmb" "$alt/program.mmb"
+        expect_failure rewired-rust 1 'Row(74)' omega64mmx-question --verify-rust \
+            "$genesis" "$out/selector.o64" "$out/selector.mm0" "$out/selector.mmb" "$alt/program.rs"
+    else
+        reject_proof "binary-$1" 'MMB expression mismatch' "$out/selector.mm0" "$alt/program.mmb" 255 "ucmd: $3"
+    fi
 }
 sed '75s/^meet \$72 \$73 0$/meet $72 $54 0/' "$out/selector.o64" > "$work/rewired.o64"
 cp "$out/selector.goal" "$work/rewired.goal"
-compare_direction rewired E849B 15930
+compare_direction rewired 249668
 
 sed '75s/^meet \$72 \$73 0$/meet $72 $72 0/' "$out/selector.o64" > "$work/undirected.o64"
 sed '75c\
 meet 4398048608256 4398048608256 0 4398048608256' "$out/selector.goal" > "$work/undirected.goal"
-compare_direction undirected E849B 17082
+compare_direction undirected 249669 '12AF3: UTerm 8'
 
 sed '74s/^plane 32 32 0$/plane 32 0 0/' "$out/selector.o64" > "$work/reverse.o64"
 sed '74c\
 plane 32 0 0 4294967295
 75c\
 meet 4398048608256 4294967295 0 2097152' "$out/selector.goal" > "$work/reverse.goal"
-compare_direction reverse E7A98 17
-
-sed '75s/4398046511104$/4398048608256/' "$out/selector.goal" > "$work/no-direction.goal"
-expect_failure selector-extra-bit 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$out/selector.o64" "$work/no-direction.goal" "$out/selector.mm0" "$out/selector.mmb"
+compare_direction reverse 246858 '128FA: UTerm 8'
 
 # Drop bit 1 from the mask at index 41. Both complete words now contain 40 and 42.
 sed 's/^plane 42 42 0$/plane 40 40 0/' tests/ch38.o64 > "$work/weak.o64"
@@ -173,74 +165,48 @@ meet 5497558138880 7932808202039 0 5497558138880
 shr 5497558138880 42 0 1' tests/ch38.goal > "$work/weak.goal"
 weak="$work/weak"
 compile_input "$work/weak.o64" "$genesis" "$weak"
-"$mm1" compile -W "$weak/program.mm1" "$weak/program.mmb"
-omega64mm0-cli --closed "$work/weak.o64" "$work/weak.goal" "$weak/program.mm0" "$weak/program.o64p"
-omega64mm0-cli --conditional "$work/weak.goal" "$weak/program.mm0"
-mm0-c "$weak/program.mmb" < "$weak/program.mm0"
+"$mm1" compile -W -s "$weak/program.mm1" "$weak/program.mmb"
+verify_business "$work/weak.o64" "$weak/program"
 compile_rust "$weak/program.rs" "$work/weak-rust" "$work/weak.o64" "$work/weak.goal"
 run_rust "$work/weak-rust" > "$weak/actual"
 cmp "$weak/actual" "$work/weak.goal"
 expect_failure weak-integer 1 'unexpected observation at line 42,' omega64mmx-cli "$weak/actual"
-expect_failure weak-graph 1 'closed proof rejected Graph(41)' omega64mm0-cli --closed \
-    tests/ch38.o64 tests/ch38.goal "$weak/program.mm0" "$weak/program.o64p"
+expect_failure weak-graph 1 'row41op15ref0x42y42z0_witness differs' omega64mmx-question --verify-rust \
+    "$genesis" tests/ch38.o64 "$weak/program.mm0" "$weak/program.mmb" "$weak/program.rs"
+compile_input --selectors "$work/weak.o64" "$genesis" "$work/weak-selectors"
+for ext in mm0 mm1 nodes rs; do
+    cmp "$weak/program.$ext" "$work/weak-selectors/program.$ext"
+done
+reject_proof weak-selector 'MMB expression mismatch' "$out/program.mm0" "$weak/program.mmb" 255 'ucmd: E7A2: UTerm 7'
+reject_proof weak-statement 'MMB expression mismatch' "$weak/program.mm0" "$out/program.mmb" 255 'ucmd: E7A2: UTerm 5'
 
-# Both selector statements use the original 75 rows. Keep the suffix
-# length identical so only the changed plane can cause the first mismatch.
-weaker="$work/weak-selectors"
-original="$work/original-selectors"
-compile_input --selectors "$work/weak.o64" "$tables" "$weaker"
-compile_input --selectors "$repo/tests/ch38.o64" "$tables" "$original"
-"$mm1" compile -W -s "$weaker/program.mm1" "$weaker/program.mmb"
-omega64mm0-cli --selectors "$work/weak.o64" "$work/weak.goal" "$weaker/program.mm0" "$weaker/program.mmb"
-mm0-c "$weaker/program.mmb" < "$weaker/program.mm0"
-expect_failure weak-selector-rust 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    tests/ch38.o64 tests/ch38.goal "$weaker/program.mm0" "$weaker/program.mmb"
-failure=$(expect_failure weak-selector-c 255 'unify failure at term' mm0-c "$weaker/program.mmb" < "$original/program.mm0") || {
-    printf '%s\n' "$failure"
-    exit 1
-}
-printf '%s\n' "$failure"
-case "$failure" in
-    *'def r41w0 (f t: bit)'*) ;;
-    *) exit 1 ;;
-esac
-
-# Same submitted MM0 statement, checked against the original goal and MMB.
-compare_statement() {
-    expect_failure "$1-rust" 1 "MM0 target mismatch at row $2" \
-        omega64mm0-cli --conditional tests/ch38.goal "$3"
-    expect_failure "$1-c" 255 "at row$2: unify failure at term" mm0-c "$out/program.mmb" < "$3"
-}
-compare_statement weak 41 "$weak/program.mm0"
-sed '/^theorem row0:/s/observe ( hi ( lo/observe ( hi ( hi/g' "$out/program.mm0" > "$work/op.mm0"
-compare_statement op 0 "$work/op.mm0"
-sed '/^theorem row0:/s/d10/d11/' "$out/program.mm0" > "$work/delta.mm0"
-compare_statement delta 0 "$work/delta.mm0"
-
-# In the first row, clear bit zero of the claimed diagonal and flip its
-# change bit too. The hypothesis and conversion still agree with each other.
+# The first diagonal bit is one. Changing the selected input as well
+# as the asserted value gives a valid conversion of the wrong statement.
 sed '1s/9241421688590303745$/9241421688590303744/' tests/ch38.goal > "$work/false.goal"
 for ext in mm0 mm1; do
-    sed '/row0[: ]/ {
-        s/) ( hi (/) ( lo (/2
-        s/d10/d11/
-    }' "$out/program.$ext" > "$work/false.$ext"
+    sed '/theorem row0op1ref0x/s/meet11 bad ok/meet10 ok bad/' "$out/program.$ext" > "$work/false.$ext"
 done
-cp "$out/program.o64p" "$work/false.o64p"
-printf '\377' | dd of="$work/false.o64p" bs=1 seek=56 conv=notrunc status=none
-"$mm1" compile -W "$work/false.mm1" "$work/false.mmb"
-omega64mm0-cli --conditional "$work/false.goal" "$work/false.mm0"
+"$mm1" compile -W -s "$work/false.mm1" "$work/false.mmb"
+omega64mm0-cli verify --genesis "$genesis" --target "$work/false.mm0" --proof "$work/false.mmb" --require-witness
 mm0-c "$work/false.mmb" < "$work/false.mm0"
-compare_statement coordinated 0 "$work/false.mm0"
-expect_failure arithmetic 1 'closed proof rejected Rule(0)' omega64mm0-cli --closed \
-    tests/ch38.o64 "$work/false.goal" "$work/false.mm0" "$work/false.o64p"
+reject_goal arithmetic 0 tests/ch38.o64 "$work/false.goal" "$out/program.rs"
+expect_failure coordinated 1 'row0op1ref0x18446744073709551615y0z0_witness differs' omega64mmx-question --verify-o64 \
+    "$genesis" tests/ch38.o64 "$work/false.mm0" "$work/false.mmb"
+sed '/theorem row0op1ref0x/s/meet11 bad ok/meet10 bad ok/' "$out/program.mm0" > "$work/op.mm0"
+sed '/theorem row0op1ref0x/s/meet11 bad ok/meet11 ok bad/' "$out/program.mm0" > "$work/delta.mm0"
+for variant in op delta false; do
+    case $variant in
+        delta) site='9844: UTerm 1' ;;
+        op|false) site='9842: UTerm 8' ;;
+    esac
+    reject_proof "$variant" 'MMB expression mismatch' "$work/$variant.mm0" "$out/program.mmb" 255 "ucmd: $site"
+done
 
-# A pending goal is an error. A declaration without a proof is a warning.
-sed "/^pub theorem row0 /s/= 'h;/= '?;/" "$out/program.mm1" > "$work/open.mm1"
-expect_failure hole-mm1 1 '|- (observe' "$mm1" compile -W "$work/open.mm1" "$work/hole.mmb"
-sed "/^pub theorem row0 /s/ = 'h;/;/" "$out/program.mm1" > "$work/warn.mm1"
-expect_failure warning-mm1 1 'theorem declaration missing value' "$mm1" compile -W "$work/warn.mm1" "$work/open.mmb"
-expect_failure open-mmb 3 'error: some theorems used sorry' mm0-c "$work/open.mmb" < "$out/program.mm0"
+sed "/^pub theorem row0op1ref0x.*_witness /s/= 'h;/= '?;/" "$out/program.mm1" > "$work/open.mm1"
+expect_failure hole-mm1 1 '|- (board' "$mm1" compile -W -s "$work/open.mm1" "$work/hole.mmb"
+sed "/^pub theorem row0op1ref0x.*_witness /s/ = 'h;/;/" "$out/program.mm1" > "$work/warn.mm1"
+expect_failure warning-mm1 1 'theorem declaration missing value' "$mm1" compile -W -s "$work/warn.mm1" "$work/open.mmb"
+reject_proof open-mmb 'invalid MMB command' "$out/program.mm0" "$work/open.mmb" 3 'error: some theorems used sorry'
 cp "$out/program.mmb" "$work/version.mmb"
 printf '\000' | dd of="$work/version.mmb" bs=1 seek=4 conv=notrunc status=none
 expect_failure mmb-version 255 'Wrong version' mm0-c "$work/version.mmb" < "$out/program.mm0"
@@ -272,38 +238,41 @@ sed -n '1h; 2{p; x; p;}; 3,$p' "$out/part1.o64" > "$damaged/part1.o64"
 reject_trace order part1.o64
 cp "$out/part1.o64" "$damaged/part1.o64"
 
-# An alternative last denominator still misses and produces the same
-# terminal state. Its own closed and conditional proofs must pass.
+# A different low-lane miss has identical proof bytes. Source and Rust
+# identity must reject it even though the trajectory ends at the same state.
 sed 's/^0 2$/0 3/' tests/ordered.rules > "$work/other.rules"
 compile_input --ordered "$work/other.rules" "$genesis" "$work/other"
 cmp "$work/other/trajectory" "$out/trajectory"
 sed 's/^hit 0 0 2 0$/hit 0 0 3 0/' "$work/part2.goal" > "$work/other.goal"
 compile_rust "$work/other/part2.rs" "$work/alternate" "$work/other/part2.o64" "$work/other.goal"
 run_rust "$work/alternate" > "$work/other/part2.actual"
-"$mm1" compile -W "$work/other/part2.mm1" "$work/other/part2.mmb"
-omega64mm0-cli --closed "$work/other/part2.o64" "$work/other/part2.actual" \
-    "$work/other/part2.mm0" "$work/other/part2.o64p"
-mm0-c "$work/other/part2.mmb" < "$work/other/part2.mm0"
-build_part_selectors "$work/other/part2" "$work/other-selectors"
-verify_part_selectors "$work/other/part2"
-expect_failure foreign-selector-target 1 'selector MM0 mismatch' omega64mm0-cli --selectors \
-    "$out/part2.o64" "$out/part2.actual" "$work/other/part2.selector.mm0" "$work/other/part2.selector.mmb"
-expect_failure foreign-selector-proof 1 'MMB expression mismatch' omega64mm0-cli --selectors \
-    "$out/part2.o64" "$out/part2.actual" "$out/part2.selector.mm0" "$work/other/part2.selector.mmb"
-expect_failure foreign-selector-c 255 'ucmd: D6B2: UTerm 3
+cmp "$work/other.goal" "$work/other/part2.actual"
+"$mm1" compile -W -s "$work/other/part2.mm1" "$work/other/part2.mmb"
+verify_business "$work/other/part2.o64" "$work/other/part2"
+cmp "$out/part2.mmb" "$work/other/part2.mmb"
+expect_failure foreign-selector-target 1 'differs at byte 40551' omega64mmx-question --verify-o64 \
+    "$genesis" "$out/part2.o64" "$work/other/part2.mm0" "$work/other/part2.mmb"
+expect_failure foreign-selector-rust 1 'Row(5)' omega64mmx-question --verify-rust \
+    "$genesis" "$out/part2.o64" "$out/part2.mm0" "$out/part2.mmb" "$work/other/part2.rs"
 
-unify failure at term' mm0-c "$work/other/part2.selector.mmb" < "$out/part2.selector.mm0"
+# Moving the miss to the high half changes the proof as well.
+sed 's/^0 2$/0 1073741824/' tests/ordered.rules > "$work/high.rules"
+compile_input --ordered "$work/high.rules" "$genesis" "$work/high"
+cmp "$work/high/trajectory" "$out/trajectory"
+"$mm1" compile -W -s "$work/high/part2.mm1" "$work/high/part2.mmb"
+verify_business "$work/high/part2.o64" "$work/high/part2"
+reject_proof foreign-selector-proof 'MMB expression mismatch' "$out/part2.mm0" "$work/high/part2.mmb" 255 'ucmd: 9C92: UTerm 7'
 cp "$work/other/part2."* "$damaged/"
 reject_trace same-name part2.o64
 expect_receiver_failure foreign-part 'part2.o64: FAILED' "$damaged"
 cp "$out/part2."* "$damaged/"
-cp "$out/part0.selector.mmb" "$damaged/part1.selector.mmb"
-expect_receiver_failure swapped-selector 'part1.selector.mmb: FAILED' "$damaged"
-mv "$damaged/part1.selector.mmb" "$work/swapped-proof"
-expect_receiver_failure missing-selector 'expected 48 regular files, got 47' "$damaged"
-cp "$out/part1.selector.mmb" "$damaged/"
-cp "$damaged/part1.o64p" "$damaged/.extra"
-expect_receiver_failure undeclared 'expected 48 regular files, got 49' "$damaged"
+cp "$out/part0.mmb" "$damaged/part1.mmb"
+expect_receiver_failure swapped-selector 'part1.mmb: FAILED' "$damaged"
+mv "$damaged/part1.mmb" "$work/swapped-proof"
+expect_receiver_failure missing-selector 'expected 37 regular files, got 36' "$damaged"
+cp "$out/part1.mmb" "$damaged/"
+cp "$damaged/part1.mm0" "$damaged/.extra"
+expect_receiver_failure undeclared 'expected 37 regular files, got 38' "$damaged"
 mv "$damaged/.extra" "$work/extra"
-mv "$damaged/part1.o64p" "$work/missing"
-expect_receiver_failure absent-proof 'expected 48 regular files, got 47' "$damaged"
+mv "$damaged/part1.mm0" "$work/missing"
+expect_receiver_failure absent-proof 'expected 37 regular files, got 36' "$damaged"
