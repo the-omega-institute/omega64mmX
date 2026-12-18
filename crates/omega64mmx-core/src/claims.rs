@@ -227,3 +227,318 @@ pub fn ranked_transition(before: u64, after: u64, add: u64, need: u64) -> bool {
         packed_rank(need),
     )
 }
+
+#[cfg(verus_keep_ghost)]
+use crate::arithmetic_question::{GraphOp, Operand, member};
+#[cfg(verus_keep_ghost)]
+use crate::arithmetic_source::Row;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// Graph predicates inspect only the source operation and the two tagged slots.
+// The parser has already checked the third slot is a literal zero.
+pub open spec fn literal(r:Row,op:GraphOp,x:u64,y:u64)->bool {
+    r.original==op && r.x==Operand::Literal(x) && r.y==Operand::Literal(y)
+}
+
+pub open spec fn prior(a:Operand,i:int)->bool {
+    match a { Operand::Prior(j)=>j==i, _=>false }
+}
+
+pub open spec fn pair(r:Row,op:GraphOp,a:int,b:int)->bool {
+    r.original==op && prior(r.x,a) && prior(r.y,b)
+}
+
+pub open spec fn interleaved_graph(p:Seq<Row>,k:int)->bool {
+    &&& 0<=k && k+11<=p.len()
+    &&& literal(p[k],GraphOp::Plane,1,0)
+    &&& literal(p[k+1],GraphOp::Plane,2,2)
+    &&& literal(p[k+2],GraphOp::Plane,4,0)
+    &&& literal(p[k+3],GraphOp::Plane,8,8)
+    &&& literal(p[k+4],GraphOp::Plane,16,0)
+    &&& literal(p[k+5],GraphOp::Plane,32,32)
+    &&& pair(p[k+6],GraphOp::Meet,k,k+2)
+    &&& pair(p[k+7],GraphOp::Meet,k+6,k+4)
+    &&& pair(p[k+8],GraphOp::Meet,k+1,k+3)
+    &&& pair(p[k+9],GraphOp::Meet,k+8,k+5)
+    &&& pair(p[k+10],GraphOp::Meet,k+7,k+9)
+}
+
+pub open spec fn complement_graph(p:Seq<Row>,k:int)->bool {
+    &&& 0<=k && k+13<=p.len()
+    &&& literal(p[k],GraphOp::Plane,9,1)
+    &&& literal(p[k+1],GraphOp::Plane,9,8)
+    &&& pair(p[k+2],GraphOp::Or,k,k+1)
+    &&& literal(p[k+3],GraphOp::Plane,18,2)
+    &&& literal(p[k+4],GraphOp::Plane,18,16)
+    &&& pair(p[k+5],GraphOp::Or,k+3,k+4)
+    &&& literal(p[k+6],GraphOp::Plane,36,4)
+    &&& literal(p[k+7],GraphOp::Plane,36,32)
+    &&& pair(p[k+8],GraphOp::Or,k+6,k+7)
+    &&& pair(p[k+9],GraphOp::Meet,k+2,k+5)
+    &&& pair(p[k+10],GraphOp::Meet,k+9,k+8)
+    &&& literal(p[k+11],GraphOp::No11,0,0)
+    &&& pair(p[k+12],GraphOp::Meet,k+10,k+11)
+}
+
+pub open spec fn directed_graph(p:Seq<Row>,k:int,j:int)->bool {
+    &&& complement_graph(p,k)
+    &&& k+13<=j && j+1<p.len()
+    &&& literal(p[j],GraphOp::Plane,32,32) || literal(p[j],GraphOp::Plane,32,0)
+    &&& pair(p[j+1],GraphOp::Meet,k+12,j)
+}
+
+pub open spec fn shifted_graph(p:Seq<Row>,k:int)->bool {
+    &&& 0<=k && k+7<=p.len()
+    &&& literal(p[k],GraphOp::Plane,21,0)
+    &&& literal(p[k+1],GraphOp::Plane,42,42) || literal(p[k+1],GraphOp::Plane,40,40)
+    &&& pair(p[k+2],GraphOp::Meet,k,k+1)
+    &&& literal(p[k+3],GraphOp::No11,0,0)
+    &&& pair(p[k+5],GraphOp::Meet,k+2,k+3)
+    &&& p[k+6].original==GraphOp::Shr && prior(p[k+6].x,k+5) && p[k+6].y==Operand::Literal(42)
+}
+
+pub open spec fn at(p:Seq<Row>,i:int,w:u64)->bool {
+    (p[i].result>>w)&1==1
+}
+
+pub open spec fn source_slot(p:Seq<Row>,i:int,a:Operand,value:u64)->bool {
+    match a {
+        Operand::Literal(x)=>value==x,
+        Operand::Prior(j)=>j<i && p[j as int].result==value,
+    }
+}
+
+// Only the five operations used by these statements impose obligations here.
+// The joint checker supplies the resolved edges and the checked MM0 values.
+pub open spec fn board_row(p:Seq<Row>,i:int)->bool {
+    let r=p[i];
+    match r.original {
+        GraphOp::Plane | GraphOp::No11 | GraphOp::Meet | GraphOp::Or | GraphOp::Shr => {
+            &&& source_slot(p,i,r.x,r.left) && source_slot(p,i,r.y,r.right)
+            &&& match r.original {
+                GraphOp::Meet=>r.result==r.left & r.right,
+                GraphOp::Or=>r.result==r.left | r.right,
+                GraphOp::Shr=>r.right<64 && r.result==r.left>>(r.right as u32),
+                _=>forall |w:u64| w<64 ==> #[trigger] at(p,i,w)==member(r.original==GraphOp::Plane,r.left,r.right,w),
+            }
+        },
+        _=>true,
+    }
+}
+
+pub open spec fn boards(p:Seq<Row>)->bool {
+    forall |i:int| 0<=i<p.len() ==> #[trigger] board_row(p,i)
+}
+
+proof fn plane(p:Seq<Row>,i:int,x:u64,y:u64,w:u64)
+    requires boards(p),0<=i<p.len(),literal(p[i],GraphOp::Plane,x,y),w<64,
+    ensures at(p,i,w)==(w & x==y),
+{
+    assert(board_row(p,i));
+    assert(at(p,i,w)==member(true,x,y,w));
+}
+
+proof fn no11(p:Seq<Row>,i:int,w:u64)
+    requires boards(p),0<=i<p.len(),literal(p[i],GraphOp::No11,0,0),w<64,
+    ensures at(p,i,w)==(w & (w>>1)==0),
+{
+    assert(board_row(p,i));
+    assert(at(p,i,w)==member(false,0,0,w));
+    assert((w & (w<<1u32)==0)==(w & (w>>1)==0)) by(bit_vector);
+}
+
+proof fn combine(p:Seq<Row>,i:int,a:int,b:int,w:u64)
+    requires boards(p),0<=a<i,0<=b<i,i<p.len(),w<64,
+        pair(p[i],GraphOp::Meet,a,b) || pair(p[i],GraphOp::Or,a,b),
+    ensures at(p,i,w)==if p[i].original==GraphOp::Meet {
+        at(p,a,w) && at(p,b,w)
+    } else {
+        at(p,a,w) || at(p,b,w)
+    },
+{
+    assert(board_row(p,i));
+    let x=p[a].result;
+    let y=p[b].result;
+    assert(x==p[i].left && y==p[i].right);
+    assert((((x & y)>>w)&1==1)==((x>>w)&1==1 && (y>>w)&1==1)) by(bit_vector);
+    assert((((x | y)>>w)&1==1)==((x>>w)&1==1 || (y>>w)&1==1)) by(bit_vector);
+}
+
+proof fn interleaved(p:Seq<Row>,k:int,w:u64)
+    requires boards(p),interleaved_graph(p,k),w<64,
+    ensures at(p,k+7,w)==(w & 21==0),at(p,k+9,w)==(w & 42==42),
+        at(p,k+10,w)==(w%4==2 && w/4%4==2 && w/16==2),
+        at(p,k+10,w)==(w==42),
+{
+    plane(p,k,1,0,w);
+    plane(p,k+1,2,2,w);
+    plane(p,k+2,4,0,w);
+    plane(p,k+3,8,8,w);
+    plane(p,k+4,16,0,w);
+    plane(p,k+5,32,32,w);
+    combine(p,k+6,k,k+2,w);
+    combine(p,k+7,k+6,k+4,w);
+    combine(p,k+8,k+1,k+3,w);
+    combine(p,k+9,k+8,k+5,w);
+    combine(p,k+10,k+7,k+9,w);
+    assert((w&1==0 && w&4==0 && w&16==0)==(w&21==0)) by(bit_vector);
+    assert((w&2==2 && w&8==8 && w&32==32)==(w&42==42)) by(bit_vector);
+    assert((w&21==0 && w&42==42)==(w==42)) by(bit_vector) requires w<64;
+    assert((w%4==2 && w/4%4==2 && w/16==2)==(w==42)) by(bit_vector);
+}
+
+proof fn complement(p:Seq<Row>,k:int,w:u64)
+    requires boards(p),complement_graph(p,k),w<64,
+    ensures at(p,k+10,w)==(w/8+w%8==7),
+        at(p,k+11,w)==(w & (w>>1)==0),
+        at(p,k+12,w)==(w/8+w%8==7 && w & (w>>1)==0),
+        at(p,k+12,w)==(w==21 || w==42),
+{
+    plane(p,k,9,1,w);
+    plane(p,k+1,9,8,w);
+    combine(p,k+2,k,k+1,w);
+    plane(p,k+3,18,2,w);
+    plane(p,k+4,18,16,w);
+    combine(p,k+5,k+3,k+4,w);
+    plane(p,k+6,36,4,w);
+    plane(p,k+7,36,32,w);
+    combine(p,k+8,k+6,k+7,w);
+    combine(p,k+9,k+2,k+5,w);
+    combine(p,k+10,k+9,k+8,w);
+    no11(p,k+11,w);
+    combine(p,k+12,k+10,k+11,w);
+    assert(((w&9==1 || w&9==8) && (w&18==2 || w&18==16) &&
+        (w&36==4 || w&36==32))==(w/8+w%8==7)) by(bit_vector) requires w<64;
+    assert((w/8+w%8==7 && w & (w>>1)==0)==(w==21 || w==42)) by(bit_vector) requires w<64;
+}
+
+pub open spec fn forward(p:Seq<Row>,j:int)->bool {
+    p[j].y==Operand::Literal(32)
+}
+
+proof fn directed(p:Seq<Row>,k:int,j:int,w:u64)
+    requires boards(p),directed_graph(p,k,j),w<64,
+    ensures at(p,j+1,w)==(w/8+w%8==7 && w & (w>>1)==0 &&
+            if forward(p,j) {w/8>w%8} else {w/8<w%8}),
+        at(p,j+1,w)==if forward(p,j) {w==42} else {w==21},
+{
+    complement(p,k,w);
+    combine(p,j+1,k+12,j,w);
+    if forward(p,j) { plane(p,j,32,32,w); }
+    else { plane(p,j,32,0,w); }
+    assert((w==21 || w==42) ==> ((w&32==32)==(w==42) && (w&32==0)==(w==21)
+        && (w/8>w%8)==(w==42) && (w/8<w%8)==(w==21))) by(bit_vector);
+}
+
+// All lower positions must agree too, even when the consumer only shifts.
+proof fn suffix(p:Seq<Row>,i:int,m:u64,w:u64)
+    requires 0<=i<p.len(),w<64,
+        forall |v:u64| v<64 ==> #[trigger] at(p,i,v)==((m>>v)&1==1),
+    ensures p[i].result>>w==m>>w,
+    decreases 64-w,
+{
+    let a=p[i].result;
+    assert(at(p,i,w)==((m>>w)&1==1));
+    if w<63 {
+        suffix(p,i,m,(w+1) as u64);
+        assert(a>>w==m>>w) by(bit_vector) requires w<63,
+            a>>(w+1)==m>>(w+1), ((a>>w)&1==1)==((m>>w)&1==1);
+    } else {
+        assert(a>>w==m>>w) by(bit_vector) requires w==63, ((a>>w)&1==1)==((m>>w)&1==1);
+    }
+}
+
+proof fn exact(p:Seq<Row>,i:int,m:u64)
+    requires 0<=i<p.len(),forall |w:u64| w<64 ==> #[trigger] at(p,i,w)==((m>>w)&1==1),
+    ensures p[i].result==m,
+{
+    suffix(p,i,m,0);
+    let a=p[i].result;
+    assert(a==m) by(bit_vector) requires a>>0==m>>0;
+}
+
+proof fn shifted(p:Seq<Row>,k:int)
+    requires boards(p),shifted_graph(p,k),
+    ensures p[k+6].result==1,
+        p[k+5].result==if p[k+1].x==Operand::Literal(42) {1u64<<42} else {(1u64<<40)|(1u64<<42)},
+{
+    let x=if p[k+1].x==Operand::Literal(42) {42u64} else {40u64};
+    let m=if x==42 {1u64<<42} else {(1u64<<40)|(1u64<<42)};
+    assert forall |w:u64| w<64 implies #[trigger] at(p,k+5,w)==((m>>w)&1==1) by {
+        plane(p,k,21,0,w);
+        plane(p,k+1,x,x,w);
+        combine(p,k+2,k,k+1,w);
+        no11(p,k+3,w);
+        combine(p,k+5,k+2,k+3,w);
+        assert((w&21==0 && w&x==x && w&(w>>1)==0)==((m>>w)&1==1)) by(bit_vector)
+            requires w<64,x==42 || x==40,m==if x==42 {1u64<<42} else {(1u64<<40)|(1u64<<42)};
+    }
+    exact(p,k+5,m);
+    assert(board_row(p,k+6));
+    assert(p[k+6].result==m>>42u32);
+    assert(m>>42u32==1) by(bit_vector) requires m==1u64<<42 || m==((1u64<<40)|(1u64<<42));
+}
+
+pub open spec fn conclusions(p:Seq<Row>,k:int,j:int,w:u64)->bool {
+    &&& interleaved_graph(p,k) ==> ({
+        &&& at(p,k+7,w)==(w&21==0) && at(p,k+9,w)==(w&42==42)
+        &&& at(p,k+10,w)==(w%4==2 && w/4%4==2 && w/16==2)
+        &&& at(p,k+10,w)==(w==42)
+        &&& p[k+10].result==1u64<<42
+    })
+    &&& complement_graph(p,k) ==> ({
+        &&& at(p,k+10,w)==(w/8+w%8==7)
+        &&& at(p,k+11,w)==(w & (w>>1)==0)
+        &&& at(p,k+12,w)==(w/8+w%8==7 && w & (w>>1)==0)
+        &&& at(p,k+12,w)==(w==21 || w==42)
+        &&& p[k+12].result==((1u64<<21)|(1u64<<42))
+    })
+    &&& directed_graph(p,k,j) ==> ({
+        &&& at(p,j+1,w)==(w/8+w%8==7 && w & (w>>1)==0 &&
+            if forward(p,j) {w/8>w%8} else {w/8<w%8})
+        &&& at(p,j+1,w)==if forward(p,j) {w==42} else {w==21}
+        &&& p[j+1].result==if forward(p,j) {1u64<<42} else {1u64<<21}
+    })
+    &&& shifted_graph(p,k) ==> ({
+        &&& p[k+6].result==1
+        &&& p[k+5].result==if p[k+1].x==Operand::Literal(42) {1u64<<42} else {(1u64<<40)|(1u64<<42)}
+    })
+}
+
+pub proof fn section_38_25(p:Seq<Row>,k:int,j:int,w:u64)
+    requires boards(p),w<64,
+    ensures conclusions(p,k,j,w),
+{
+    if interleaved_graph(p,k) {
+        interleaved(p,k,w);
+        assert forall |v:u64| v<64 implies #[trigger] at(p,k+10,v)==(((1u64<<42)>>v)&1==1) by {
+            interleaved(p,k,v);
+            assert((((1u64<<42)>>v)&1==1)==(v==42)) by(bit_vector);
+        }
+        exact(p,k+10,1u64<<42);
+    }
+    if complement_graph(p,k) {
+        complement(p,k,w);
+        let m=(1u64<<21)|(1u64<<42);
+        assert forall |v:u64| v<64 implies #[trigger] at(p,k+12,v)==((m>>v)&1==1) by {
+            complement(p,k,v);
+            assert(((m>>v)&1==1)==(v==21 || v==42)) by(bit_vector)
+                requires m==((1u64<<21)|(1u64<<42));
+        }
+        exact(p,k+12,m);
+    }
+    if directed_graph(p,k,j) {
+        directed(p,k,j,w);
+        let f=forward(p,j);
+        let m=if f {1u64<<42} else {1u64<<21};
+        assert forall |v:u64| v<64 implies #[trigger] at(p,j+1,v)==((m>>v)&1==1) by {
+            directed(p,k,j,v);
+            assert(((m>>v)&1==1)==if f {v==42} else {v==21}) by(bit_vector)
+                requires m==if f {1u64<<42} else {1u64<<21};
+        }
+        exact(p,j+1,m);
+    }
+    if shifted_graph(p,k) { shifted(p,k); }
+}
+}

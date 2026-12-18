@@ -10,6 +10,8 @@ use omega64mmx_core::arithmetic_question::{graph_value,operand_value,Operand,rou
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
 #[cfg(verus_keep_ghost)]
+use omega64mmx_core::claims;
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{mask,ordinal};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_source::{equal_row,parsed_unique};
@@ -680,9 +682,9 @@ pub open spec fn shifted(q:Question,left:bool,x:u64,d:u64)->bool {
     &&& forall |j:u32| j<64 ==> #[trigger] shift_bit(left,x,d as u32,j)
 }
 
-proof fn checked_meet(t:text::Expected,k:int,q:Question)
-    requires arithmetic(t,k,q),q.op==Operation::And,
-    ensures q.result==(q.left & q.right),
+proof fn checked_logic(t:text::Expected,k:int,q:Question)
+    requires arithmetic(t,k,q),q.op==Operation::And || q.op==Operation::Or,
+    ensures q.result==if q.op==Operation::And {q.left & q.right} else {q.left | q.right},
 {
     let cs=choose |cs:Seq<Column>| {
         let l=logic_word(q);
@@ -693,8 +695,7 @@ proof fn checked_meet(t:text::Expected,k:int,q:Question)
         &&& kernel::logic_request(t,2*k,l) && kernel::logic_request(t,2*k+1,l)
         &&& l.value==kernel::logic_value(l.base,l.x,l.y)
     };
-    assert(logic_word(q).base==5);
-    assert(q.result==(q.left & q.right));
+    assert(logic_word(q).value==kernel::logic_value(logic_word(q).base,q.left,q.right));
 }
 
 pub open spec fn board_result(q:Question,plane:bool,x:u64,y:u64)->bool {
@@ -710,7 +711,7 @@ pub proof fn checked_board(t:text::Expected,k:int,q:Question,plane:bool,x:u64,y:
         q.left==part(plane,x,y,true,64),q.right==part(plane,x,y,false,64),
     ensures board_result(q,plane,x,y),
 {
-    checked_meet(t,k,q);
+    checked_logic(t,k,q);
     assert(q.result==selected(plane,x,y));
     assert forall |j:u64| j<64 implies ((#[trigger] (q.result>>j))&1==1)==member(plane,x,y,j) by {
         selected_at(plane,x,y,j);
@@ -723,7 +724,7 @@ pub proof fn checked_shift(t:text::Expected,k:int,q:Question,left:bool,x:u64,d:u
         q.left==routed(left,x,d as u32),q.right==keep(left,d as u32),
     ensures shifted(q,left,x,d),
 {
-    checked_meet(t,k,q);
+    checked_logic(t,k,q);
     shift_result(left,x,d as u32);
     assert forall |j:u32| j<64 implies #[trigger] shift_bit(left,x,d as u32,j) by {
         shift_wiring(left,x,d as u32,j);
@@ -790,10 +791,91 @@ pub open spec fn certified(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)->bool
 
 pub proof fn from_joined(g:Seq<u8>,src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)
     requires joined(g,src,target,mmb,n),reference::established(g),
-    ensures certified(src,target,mmb,n),
+    ensures certified(src,target,mmb,n),board_evidence(src),
 {
     let t=choose |t:text::Expected| #[trigger] received(t,src,target,mmb,n);
     exact_graph(t,src,target,mmb,n);
+    recover_boards(src,target,mmb,n);
+}
+
+
+proof fn resolved(src:Seq<u8>,ps:Seq<u64>,rs:Seq<Row>,i:int,a:Operand,value:u64)
+    requires parsed(src,src.len() as int,ps,rs),0<=i<rs.len(),
+        operand_value(a,ps.take(i))==Some(value),
+    ensures claims::source_slot(rs,i,a,value),
+{
+    if let Operand::Prior(j)=a {
+        assert(j<i);
+        parsed_row(src,src.len() as int,ps,rs,j as int);
+        assert(ps.take(i)[j as int]==ps[j as int]);
+    }
+}
+
+// Use raw slots to recover the edges and the two checked rows for the result.
+proof fn source_board(t:text::Expected,src:Seq<u8>,ps:Seq<u64>,rs:Seq<Row>,i:int,q:Question)
+    requires parsed(src,src.len() as int,ps,rs),0<=i<rs.len(),
+        same_row(rs[i],q),arithmetic(t,i,q),row_wiring(rs[i],q),
+    ensures claims::board_row(rs,i),
+{
+    let r=rs[i];
+    if board_op(r.original) || r.original==GraphOp::Meet || r.original==GraphOp::Or || r.original==GraphOp::Shr {
+        parsed_row(src,src.len() as int,ps,rs,i);
+        let s=choose |s:Seq<u8>| #[trigger] denotes(s,ps.take(i),r);
+        assert(denotes(s,ps.take(i),r));
+        assert(graph_value(r.original,r.x,r.y,ps.take(i))==Some((r.op,r.left,r.right)));
+        resolved(src,ps,rs,i,r.x,r.left);
+        resolved(src,ps,rs,i,r.y,r.right);
+        if board_op(r.original) {
+            assert(board_result(q,r.original==GraphOp::Plane,r.left,r.right));
+            assert forall |w:u64| w<64 implies #[trigger] claims::at(rs,i,w)==
+                member(r.original==GraphOp::Plane,r.left,r.right,w) by {
+                assert(((q.result>>w)&1==1)==member(r.original==GraphOp::Plane,r.left,r.right,w));
+            }
+        } else if r.original==GraphOp::Shr {
+            assert(shifted(q,false,r.left,r.right));
+        } else {
+            checked_logic(t,i,q);
+        }
+    }
+}
+
+pub open spec fn board_evidence(src:Seq<u8>)->bool {
+    &&& exists |ps:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,ps,rs)
+    &&& forall |ps:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,ps,rs) ==> claims::boards(rs)
+}
+
+proof fn recover_boards(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)
+    requires certified(src,target,mmb,n),bound_graph(omega64mm0_core::GENESIS@,src,target,n),
+    ensures board_evidence(src),
+{
+    let t=choose |t:text::Expected| #[trigger] received(t,src,target,mmb,n) && exact_rows(t,src,n);
+    let (values,rows,questions)=choose |values:Seq<u64>,rows:Seq<Row>,questions:Seq<Question>| {
+        &&& rows.len()==n && questions.len()==n
+        &&& #[trigger] parsed(src,src.len() as int,values,rows)
+        &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],questions[i])
+        &&& #[trigger] through(target,omega64mm0_core::GENESIS@,questions,n as int,target.len() as usize)
+    };
+    assert(parsed(src,src.len() as int,values,rows));
+    assert forall |ps:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,ps,rs)
+        implies claims::boards(rs) by {
+        assert(exact_parse(t,rs,n));
+        let qs=choose |qs:Seq<Question>| {
+            &&& qs.len()==n
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i])
+        };
+        assert forall |i:int| 0<=i<rs.len() implies #[trigger] claims::board_row(rs,i) by {
+            assert(same_row(rs[i],qs[i]));
+            source_board(t,src,ps,rs,i,qs[i]);
+        }
+    }
+}
+
+// Consumers supply the selected source graph, never an expected answer.
+pub proof fn section_38_25(src:Seq<u8>,ps:Seq<u64>,rs:Seq<Row>,k:int,j:int,w:u64)
+    requires board_evidence(src),parsed(src,src.len() as int,ps,rs),w<64,
+    ensures claims::conclusions(rs,k,j,w),
+{
+    claims::section_38_25(rs,k,j,w);
 }
 
 pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, rows: usize) -> bool {
@@ -1138,7 +1220,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary b6e65486efd3c80b9eb6ef925d2ca4b6052d2b3d048f7dc99a3ba2203dcbb84e 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary e700d362e07994fda134321901ffdfa050b4cf2f5022e691ea2b4e97525f140d 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1248,7 +1330,7 @@ pub fn verify(
             &&& typed(nodes@)
             &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows@[i],nodes@[i])
             &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
-            &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap())
+            &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap()) && board_evidence(source@)
             &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
             &&& rust.is_some() && reference::established(genesis@) ==>
                 paired_execution(source@,target@,mmb@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
