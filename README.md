@@ -369,6 +369,30 @@ board and these inputs. A test of one bit alone cannot certify a singleton.
 For example, intersecting `plane 61 40 0` with `no11` gives both 40 and 42,
 even though shifting the result right by 42 gives 1.
 
+### Two paths in §38.25
+
+With the same-build reference, `joint::from_joined` proves that the received
+source has a parse and that every parse satisfies the board equations.
+`joint::section_38_25` uses that evidence, a parse of the same source, and
+an address below 64. Each conclusion depends on its own exact opcode,
+literal and reference pattern in [claims.rs](crates/omega64mmx-core/src/claims.rs).
+The proof works at any valid starting row. The table gives zero-based
+positions in the chapter and its selector extension.
+
+| Pattern | Required rows | Exact result set |
+| --- | --- | --- |
+| Three interleaved digits equal to 2 | 49 through 59 | {42} |
+| Complementary blocks, no adjacent ones | 60 through 72 | {21, 42} |
+| Same blocks, high block larger | preceding pattern and 73, 74 | {42} |
+| Same blocks, low block larger | complementary pattern and 79, 80 | {21} |
+
+The reverse pattern needs the extension. The shift example at 40 through
+46 allows an unrelated row at 44. Changing the second plane from (42,42)
+to (40,40) adds address 40 while the final right shift still returns 1.
+The call verifies the joint assertion internally. A public success contract
+for the executable adapter and replay of the complete chapter on this
+protocol remain open.
+
 ### Shifts
 
 For distance `d` and output position `i`, the two inputs of the MM0
