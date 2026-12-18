@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "omega64mm0-core"
 version = "0.2.0"
-source = "git+https://github.com/the-omega-institute/omega64mm0.git?rev=7b0d75943cc5b40a072717d2483a7b134daab10e#7b0d75943cc5b40a072717d2483a7b134daab10e"
+source = "git+https://github.com/the-omega-institute/omega64mm0.git?rev=8bef632c3153e5707330ecd2a0def7d7400c3622#8bef632c3153e5707330ecd2a0def7d7400c3622"
 
 [[package]]
 name = "omega64mmx-cli"

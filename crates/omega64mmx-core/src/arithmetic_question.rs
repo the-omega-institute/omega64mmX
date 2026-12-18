@@ -258,6 +258,26 @@ pub const BAD: [u8; 4] = [b' ', b'b', b'a', b'd'];
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// Export the spellings of the executable constants to the MM0 reader.
+pub proof fn statement_tokens()
+    ensures
+        THEOREM@ == seq![116u8,104u8,101u8,111u8,114u8,101u8,109u8,32u8],
+        WITNESS@ == seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8],
+        SOUND@ == seq![95u8,115u8,111u8,117u8,110u8,100u8],
+        BOARD@ == seq![58u8,32u8,36u8,32u8,98u8,111u8,97u8,114u8,100u8],
+        IMPLIES@ == seq![32u8,36u8,32u8,62u8,32u8,36u8,32u8,98u8,111u8,97u8,114u8,100u8],
+        OK@ == seq![32u8,111u8,107u8],
+        BAD@ == seq![32u8,98u8,97u8,100u8],
+{
+    assert(ext_equal(THEOREM@,seq![116u8,104u8,101u8,111u8,114u8,101u8,109u8,32u8]));
+    assert(ext_equal(WITNESS@,seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8]));
+    assert(ext_equal(SOUND@,seq![95u8,115u8,111u8,117u8,110u8,100u8]));
+    assert(ext_equal(BOARD@,seq![58u8,32u8,36u8,32u8,98u8,111u8,97u8,114u8,100u8]));
+    assert(ext_equal(IMPLIES@,seq![32u8,36u8,32u8,62u8,32u8,36u8,32u8,98u8,111u8,97u8,114u8,100u8]));
+    assert(ext_equal(OK@,seq![32u8,111u8,107u8]));
+    assert(ext_equal(BAD@,seq![32u8,98u8,97u8,100u8]));
+}
+
 pub open spec fn premise(n: int) -> Seq<u8>
     decreases n,
 {

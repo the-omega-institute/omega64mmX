@@ -7,7 +7,9 @@ use omega64mmx_core::arithmetic_source::{check_graph, pair_results};
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use omega64mm0_core::columns as kernel;
+use omega64mm0_core::{columns as kernel, file, text};
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{statement_tokens,valid_name,slot,cell,family,board,premise,WITNESS,SOUND};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{bit_at, bound_pair, connected, line, through, Column, Operation, Question};
 
@@ -72,7 +74,7 @@ pub open spec fn aligned(cs: Seq<Column>, q: Question, i: int) -> bool {
 // One boundary vector covers the exact suffix after genesis. Each row uses
 // the same columns for the witness, sound theorem and kernel flag sequence.
 pub open spec fn row_at(t: Seq<u8>, q: Question, start: usize, end: usize) -> bool {
-    &&& start<end<=t.len()
+    &&& start<end<=t.len() && valid_name(q.name@)
     &&& exists |cs:Seq<Column>| {
         &&& cs.len()==64
         &&& t.subrange(start as int,end as int) ==
@@ -153,16 +155,273 @@ proof fn every_row(g: Seq<u8>, src: Seq<u8>, t: Seq<u8>, n: usize)
     }
 }
 
+spec fn clean(s: Seq<u8>) -> bool {
+    forall |i:int| 0<=i<s.len() ==> #[trigger] s[i]!=36
+}
+
+proof fn append_clean(a: Seq<u8>, b: Seq<u8>)
+    requires clean(a),clean(b),
+    ensures clean(a+b),
+{
+    assert forall |i:int| 0<=i<(a+b).len() implies #[trigger] (a+b)[i]!=36 by {
+        if i<a.len() {assert(a[i]!=36);}
+        else {assert(b[i-a.len()]!=36);}
+    }
+}
+
+proof fn clean_slot(x: bool)
+    ensures clean(slot(x)),
+{
+    statement_tokens();
+    let a=slot(x);
+    assert forall |i:int| 0<=i<a.len() implies #[trigger] a[i]!=36 by {
+        if i==0 {} else if i==1 {} else if i==2 {} else {assert(i==3);}
+    }
+}
+
+proof fn clean_cell(c: Column, op: Operation, w: bool)
+    ensures clean(cell(c,op,w)),cell(c,op,w).len()>0,cell(c,op,w)[0]==32,
+{
+    let a=seq![32u8,40u8,32u8];
+    let f=family(op,w);
+    let d=seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    let tail=seq![32u8,41u8];
+    assert forall |i:int| 0<=i<3 implies #[trigger] f[i]!=36 && d[i]!=36 && a[i]!=36 by {
+        if i==0 {} else if i==1 {} else {assert(i==2);}
+    }
+    assert forall |i:int| 0<=i<2 implies #[trigger] tail[i]!=36 by {
+        if i!=0 {assert(i==1);}
+    }
+    append_clean(a,f);
+    append_clean(a+f,d);
+    let r=c.result;
+    let b=c.outgoing;
+    if w {
+        clean_slot(!r);
+        clean_slot(r);
+        append_clean(slot(!r),slot(r));
+        let args=slot(!r)+slot(r);
+        append_clean(a+f+d,args);
+        append_clean(a+f+d+args,tail);
+    } else {
+        let u=slot(!r && !b);
+        let v=slot(!r && b);
+        let x=slot(r && !b);
+        let y=slot(r && b);
+        clean_slot(!r && !b);
+        clean_slot(!r && b);
+        clean_slot(r && !b);
+        clean_slot(r && b);
+        append_clean(u,v);
+        append_clean(u+v,x);
+        append_clean(u+v+x,y);
+        append_clean(a+f+d,u+v+x+y);
+        append_clean(a+f+d+(u+v+x+y),tail);
+    }
+}
+
+proof fn clean_board(cs: Seq<Column>, op: Operation, w: bool, n: int)
+    requires 0<=n<=cs.len(),
+    ensures clean(board(cs,op,w,n)),clean(premise(n)),
+        n>0 ==> board(cs,op,w,n).len()>0 && board(cs,op,w,n)[0]==32,
+    decreases n,
+{
+    if n>0 {
+        clean_board(cs,op,w,n-1);
+        clean_cell(cs[n-1],op,w);
+        append_clean(board(cs,op,w,n-1),cell(cs[n-1],op,w));
+        clean_slot(true);
+        append_clean(premise(n-1),slot(true));
+    }
+}
+
+pub open spec fn board_name() -> Seq<u8> { seq![98u8,111u8,97u8,114u8,100u8] }
+
+pub open spec fn label(q: Question,w: bool) -> Seq<u8> {
+    q.name@ + (if w { WITNESS@ } else { SOUND@ })
+}
+
+pub open spec fn formula(cs: Seq<Column>,op: Operation,w: bool) -> Seq<u8> {
+    board_name()+board(cs,op,w,64)
+}
+
+proof fn line_format(q: Question, cs: Seq<Column>, w: bool)
+    requires valid_name(q.name@),cs.len()==64,
+    ensures line(q.name@,cs,q.op,w)==text::statement(label(q,w),board_name()+premise(64),formula(cs,q.op,w)),
+        clean(board_name()+premise(64)),clean(formula(cs,q.op,w)),
+        formula(cs,q.op,w)[5]==32,formula(cs,q.op,w).len()>5,
+        forall |i:int| 0<=i<label(q,w).len() ==> #[trigger] label(q,w)[i]!=58,
+{
+    statement_tokens();
+    let s=if w { WITNESS@ } else { SOUND@ };
+    assert forall |i:int| 0<=i<s.len() implies #[trigger] s[i]!=58 by {
+        if i==0 {} else if i==1 {} else if i==2 {} else if i==3 {}
+        else if i==4 {} else if i==5 {} else if i==6 {} else {assert(i==7);}
+    }
+    assert forall |i:int| 0<=i<label(q,w).len() implies #[trigger] label(q,w)[i]!=58 by {
+        if i<q.name@.len() {assert(q.name@[i]!=58);}
+        else {assert(s[i-q.name@.len()]!=58);}
+    }
+    assert forall |i:int| 0<=i<5 implies #[trigger] board_name()[i]!=36 by {
+        if i==0 {} else if i==1 {} else if i==2 {} else if i==3 {} else {assert(i==4);}
+    }
+    clean_board(cs,q.op,w,64);
+    append_clean(board_name(),premise(64));
+    append_clean(board_name(),board(cs,q.op,w,64));
+    assert(ext_equal(line(q.name@,cs,q.op,w),
+        text::statement(label(q,w),board_name()+premise(64),formula(cs,q.op,w))));
+}
+
+pub open spec fn actual(t: text::Expected, k: int, q: Question, cs: Seq<Column>, w: bool) -> bool {
+    &&& t.labels@[k].0@==label(q,w)
+    &&& t.rows@[k].0@==seq![40u8,32u8]+formula(cs,q.op,w)+seq![32u8,41u8]
+}
+
+proof fn read_one(t: text::Expected, k: int, q: Question, cs: Seq<Column>, w: bool, rest: Seq<u8>)
+    requires text::canonical_text(t), 0<=k<t.rows@.len(), k==0 || t.bodies@.len()==126,
+        valid_name(q.name@), cs.len()==64,
+        text::remaining(t,k,line(q.name@,cs,q.op,w)+rest),
+    ensures actual(t,k,q,cs,w),t.bodies@.len()==126,text::remaining(t,k+1,rest),
+{
+    line_format(q,cs,w);
+    let body=formula(cs,q.op,w);
+    assert(exists |j:int| 0<=j<body.len() && #[trigger] body[j]==32);
+    text::read_statement(t,k,label(q,w),board_name()+premise(64),body,rest);
+}
+
+pub open spec fn matched(t: text::Expected, i: int, q: Question) -> bool {
+    exists |cs:Seq<Column>| {
+        &&& cs.len()==64
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& actual(t,2*i+1,q,cs,false)
+        &&& kernel::links(word(cs,q.left,q.right,q.result,q.op))
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+    }
+}
+
+proof fn read_pair(t: text::Expected, i: int, q: Question, start: usize, end: usize)
+    requires text::canonical_text(t),0<=i,2*i+1<t.rows@.len(),
+        i==0 || t.bodies@.len()==126,
+        row_at(t.source.0@,q,start,end),
+        text::remaining(t,2*i,t.source.0@.skip(start as int)),
+    ensures matched(t,i,q),t.bodies@.len()==126,
+        text::remaining(t,2*i+2,t.source.0@.skip(end as int)),
+{
+    let src=t.source.0@;
+    let cs=choose |cs:Seq<Column>| {
+        &&& cs.len()==64
+        &&& src.subrange(start as int,end as int) ==
+            #[trigger] line(q.name@,cs,q.op,true) + line(q.name@,cs,q.op,false)
+        &&& kernel::links(word(cs,q.left,q.right,q.result,q.op))
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+    };
+    let tail=src.skip(end as int);
+    let sound=line(q.name@,cs,q.op,false);
+    let pair=src.subrange(start as int,end as int);
+    let witness=line(q.name@,cs,q.op,true);
+    assert(pair==witness+sound);
+    assert(ext_equal(src.skip(start as int),pair+tail));
+    assert(ext_equal((witness+sound)+tail,witness+(sound+tail)));
+    read_one(t,2*i,q,cs,true,sound+tail);
+    read_one(t,2*i+1,q,cs,false,tail);
+}
+
+proof fn read_all(t: text::Expected, qs: Seq<Question>, b: Seq<usize>, i: int)
+    requires text::canonical_text(t), t.source.0@.len()<=16777216, t.rows@.len()==2*qs.len(), 0<=i<=qs.len(),
+        partition(t.source.0@,omega64mm0_core::GENESIS@,qs,qs.len() as int,t.source.0@.len() as usize,b),
+    ensures text::remaining(t,2*i,t.source.0@.skip(b[i] as int)),
+        i>0 ==> t.bodies@.len()==126,
+        forall |j:int| 0<=j<i ==> #[trigger] matched(t,j,qs[j]),
+    decreases i,
+{
+    if i==0 {
+        text::begin_rows(t);
+    } else {
+        read_all(t,qs,b,i-1);
+        let j=i-1;
+        assert(0<=j<qs.len());
+        assert(row_at(t.source.0@,qs[j],b[j],b[j+1]));
+        read_pair(t,i-1,qs[i-1],b[i-1],b[i]);
+        assert forall |j:int| 0<=j<i implies #[trigger] matched(t,j,qs[j]) by {
+            if j<i-1 {assert(matched(t,j,qs[j]));}
+        }
+    }
+}
+
+pub open spec fn restored(t: text::Expected, rs: Seq<Row>, n: usize) -> bool {
+    &&& rs.len()==n
+    &&& exists |qs:Seq<Question>| {
+        &&& qs.len()==n
+        &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && matched(t,i,qs[i])
+    }
+}
+
+pub open spec fn received(t: text::Expected, src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize) -> bool {
+    &&& t.source.0@==target && t.rows@.len()==2*n && t.bodies@.len()==126
+    &&& file::accepted(mmb,t) && file::expanded(t) && text::canonical_text(t)
+    &&& text::remaining(t,2*n,Seq::empty())
+    &&& forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs)
+        ==> restored(t,rs,n)
+}
+
+proof fn restore_parse(t: text::Expected, rs: Seq<Row>, n: usize)
+    requires text::canonical_text(t), t.rows@.len()==2*n, 0<n<=4096,
+        t.source.0@.len()<=16777216, covered(omega64mm0_core::GENESIS@,t.source.0@,rs,n),
+    ensures restored(t,rs,n),t.bodies@.len()==126,text::remaining(t,2*n,Seq::empty()),
+{
+    let g=omega64mm0_core::GENESIS@;
+    let src=t.source.0@;
+    let (qs,b)=choose |qs:Seq<Question>,b:Seq<usize>| {
+        &&& qs.len()==n
+        &&& #[trigger] partition(src,g,qs,n as int,src.len() as usize,b)
+        &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i])
+    };
+    read_all(t,qs,b,n as int);
+    assert(ext_equal(src.skip(b[n as int] as int),Seq::<u8>::empty()));
+    assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && matched(t,i,qs[i]) by {
+        assert(same_row(rs[i],qs[i]));
+        assert(matched(t,i,qs[i]));
+    }
+}
+
+proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
+    requires 0<n<=4096,target.len()<=16777216,
+        bound_graph(omega64mm0_core::GENESIS@,src,target,n),
+        all_rows(omega64mm0_core::GENESIS@,src,target,n),
+        omega64mm0_core::checked(target,mmb,(2*n) as usize),
+    ensures exists |t:text::Expected| #[trigger] received(t,src,target,mmb,n),
+{
+    let t=choose |t:text::Expected| t.source.0@==target && t.rows@.len()==(2*n) as usize
+        && #[trigger] file::accepted(mmb,t) && file::expanded(t)
+        && omega64mm0_core::pairing(t.labels@)==Some(None)
+        && text::fixed(t) && text::unique_names(t.names@) && text::unique_names(t.labels@);
+    file::accepted_source(mmb,t);
+    text::checked_layout(t);
+    let (ps,rows,qs)=choose |ps:Seq<u64>,rows:Seq<Row>,qs:Seq<Question>| {
+        &&& rows.len()==n && qs.len()==n
+        &&& #[trigger] parsed(src,src.len() as int,ps,rows)
+        &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i])
+        &&& #[trigger] through(target,omega64mm0_core::GENESIS@,qs,n as int,target.len() as usize)
+    };
+    restore_parse(t,rows,n);
+    assert forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs)
+        implies restored(t,rs,n) by {
+        restore_parse(t,rs,n);
+    }
+    assert(received(t,src,target,mmb,n));
+}
+
 pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, rows: usize) -> bool {
     &&& genesis == omega64mm0_core::GENESIS@
     &&& omega64mmx_core::arithmetic_source::bound_graph(genesis, source, target, rows)
     &&& all_rows(genesis, source, target, rows)
+    &&& exists |t:text::Expected| #[trigger] received(t,source,target,mmb,rows)
     &&& 0 < rows <= 4096
     &&& omega64mm0_core::checked(target, mmb, (2 * rows) as usize)
 }
 }
 
-// verus-boundary 0cd6c99487cab6ff2f0864416b2c376800acd15b3d2d288a9719173be910de71 将同一借用目标传给验题和纯 MM0 核验，原样传回配对判决。verify.sh 用两个库的实际契约检查此处的联合断言。
+// verus-boundary 5f43a6c41f096c7d83e842c607c5a7494fc39f0f5a75df4a1ccd7dc7c435ca35 将同一借用目标传给验题和纯 MM0 核验，原样传回配对判决。verify.sh 用两个库的实际契约检查此处的联合断言。
 pub fn verify(genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8]) -> Result<usize, Failure> {
     let questions = check_graph(genesis, source, target);
     let theorems = verify_strict(genesis, target, mmb);
@@ -171,6 +430,7 @@ pub fn verify(genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8]) -> Resul
     proof! {
         if verdict.is_ok() {
             every_row(genesis@,source@,target@,verdict.unwrap());
+            restore_layout(source@,target@,mmb@,verdict.unwrap());
         }
         assert(verdict.is_ok() ==> joined(genesis@, source@, target@, mmb@, verdict.unwrap()));
     }
