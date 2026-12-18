@@ -12,6 +12,8 @@ use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::claims;
 #[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{clock_ticks,tick_inputs,tick_columns,product_inputs,product_columns};
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{division_op,divides,division_kind,division_inputs,division_columns,division_value};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{count_op,count_domain,count_kind,count_inputs,count_columns,count_value};
@@ -765,6 +767,39 @@ pub proof fn checked_matrix(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64)
     }
 }
 
+pub open spec fn multiplied(q:Question,x:u64,y:u64)->bool {
+    &&& q.op==Operation::Add && (q.left,q.right)==product_inputs(x,y)
+    &&& q.result as int==(x as int*y as int)%18446744073709551616int
+}
+
+pub proof fn checked_product(t:text::Expected,k:int,q:Question,x:u64,y:u64)
+    requires arithmetic(t,k,q),q.op==Operation::Add,(q.left,q.right)==product_inputs(x,y),
+    ensures multiplied(q,x,y),
+{
+    product_columns(x,y);
+    wrapped_arithmetic(t,k,q);
+}
+
+pub open spec fn ticked(q:Question,x:u64,y:u64)->bool {
+    &&& y>0 && q.op==Operation::Add && (q.left,q.right)==tick_inputs(x,y)
+    &&& q.result as nat==clock_ticks(x,y) && 1<=q.result<=y
+}
+
+pub proof fn checked_tick(t:text::Expected,k:int,q:Question,x:u64,y:u64)
+    requires arithmetic(t,k,q),y>0,q.op==Operation::Add,(q.left,q.right)==tick_inputs(x,y),
+    ensures ticked(q,x,y),
+{
+    tick_columns(x,y);
+    exact_arithmetic(t,k,q,clock_ticks(x,y) as int);
+}
+
+proof fn same_ticks(x:u64,y:u64)
+    ensures clock_ticks(x,y)==graph::tick_steps(x,y),
+    decreases y,
+{
+    if y>0 {same_ticks(y,(x%y) as u64);}
+}
+
 pub open spec fn divided(q:Question,op:GraphOp,x:u64,y:u64)->bool {
     &&& divides(op,x,y) && q.op==division_kind(op)
     &&& (q.left,q.right)==division_inputs(op,x,y)
@@ -800,6 +835,14 @@ proof fn exact_arithmetic(t:text::Expected,k:int,q:Question,n:int)
         n==q.left+kernel::signed(q.op==Operation::Sub,q.right as int),
     ensures q.result as int==n,
 {
+    wrapped_arithmetic(t,k,q);
+    assert(n%18446744073709551616int==n);
+}
+
+proof fn wrapped_arithmetic(t:text::Expected,k:int,q:Question)
+    requires arithmetic(t,k,q),!logical(q.op),
+    ensures q.result as int==(q.left+kernel::signed(q.op==Operation::Sub,q.right as int))%18446744073709551616int,
+{
     let cs=choose |cs:Seq<Column>| {
         let r=word(cs,q.left,q.right,q.result,q.op);
         &&& #[trigger] actual(t,2*k+1,q,cs,false)
@@ -808,8 +851,6 @@ proof fn exact_arithmetic(t:text::Expected,k:int,q:Question,n:int)
     };
     let r=word(cs,q.left,q.right,q.result,q.op);
     assert(kernel::result(r));
-    assert(n==r.left+kernel::signed(r.sub,r.right as int));
-    assert(n%18446744073709551616int==n);
 }
 
 pub open spec fn field_result(q:Question,op:GraphOp,x:u64,y:u64)->bool {
@@ -829,6 +870,8 @@ pub proof fn checked_field(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64,y:
 
 pub open spec fn row_wiring(r:Row,q:Question)->bool {
     &&& shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
+    &&& r.original==GraphOp::Times ==> multiplied(q,r.left,r.right)
+    &&& r.original==GraphOp::Tick ==> ticked(q,r.left,r.right)
     &&& division_op(r.original) ==> divided(q,r.original,r.left,r.right)
     &&& count_op(r.original) ==> counted(q,r.original,r.left)
     &&& field_op(r.original) ==> field_result(q,r.original,r.left,r.right)
@@ -861,12 +904,17 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
     assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i]) by {
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
-        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) || division_op(rs[i].original) {
+        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) || division_op(rs[i].original)
+            || rs[i].original==GraphOp::Tick || rs[i].original==GraphOp::Times {
             parsed_row(src,src.len() as int,prior,rs,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
             assert(denotes(s,prior.take(i),rs[i]));
             if shift(rs[i].original) {
                 checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
+            } else if rs[i].original==GraphOp::Times {
+                checked_product(t,i,qs[i],rs[i].left,rs[i].right);
+            } else if rs[i].original==GraphOp::Tick {
+                checked_tick(t,i,qs[i],rs[i].left,rs[i].right);
             } else if division_op(rs[i].original) {
                 checked_division(t,i,qs[i],rs[i].original,rs[i].left,rs[i].right);
             } else if count_op(rs[i].original) {
@@ -998,6 +1046,8 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and two raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Tick=>14u64,
+        GraphOp::Times=>23u64,
         GraphOp::Quot=>11u64,
         GraphOp::Rem=>12u64,
         GraphOp::Div=>30u64,
@@ -1026,6 +1076,8 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Tick => graph::io(14,row.left,row.right,0,row.result),
+        GraphOp::Times => graph::io(23,row.left,row.right,0,row.result),
         GraphOp::Quot => graph::io(11,row.left,row.right,0,row.result),
         GraphOp::Rem => graph::io(12,row.left,row.right,0,row.result),
         GraphOp::Div => graph::io(30,row.left,row.right,0,row.result),
@@ -1096,6 +1148,8 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[13]==seq![116u8,105u8,99u8,107u8]
+        &&& names[22]==seq![116u8,105u8,109u8,101u8,115u8]
         &&& names[10]==seq![113u8,117u8,111u8,116u8]
         &&& names[11]==seq![114u8,101u8,109u8]
         &&& names[29]==seq![100u8,105u8,118u8]
@@ -1180,7 +1234,10 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    if g.op==11 || g.op==12 || g.op==30 || g.op==31 {
+    if g.op==14 {
+        same_ticks(g.x,g.y);
+        graph::tick_meaning(g);
+    } else if g.op==11 || g.op==12 || g.op==30 || g.op==31 {
         assert(divides(row.original,g.x,g.y));
         assert(g.out as int==division_value(row.original,g.x,g.y));
         graph::division_meaning(g);
@@ -1303,6 +1360,8 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
         &&& match g.op {
+            14 => ticked(q,g.x,g.y),
+            23 => multiplied(q,g.x,g.y),
             11 => divided(q,GraphOp::Quot,g.x,g.y),
             12 => divided(q,GraphOp::Rem,g.x,g.y),
             30 => divided(q,GraphOp::Div,g.x,g.y),
@@ -1418,7 +1477,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 59ded276e273bdecd7ed5346bdc5088230f1564c368aa4ebb430263cabb2e49b 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary d30305154d0e9d07f76565d661617394430ca8dc9b6a569f7f70289f89245009 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1436,6 +1495,8 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Tick => 14,
+            GraphOp::Times => 23,
             GraphOp::Quot => 11,
             GraphOp::Rem => 12,
             GraphOp::Div => 30,
@@ -1478,6 +1539,8 @@ pub fn verify(
     };
     if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[13] = &[b't', b'i', b'c', b'k'];
+        names[22] = &[b't', b'i', b'm', b'e', b's'];
         names[10] = &[b'q', b'u', b'o', b't'];
         names[11] = &[b'r', b'e', b'm'];
         names[29] = &[b'd', b'i', b'v'];
@@ -1513,6 +1576,8 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[13],seq![116u8,105u8,99u8,107u8]));
+            assert(ext_equal(table[22],seq![116u8,105u8,109u8,101u8,115u8]));
             assert(ext_equal(table[10],seq![113u8,117u8,111u8,116u8]));
             assert(ext_equal(table[11],seq![114u8,101u8,109u8]));
             assert(ext_equal(table[29],seq![100u8,105u8,118u8]));

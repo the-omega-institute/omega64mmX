@@ -4,10 +4,10 @@ use alloc::vec::Vec;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use vstd::arithmetic::div_mod::{lemma_div_pos_is_pos, lemma_fundamental_div_mod,
+use vstd::arithmetic::div_mod::{lemma_add_mod_noop, lemma_div_pos_is_pos, lemma_fundamental_div_mod,
     lemma_fundamental_div_mod_converse, lemma_mod_bound};
 #[cfg(verus_keep_ghost)]
-use vstd::arithmetic::mul::{lemma_mul_nonnegative, lemma_mul_inequality, lemma_mul_is_commutative};
+use vstd::arithmetic::mul::{lemma_mul_is_distributive_add, lemma_mul_nonnegative, lemma_mul_inequality, lemma_mul_is_commutative};
 #[cfg(verus_keep_ghost)]
 use vstd::bits::{lemma_nat_count_ones_bound, lemma_unsigned_int_max_is_pow2_minus_1, nat_count_ones};
 
@@ -187,6 +187,8 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Tick,
+    Times,
     Quot,
     Rem,
     Div,
@@ -287,6 +289,57 @@ pub proof fn shift_result(left: bool, x: u64, d: u32)
         assert((((x >> d) | (x << ((64-d) as u32))) & (u64::MAX >> d)) == x >> d)
             by(bit_vector) requires 0<d<64;
     }
+}
+
+pub open spec fn product_inputs(x:u64,y:u64)->(u64,u64) {
+    (x.wrapping_mul(y & 0xffffffffu64),x.wrapping_mul(y & 0xffffffff00000000u64))
+}
+
+pub proof fn product_columns(x:u64,y:u64)
+    ensures ({
+        let (a,b)=product_inputs(x,y);
+        (a as int+b as int)%18446744073709551616int==(x as int*y as int)%18446744073709551616int
+    }),
+{
+    let lo=y & 0xffffffffu64;
+    let hi=y & 0xffffffff00000000u64;
+    assert(y as int==lo as int+hi as int) by(bit_vector)
+        requires lo==y & 0xffffffffu64,hi==y & 0xffffffff00000000u64;
+    lemma_mul_is_distributive_add(x as int,lo as int,hi as int);
+    lemma_add_mod_noop(x as int*lo as int,x as int*hi as int,18446744073709551616int);
+}
+
+pub open spec fn clock_ticks(a:u64,b:u64) -> nat
+    decreases b,
+{
+    if b==0 {0} else {1+clock_ticks(b,(a%b) as u64)}
+}
+
+pub proof fn clock_limit(a:u64,b:u64)
+    ensures clock_ticks(a,b)<=b,
+    decreases b,
+{
+    if b>0 {
+        lemma_mod_bound(a as int,b as int);
+        clock_limit(b,(a%b) as u64);
+    }
+}
+
+pub open spec fn tick_inputs(x:u64,y:u64)->(u64,u64)
+    recommends y>0,
+{
+    (1,clock_ticks(y,(x%y) as u64) as u64)
+}
+
+pub proof fn tick_columns(x:u64,y:u64)
+    requires y>0,
+    ensures ({
+        let (a,b)=tick_inputs(x,y);
+        a+b==clock_ticks(x,y) && 1<=clock_ticks(x,y)<=y
+    }),
+{
+    clock_limit(x,y);
+    assert(clock_ticks(x,y)==1+clock_ticks(y,(x%y) as u64));
 }
 
 pub open spec fn division_op(op:GraphOp)->bool {
@@ -644,6 +697,8 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
 
 pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
     match op {
+        GraphOp::Tick => clock_ticks(x,y) as int,
+        GraphOp::Times => (x as int*y as int)%18446744073709551616int,
         GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => division_value(op,x,y),
         GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => count_value(op,x),
         GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
@@ -668,6 +723,8 @@ pub open spec fn graph_value(
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Tick => if y_value>0 {Some((Operation::Add,x_value,y_value))} else {None},
+            GraphOp::Times => Some((Operation::Add,x_value,y_value)),
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod =>
                 if divides(op,x_value,y_value) { Some((division_kind(op),x_value,y_value)) }
                 else { None },
@@ -778,6 +835,47 @@ pub fn matrix_parts(op: GraphOp, x: u64) -> (u64, u64) {
 }
 
 #[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    ensures out as nat==clock_ticks(x,y),
+))]
+fn clock(x: u64, y: u64) -> u64 {
+    let mut a = x;
+    let mut b = y;
+    let mut n = 0u64;
+    #[cfg_attr(verus_keep_ghost,verus_spec(
+        invariant n+clock_ticks(a,b)==clock_ticks(x,y),
+        decreases b,
+    ))]
+    while b != 0 {
+        let r = a % b;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            clock_limit(x,y);
+            lemma_mod_bound(a as int,b as int);
+            assert(clock_ticks(a,b)==1+clock_ticks(b,r));
+        }
+        n += 1;
+        a = b;
+        b = r;
+    }
+    n
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    ensures out==product_inputs(x,y),
+))]
+pub fn product_parts(x: u64, y: u64) -> (u64, u64) {
+    (x.wrapping_mul(y & 0xffffffff), x.wrapping_mul(y & 0xffffffff00000000))
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    requires y>0,
+    ensures out==tick_inputs(x,y),
+))]
+pub fn tick_parts(x: u64, y: u64) -> (u64, u64) {
+    (1, clock(y, x % y))
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
     requires divides(op,x,y),
     ensures out==division_inputs(op,x,y),
 ))]
@@ -858,6 +956,8 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Tick if y_value == 0 => return None,
+        GraphOp::Tick | GraphOp::Times => (Operation::Add, x_value, y_value),
         GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
             if y_value == 0 || matches!(op, GraphOp::Quot | GraphOp::Rem) && x_value == 0 {
                 return None;
@@ -907,6 +1007,8 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg => return None,
     };
     let result = match op {
+        GraphOp::Times => left.wrapping_mul(right),
+        GraphOp::Tick => clock(left, right),
         GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
             let (a, b) = division_parts(op, left, right);
             #[cfg(verus_keep_ghost)]
@@ -1395,6 +1497,8 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Tick=>seq![49u8,52u8],
+        GraphOp::Times=>seq![50u8,51u8],
         GraphOp::Quot=>seq![49u8,49u8],
         GraphOp::Rem=>seq![49u8,50u8],
         GraphOp::Div=>seq![51u8,48u8],
@@ -1552,6 +1656,8 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Tick => out.extend_from_slice(&[b'1', b'4']),
+        GraphOp::Times => out.extend_from_slice(&[b'2', b'3']),
         GraphOp::Quot => out.extend_from_slice(&[b'1', b'1']),
         GraphOp::Rem => out.extend_from_slice(&[b'1', b'2']),
         GraphOp::Div => out.extend_from_slice(&[b'3', b'0']),
