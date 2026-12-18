@@ -864,3 +864,24 @@ fn fields_cover_cells_frames_and_discarded_slots() {
         assert!(parse(bad.as_bytes()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn counts_bind_low_bits_and_exclude_the_frame_header() {
+    use omega64mmx_core::arithmetic_source::parse;
+    for x in (0..64).map(|i| 1u64 << i).chain([0, u64::MAX, 0xf000000000000000, 0xaaaaaaaaaaaaaaaa]) {
+        let rows = parse(format!("count {x} 0 0\neyes {x} 0 0").as_bytes()).unwrap();
+        let zeros = (0..30).filter(|i| x / 4u64.pow(*i) % 4 == 0).count();
+        assert_eq!(rows[0].result, u64::from(x.count_ones()));
+        assert_eq!(rows[1].result, zeros as u64);
+    }
+    for x in 0..64u64 {
+        let rows = parse(format!("shell {x} 0 0").as_bytes()).unwrap();
+        assert_eq!(rows[0].result, u64::from((x / 8).count_ones()));
+    }
+    for op in ["count", "eyes", "shell"] {
+        for slots in ["1 0", "0 1", "$0 0", "0 $0"] {
+            assert!(parse(format!("plus 0 0 0\n{op} 0 {slots}").as_bytes()).is_err());
+        }
+    }
+    assert!(parse(b"shell 64 0 0").is_err());
+}

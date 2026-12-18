@@ -3,6 +3,8 @@
 use alloc::vec::Vec;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::bits::{lemma_nat_count_ones_bound, lemma_unsigned_int_max_is_pow2_minus_1, nat_count_ones};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -180,6 +182,9 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Count,
+    Eyes,
+    Shell,
     Zoom,
     Cell,
     Conj,
@@ -272,6 +277,80 @@ pub proof fn shift_result(left: bool, x: u64, d: u32)
     } else {
         assert((((x >> d) | (x << ((64-d) as u32))) & (u64::MAX >> d)) == x >> d)
             by(bit_vector) requires 0<d<64;
+    }
+}
+
+pub open spec fn count_op(op:GraphOp) -> bool {
+    matches!(op,GraphOp::Count | GraphOp::Eyes | GraphOp::Shell)
+}
+
+pub open spec fn count_domain(op:GraphOp,x:u64) -> bool {
+    count_op(op) && (op==GraphOp::Shell ==> x<64)
+}
+
+pub open spec fn count_kind(op:GraphOp) -> Operation {
+    if op==GraphOp::Eyes {Operation::Sub} else {Operation::Add}
+}
+
+pub open spec fn count_word(op:GraphOp,x:u64) -> u64 {
+    match op {
+        GraphOp::Eyes => (x | (x>>1u32)) & 0x0555555555555555u64,
+        GraphOp::Shell => x>>3u32,
+        _ => x,
+    }
+}
+
+pub open spec fn count_value(op:GraphOp,x:u64) -> int {
+    let n=nat_count_ones(count_word(op,x) as nat);
+    if op==GraphOp::Eyes {30-n} else {n as int}
+}
+
+pub open spec fn count_inputs(op:GraphOp,x:u64) -> (u64,u64) {
+    let w=count_word(op,x);
+    if op==GraphOp::Eyes {(30,nat_count_ones(w as nat) as u64)}
+    else {(w%2,nat_count_ones((w/2) as nat) as u64)}
+}
+
+proof fn split_count(w:u64)
+    ensures nat_count_ones(w as nat) == w%2 + nat_count_ones((w/2) as nat),
+{
+    reveal(nat_count_ones);
+}
+
+proof fn masked(w:u64,m:u64)
+    ensures nat_count_ones((w & m) as nat) <= nat_count_ones(m as nat),
+    decreases m,
+{
+    if m!=0 {
+        assert((w & m)/2 == (w/2) & (m/2) && (w & m)%2 <= m%2) by(bit_vector);
+        masked(w/2,m/2);
+        split_count(w & m);
+        split_count(m);
+    } else {
+        assert(w & m == 0) by(bit_vector) requires m==0;
+    }
+}
+proof fn eyes_bound(w:u64)
+    ensures nat_count_ones(((w | (w>>1u32)) & 0x0555555555555555u64) as nat)<=30,
+{
+    assert(nat_count_ones(0x0555555555555555nat)==30) by(compute);
+    masked(w | (w>>1u32),0x0555555555555555u64);
+}
+
+pub proof fn count_columns(op:GraphOp,x:u64)
+    ensures ({
+        let (a,b)=count_inputs(op,x);
+        let total=if op==GraphOp::Eyes {a-b} else {a+b};
+        count_value(op,x)==total && 0<=total<=64
+    }),
+{
+    let w=count_word(op,x);
+    if op==GraphOp::Eyes {
+        eyes_bound(x);
+    } else {
+        lemma_unsigned_int_max_is_pow2_minus_1();
+        lemma_nat_count_ones_bound(w as nat,64);
+        split_count(w);
     }
 }
 
@@ -472,6 +551,7 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
 
 pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
     match op {
+        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => count_value(op,x),
         GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
             field_value(op,x,y) as int,
         GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose =>
@@ -494,6 +574,10 @@ pub open spec fn graph_value(
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Count | GraphOp::Eyes | GraphOp::Shell =>
+                if count_domain(op,x_value) && y==Operand::Literal(0) {
+                    Some((count_kind(op),x_value,0))
+                } else {None},
             GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
                 if field_domain(op,x_value,y_value) &&
                     (!(op==GraphOp::Conj || op==GraphOp::Shadow) || y==Operand::Literal(0)) {
@@ -596,6 +680,44 @@ pub fn matrix_parts(op: GraphOp, x: u64) -> (u64, u64) {
     }
 }
 
+#[cfg_attr(verus_keep_ghost,verus_spec(n =>
+    ensures n as nat == nat_count_ones(w as nat), n<=64,
+))]
+fn population(w: u64) -> u64
+{
+    #[cfg(verus_keep_ghost)]
+    proof! { lemma_unsigned_int_max_is_pow2_minus_1(); lemma_nat_count_ones_bound(w as nat,64); }
+    let mut v = w;
+    let mut sum = 0u64;
+    #[cfg_attr(verus_keep_ghost,verus_spec(
+        invariant sum + nat_count_ones(v as nat) == nat_count_ones(w as nat),
+            nat_count_ones(w as nat)<=64,
+        decreases v,
+    ))]
+    while v != 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! { split_count(v); }
+        sum += v % 2;
+        v /= 2;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(nat_count_ones); }
+    sum
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    ensures out==count_inputs(op,x),
+))]
+pub fn count_parts(op: GraphOp, x: u64) -> (u64, u64)
+{
+    if matches!(op, GraphOp::Eyes) {
+        (30, population((x | (x >> 1)) & 0x0555555555555555))
+    } else {
+        let w = if matches!(op, GraphOp::Shell) { x >> 3 } else { x };
+        (w % 2, population(w / 2))
+    }
+}
+
 #[cfg_attr(verus_keep_ghost,verus_spec(out =>
     ensures out==field_inputs(op,x,y),
 ))]
@@ -621,6 +743,13 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => {
+            if !matches!(y, Operand::Literal(0)) || matches!(op, GraphOp::Shell) && x_value >= 64 {
+                return None;
+            }
+            let kind = if matches!(op, GraphOp::Eyes) { Operation::Sub } else { Operation::Add };
+            (kind, x_value, 0)
+        }
         GraphOp::Zoom if y_value < 64 => (Operation::Xor, x_value, y_value),
         GraphOp::Cell if x_value < 8 && y_value < 8 => (Operation::Xor, x_value, y_value),
         GraphOp::Conj if x_value < 64 && matches!(y, Operand::Literal(0)) =>
@@ -652,6 +781,12 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg => return None,
     };
     let result = match op {
+        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => {
+            let (a, b) = count_parts(op, left);
+            #[cfg(verus_keep_ghost)]
+            proof! { count_columns(op,left); }
+            if matches!(op, GraphOp::Eyes) { a - b } else { a + b }
+        }
         GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow => {
             let (a, b) = field_parts(op, left, right);
             #[cfg(verus_keep_ghost)]
@@ -1128,6 +1263,9 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Count=>seq![52u8],
+        GraphOp::Eyes=>seq![54u8],
+        GraphOp::Shell=>seq![49u8,55u8],
         GraphOp::Zoom=>seq![53u8],
         GraphOp::Cell=>seq![49u8,54u8],
         GraphOp::Conj=>seq![49u8,56u8],
@@ -1278,6 +1416,9 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Count => out.extend_from_slice(&[b'4']),
+        GraphOp::Eyes => out.extend_from_slice(&[b'6']),
+        GraphOp::Shell => out.extend_from_slice(&[b'1', b'7']),
         GraphOp::Zoom => out.extend_from_slice(&[b'5']),
         GraphOp::Cell => out.extend_from_slice(&[b'1', b'6']),
         GraphOp::Conj => out.extend_from_slice(&[b'1', b'8']),

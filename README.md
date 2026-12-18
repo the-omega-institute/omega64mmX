@@ -267,7 +267,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
 `and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence`, `transpose`,
-`zoom`, `cell`, `conj` and `shadow`.
+`zoom`, `cell`, `conj`, `shadow`, `count`, `eyes` and `shell`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -287,7 +287,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all eighteen operations, the third slot must be literal zero. Given that
+For all twenty-one operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -353,6 +353,20 @@ on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
+
+### Counting bits and empty slots
+
+The second and third operands must be literal zero. The receiver derives
+the two arithmetic inputs independently from the first operand. It checks
+the sum or difference and the carry or borrow in the MM0 columns.
+`checked_count` proves that the integer result lies between 0 and 64,
+so the checked word also gives the exact count.
+
+| Operation | First operand | Arithmetic checked |
+| --- | --- | --- |
+| 4 count | A literal or a Board or Matrix reference | For `w = x`, add the low bit to the number of ones in `w >> 1`. |
+| 17 shell | A literal or a Cell reference below 64 | Apply the same split to `w = x >> 3`. |
+| 6 eyes | A literal or a Slots reference | Subtract the number of nonzero two-bit groups in bits 0 to 59 from 30. Bits 60 to 63 do not contribute. |
 
 ### Cells and frame slots
 
@@ -466,7 +480,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the eighteen supported operations, `exact_execution` derives each row
+For the twenty-one supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run
