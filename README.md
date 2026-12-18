@@ -357,8 +357,9 @@ return. The fixed reference is a separate build premise.
 
 The receiver treats a board as an 8 by 8 matrix. Address `i` has row
 `i / 8` and column `i % 8`. All three operations require two literal zero
-padding slots. The first slot accepts a board literal or a prior board
-reference. A reference to an ordinary word fails the type check even at zero.
+padding slots. The first slot accepts a matrix literal or a reference to a
+prior result of type `Matrix`. A `Word` or `Board` reference fails the type
+check even when the bits agree. For example, `plane` returns a `Board`.
 
 | Opcode | First input of the MM0 meet | Second input |
 | --- | --- | --- |

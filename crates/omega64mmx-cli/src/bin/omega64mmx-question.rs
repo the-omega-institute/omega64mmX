@@ -412,7 +412,7 @@ fn meet_rejects_word_references_even_when_all_values_are_zero() {
 }
 
 #[test]
-fn matrix_inputs_require_board_references_even_for_zero() {
+fn matrix_inputs_reject_word_references_even_for_zero() {
     use omega64lang_core::business_graph::{ViewError, ViewProblem};
     use omega64mm0_core::GENESIS;
     let premise = " ok".repeat(64);
@@ -441,5 +441,32 @@ fn matrix_inputs_require_board_references_even_for_zero() {
                 Err(joint::Failure::Layout(ViewError { row: 1, problem: ViewProblem::Layout(1) }))
             ), "{op}");
         }
+    }
+}
+
+#[test]
+fn transpose_rejects_a_plane_even_when_bit_zero_is_unchanged() {
+    use omega64lang_core::business_graph::{ViewError, ViewProblem};
+    use omega64mm0_core::GENESIS;
+    let source = "plane 63 0 0\ntranspose $0 0 0";
+    let premise = " ok".repeat(64);
+    let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+    for (row, name) in ["row0op15ref0x63y0z0", "row1op3ref1x0y0z0"].iter().enumerate() {
+        let mut cells = String::new();
+        for i in 0..64 {
+            let (a, b) = if row == 0 { (i % 8 == 0, i / 8 == 0) } else { (i == 0, true) };
+            let slots = if a && b { "bad ok" } else { "ok bad" };
+            write!(cells, " ( meet{}{} {slots} )", a as u8, b as u8).unwrap();
+        }
+        for suffix in ["witness", "sound"] {
+            writeln!(target, "theorem {name}_{suffix}: $ board{premise} $ > $ board{cells} $;").unwrap();
+        }
+    }
+    assert_eq!(check_o64(GENESIS, source, target.as_bytes()), Ok(2));
+    for mode in [None, Some((&b""[..], &b""[..]))] {
+        assert!(matches!(
+            joint::verify(GENESIS, source.as_bytes(), target.as_bytes(), b"", mode),
+            Err(joint::Failure::Layout(ViewError { row: 1, problem: ViewProblem::Layout(1) }))
+        ));
     }
 }
