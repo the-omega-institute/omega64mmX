@@ -7,7 +7,7 @@ use omega64mmx_core::arithmetic_source::{check_graph, pair_results};
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use omega64mm0_core::{columns as kernel, file, text};
+use omega64mm0_core::{columns as kernel, file, reference, text};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{statement_tokens,valid_name,slot,cell,family,board,premise,WITNESS,SOUND};
 #[cfg(verus_keep_ghost)]
@@ -411,6 +411,161 @@ proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
     assert(received(t,src,target,mmb,n));
 }
 
+spec fn args(c:Column)->Seq<u8> {
+    let r=c.result;
+    let f=c.outgoing;
+    slot(!r && !f) + slot(!r && f) + slot(r && !f) + slot(r && f)
+}
+
+proof fn args_at(t:text::Expected,r:kernel::Word,c:Column,i:int,tail:Seq<u8>)
+    requires text::canonical_text(t),
+        kernel::outputs(r,i)==2*(c.result as int)+(c.outgoing as int),
+    ensures seq![32u8]+kernel::args_text(t,r,i,0,tail)
+        ==args(c)+(seq![32u8,41u8,32u8]+tail),
+{
+    statement_tokens();
+    text::primitive_names(t);
+    reveal_with_fuel(kernel::args_text,5);
+    assert(ext_equal(seq![32u8]+kernel::args_text(t,r,i,0,tail),
+        args(c)+(seq![32u8,41u8,32u8]+tail)));
+}
+
+proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
+    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<64,cs.len()==64,aligned(cs,q,i),
+    ensures ({
+        let r=word(cs,q.left,q.right,q.result,q.op);
+        seq![32u8]+kernel::cells_text(t,r,i)
+          ==cell(cs[i],q.op,false)+(seq![32u8]+kernel::cells_text(t,r,i+1))
+    }),
+{
+    let c=cs[i];
+    let r=word(cs,q.left,q.right,q.result,q.op);
+    let k=kernel::inputs(r,i);
+    let d=seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    reference::selected_name(t,k,r.sub);
+    assert(reference::operation_name(k,r.sub)==family(q.op,false)+d);
+    let id=kernel::pair_id(k,r.sub);
+    assert(t.names@[id].0@==family(q.op,false)+d);
+    let tail=kernel::cells_text(t,r,i+1);
+    args_at(t,r,c,i,tail);
+    let head=seq![40u8,32u8]+t.names@[id].0@;
+    assert(kernel::cells_text(t,r,i)==head+seq![32u8]+kernel::args_text(t,r,i,0,tail));
+    assert(ext_equal(kernel::cells_text(t,r,i),head+(seq![32u8]+kernel::args_text(t,r,i,0,tail))));
+    assert(kernel::cells_text(t,r,i)==head+(args(c)+(seq![32u8,41u8,32u8]+tail)));
+    assert(ext_equal(cell(c,q.op,false),seq![32u8]+head+args(c)+seq![32u8,41u8]));
+    assert(ext_equal(seq![32u8]+kernel::cells_text(t,r,i),
+        cell(c,q.op,false)+(seq![32u8]+tail)));
+}
+
+proof fn whole_board(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
+    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<=64,cs.len()==64,forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j),
+    ensures ({
+        let r=word(cs,q.left,q.right,q.result,q.op);
+        board(cs,q.op,false,i)+(seq![32u8]+kernel::cells_text(t,r,i))
+            ==board(cs,q.op,false,64)+seq![32u8,41u8]
+    }),
+    decreases 64-i,
+{
+    let r=word(cs,q.left,q.right,q.result,q.op);
+    if i==64 {
+        assert(kernel::cells_text(t,r,i)==seq![41u8]);
+        assert(ext_equal(seq![32u8]+seq![41u8],seq![32u8,41u8]));
+    } else {
+        sound_cell(t,cs,q,i);
+        whole_board(t,cs,q,i+1);
+        assert(ext_equal(board(cs,q.op,false,i)+(seq![32u8]+kernel::cells_text(t,r,i)),
+            board(cs,q.op,false,i+1)+(seq![32u8]+kernel::cells_text(t,r,i+1))));
+    }
+}
+
+// Use the actual sound row. Its spelling supplies the request, while the
+// checked proof and this build's reference supply the expansion and tables.
+pub open spec fn arithmetic(t:text::Expected,i:int,q:Question)->bool {
+    exists |cs:Seq<Column>| {
+        let r=word(cs,q.left,q.right,q.result,q.op);
+        &&& cs.len()==64
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& actual(t,2*i+1,q,cs,false)
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+        &&& kernel::request(t,2*i+1,q.left,q.right,q.op==Operation::Sub,r)
+        &&& kernel::result(r)
+        &&& r==kernel::canonical(q.left,q.right,q.op==Operation::Sub)
+    }
+}
+
+proof fn checked_word(t:text::Expected,mmb:Seq<u8>,n:usize,i:int,q:Question)
+    requires reference::established(omega64mm0_core::GENESIS@),
+        text::canonical_text(t),t.rows@.len()==2*n,0<=i<n,matched(t,i,q),
+        omega64mm0_core::checked(t.source.0@,mmb,(2*n) as usize),
+    ensures arithmetic(t,i,q),
+{
+    let cs=choose |cs:Seq<Column>| {
+        &&& cs.len()==64
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& actual(t,2*i+1,q,cs,false)
+        &&& kernel::links(word(cs,q.left,q.right,q.result,q.op))
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+    };
+    let r=word(cs,q.left,q.right,q.result,q.op);
+    text::primitive_names(t);
+    whole_board(t,cs,q,0);
+    assert(board(cs,q.op,false,0)==Seq::<u8>::empty());
+    let cells=seq![32u8]+kernel::cells_text(t,r,0);
+    assert(ext_equal(board(cs,q.op,false,0)+cells,cells));
+    assert(ext_equal(kernel::board_text(t,r),seq![40u8,32u8]+board_name()+cells));
+    assert(ext_equal(t.rows@[2*i+1].0@,seq![40u8,32u8]+board_name()+cells));
+    assert(kernel::request(t,2*i+1,q.left,q.right,r.sub,r));
+    kernel::from_checked(t.source.0@,mmb,(2*n) as usize,t,2*i+1,q.left,q.right,r.sub,r);
+}
+
+pub open spec fn exact_rows(t:text::Expected,src:Seq<u8>,n:usize)->bool {
+    forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs) ==> {
+        &&& rs.len()==n
+        &&& exists |qs:Seq<Question>| {
+            &&& qs.len()==n
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i])
+        }
+    }
+}
+
+proof fn exact_graph(t:text::Expected,src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)
+    requires reference::established(omega64mm0_core::GENESIS@),received(t,src,target,mmb,n),
+        omega64mm0_core::checked(target,mmb,(2*n) as usize),
+    ensures exact_rows(t,src,n),
+{
+    assert forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs) implies ({
+        &&& rs.len()==n
+        &&& exists |qs:Seq<Question>| {
+            &&& qs.len()==n
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i])
+        }
+    }) by {
+        assert(restored(t,rs,n));
+        let qs=choose |qs:Seq<Question>| {
+            &&& qs.len()==n
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && matched(t,i,qs[i])
+        };
+        assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) by {
+            assert(same_row(rs[i],qs[i]));
+            checked_word(t,mmb,n,i,qs[i]);
+        }
+    }
+}
+
+pub open spec fn certified(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)->bool {
+    exists |t:text::Expected| #[trigger] received(t,src,target,mmb,n) && exact_rows(t,src,n)
+}
+
+pub proof fn from_joined(g:Seq<u8>,src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)
+    requires joined(g,src,target,mmb,n),reference::established(g),
+    ensures certified(src,target,mmb,n),
+{
+    let t=choose |t:text::Expected| #[trigger] received(t,src,target,mmb,n);
+    exact_graph(t,src,target,mmb,n);
+}
+
 pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, rows: usize) -> bool {
     &&& genesis == omega64mm0_core::GENESIS@
     &&& omega64mmx_core::arithmetic_source::bound_graph(genesis, source, target, rows)
@@ -421,7 +576,7 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 }
 }
 
-// verus-boundary 5f43a6c41f096c7d83e842c607c5a7494fc39f0f5a75df4a1ccd7dc7c435ca35 将同一借用目标传给验题和纯 MM0 核验，原样传回配对判决。verify.sh 用两个库的实际契约检查此处的联合断言。
+// verus-boundary 345198439bce7ec52ef7296b6fe6400c23c2c546fbba31f248df3862950588e7 将同一借用目标传给验题和纯 MM0 核验，原样传回配对判决。verify.sh 用两个库的实际契约检查此处的联合断言。
 pub fn verify(genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8]) -> Result<usize, Failure> {
     let questions = check_graph(genesis, source, target);
     let theorems = verify_strict(genesis, target, mmb);
@@ -433,6 +588,12 @@ pub fn verify(genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8]) -> Resul
             restore_layout(source@,target@,mmb@,verdict.unwrap());
         }
         assert(verdict.is_ok() ==> joined(genesis@, source@, target@, mmb@, verdict.unwrap()));
+        assert(verdict.is_ok() && reference::established(genesis@)
+            ==> certified(source@,target@,mmb@,verdict.unwrap())) by {
+            if verdict.is_ok() && reference::established(genesis@) {
+                from_joined(genesis@,source@,target@,mmb@,verdict.unwrap());
+            }
+        }
     }
     verdict
 }

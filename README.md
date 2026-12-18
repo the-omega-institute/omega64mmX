@@ -308,7 +308,7 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 ```
 
 Use the independently selected source and the genesis of the
-[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/8bef632c3153e5707330ecd2a0def7d7400c3622).
+[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/762c1a857f6ede97ba48b1eb6613197c3ebff53b).
 The two earlier modes only compare the question. This mode also requires
 the compiled MMB (up to 32 MiB). The CLI reads the target once.
 [The adapter](crates/omega64mmx-cli/src/joint.rs) passes that slice to both
@@ -336,7 +336,14 @@ both declarations. Starting after the 126 definitions in genesis, each
 ordered pair identifies the actual theorem names and restored conclusions
 in the kernel's accepted layout. The final suffix is empty.
 
+The reference check also verifies the 16 combined operation names.
+Given its success on this build, `from_joined` proves that each sound row
+spells the kernel's request for that source row. It calls `from_checked`
+on the accepted target and proof. The 64-bit result and all 65 carry or
+borrow flags equal the kernel's canonical word. This includes negation as
+subtraction from zero. The joint assertion is checked at the adapter's
+return. The fixed reference is a separate build premise.
+
 File selection, the producer's parser and emitter, compilation of every
-valid input, deriving the kernel's arithmetic request from each restored
-conclusion and archive
-adoption remain open. The candidate pin grants no freeze status.
+valid input, other operations and archive adoption remain open. The
+candidate pin grants no freeze status.
