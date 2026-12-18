@@ -137,7 +137,7 @@ pub fn columns(op: Operation, left: u64, right: u64, expected: u64) -> Option<Ve
     Some(columns)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Operand {
     Literal(u64),
     Prior(u64),
@@ -159,7 +159,7 @@ impl Operand {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum GraphOp {
     Plus,
     Minus,

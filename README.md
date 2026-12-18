@@ -321,7 +321,7 @@ The registered core check proves the success equivalence of `pair_results`.
 locked Cargo release artifact. It links the upstream genesis reference
 test to that rlib, then requires the exact test to run and pass. This checks
 the fixed tables with an independent meet proof for this build. A missing,
-ignored or renamed test fails the check. Verus verifies the two libraries
+ignored or renamed test fails the check. Verus verifies the three libraries
 and imports their contracts to check the joint assertion on the returned
 verdict. This establishes
 `bound_graph` and `checked` for the same target and the compiled genesis.
@@ -343,6 +343,31 @@ on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
+
+## Checking the generated Rust file
+
+```sh
+target/release/omega64mmx-question --verify-rust RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb PROGRAM.rs
+```
+
+This mode requires the same proof checks and a complete Rust file of at most
+16 MiB. The receiver derives the runtime from the locked language library's
+`native_proof.rs` with `business_runtime::proved_prefix` and appends only
+the entry marker to the reference. A supplied program cannot select this
+prefix. Runtime extraction, including removal of proof annotations and
+the external print, remains a host assumption.
+
+The receiver parses the source once. For every valid parse, `rust_bound`
+requires the same original opcode, two operand values or reference indices,
+both reference flags and a literal zero third slot. The imported
+`check_program` contract gives byte equality through EOF and unique decoding
+of the canonical calls. A reference to an earlier zero and the literal zero
+remain distinct. For every row, `parsed_row` identifies the earlier results.
+The decoded call satisfies `args_match` on those results, including the
+single input of negation on the right side of subtraction from zero.
+The receiver checks the Rust file without executing it.
+The assertion covers the adapter's successful return. It does not certify
+the Rust compiler, printing, or execution of the full runtime.
 
 File selection, the producer's parser and emitter, compilation of every
 valid input, other operations and archive adoption remain open. The
