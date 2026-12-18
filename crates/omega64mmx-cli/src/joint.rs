@@ -12,6 +12,8 @@ use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::claims;
 #[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{division_op,divides,division_kind,division_inputs,division_columns,division_value};
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{count_op,count_domain,count_kind,count_inputs,count_columns,count_value};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{field_op,field_domain,field_kind,field_inputs,field_columns,field_value};
@@ -763,6 +765,21 @@ pub proof fn checked_matrix(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64)
     }
 }
 
+pub open spec fn divided(q:Question,op:GraphOp,x:u64,y:u64)->bool {
+    &&& divides(op,x,y) && q.op==division_kind(op)
+    &&& (q.left,q.right)==division_inputs(op,x,y)
+    &&& q.result as int==division_value(op,x,y) && q.result<=x
+}
+
+pub proof fn checked_division(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64,y:u64)
+    requires arithmetic(t,k,q),divides(op,x,y),q.op==division_kind(op),
+        (q.left,q.right)==division_inputs(op,x,y),
+    ensures divided(q,op,x,y),
+{
+    division_columns(op,x,y);
+    exact_arithmetic(t,k,q,division_value(op,x,y));
+}
+
 pub open spec fn counted(q:Question,op:GraphOp,x:u64)->bool {
     &&& count_domain(op,x) && q.op==count_kind(op)
     &&& (q.left,q.right)==count_inputs(op,x)
@@ -774,6 +791,15 @@ pub proof fn checked_count(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64)
         (q.left,q.right)==count_inputs(op,x),
     ensures counted(q,op,x),
 {
+    count_columns(op,x);
+    exact_arithmetic(t,k,q,count_value(op,x));
+}
+
+proof fn exact_arithmetic(t:text::Expected,k:int,q:Question,n:int)
+    requires arithmetic(t,k,q),!logical(q.op),0<=n<=u64::MAX,
+        n==q.left+kernel::signed(q.op==Operation::Sub,q.right as int),
+    ensures q.result as int==n,
+{
     let cs=choose |cs:Seq<Column>| {
         let r=word(cs,q.left,q.right,q.result,q.op);
         &&& #[trigger] actual(t,2*k+1,q,cs,false)
@@ -782,8 +808,6 @@ pub proof fn checked_count(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64)
     };
     let r=word(cs,q.left,q.right,q.result,q.op);
     assert(kernel::result(r));
-    count_columns(op,x);
-    let n=count_value(op,x);
     assert(n==r.left+kernel::signed(r.sub,r.right as int));
     assert(n%18446744073709551616int==n);
 }
@@ -805,6 +829,7 @@ pub proof fn checked_field(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64,y:
 
 pub open spec fn row_wiring(r:Row,q:Question)->bool {
     &&& shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
+    &&& division_op(r.original) ==> divided(q,r.original,r.left,r.right)
     &&& count_op(r.original) ==> counted(q,r.original,r.left)
     &&& field_op(r.original) ==> field_result(q,r.original,r.left,r.right)
     &&& matrix(r.original) ==> matrix_result(q,r.original,r.left)
@@ -836,12 +861,14 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
     assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i]) by {
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
-        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) {
+        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) || division_op(rs[i].original) {
             parsed_row(src,src.len() as int,prior,rs,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
             assert(denotes(s,prior.take(i),rs[i]));
             if shift(rs[i].original) {
                 checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
+            } else if division_op(rs[i].original) {
+                checked_division(t,i,qs[i],rs[i].original,rs[i].left,rs[i].right);
             } else if count_op(rs[i].original) {
                 checked_count(t,i,qs[i],rs[i].original,rs[i].left);
             } else if field_op(rs[i].original) {
@@ -971,6 +998,10 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and two raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Quot=>11u64,
+        GraphOp::Rem=>12u64,
+        GraphOp::Div=>30u64,
+        GraphOp::Mod=>31u64,
         GraphOp::Count=>4u64,
         GraphOp::Eyes=>6u64,
         GraphOp::Shell=>17u64,
@@ -995,6 +1026,10 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Quot => graph::io(11,row.left,row.right,0,row.result),
+        GraphOp::Rem => graph::io(12,row.left,row.right,0,row.result),
+        GraphOp::Div => graph::io(30,row.left,row.right,0,row.result),
+        GraphOp::Mod => graph::io(31,row.left,row.right,0,row.result),
         GraphOp::Count => graph::io(4,row.left,0,0,row.result),
         GraphOp::Eyes => graph::io(6,row.left,0,0,row.result),
         GraphOp::Shell => graph::io(17,row.left,0,0,row.result),
@@ -1061,6 +1096,10 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[10]==seq![113u8,117u8,111u8,116u8]
+        &&& names[11]==seq![114u8,101u8,109u8]
+        &&& names[29]==seq![100u8,105u8,118u8]
+        &&& names[30]==seq![109u8,111u8,100u8]
         &&& names[3]==seq![99u8,111u8,117u8,110u8,116u8]
         &&& names[5]==seq![101u8,121u8,101u8,115u8]
         &&& names[16]==seq![115u8,104u8,101u8,108u8,108u8]
@@ -1141,7 +1180,11 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    if g.op==4 || g.op==6 || g.op==17 {
+    if g.op==11 || g.op==12 || g.op==30 || g.op==31 {
+        assert(divides(row.original,g.x,g.y));
+        assert(g.out as int==division_value(row.original,g.x,g.y));
+        graph::division_meaning(g);
+    } else if g.op==4 || g.op==6 || g.op==17 {
         assert(row.y==Operand::Literal(0) && node.refs<2);
         assert(count_domain(row.original,g.x));
         assert(g.out as int==count_value(row.original,g.x));
@@ -1260,6 +1303,10 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
         &&& match g.op {
+            11 => divided(q,GraphOp::Quot,g.x,g.y),
+            12 => divided(q,GraphOp::Rem,g.x,g.y),
+            30 => divided(q,GraphOp::Div,g.x,g.y),
+            31 => divided(q,GraphOp::Mod,g.x,g.y),
             4 => g.y==0 && counted(q,GraphOp::Count,g.x),
             6 => g.y==0 && counted(q,GraphOp::Eyes,g.x),
             17 => g.y==0 && counted(q,GraphOp::Shell,g.x),
@@ -1371,7 +1418,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary fa1bb26a8d47e80d0e68105933079a9b4b4ccb9cc420345a52168b8aa423d1ef 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 59ded276e273bdecd7ed5346bdc5088230f1564c368aa4ebb430263cabb2e49b 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1389,6 +1436,10 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Quot => 11,
+            GraphOp::Rem => 12,
+            GraphOp::Div => 30,
+            GraphOp::Mod => 31,
             GraphOp::Count => 4,
             GraphOp::Eyes => 6,
             GraphOp::Shell => 17,
@@ -1427,6 +1478,10 @@ pub fn verify(
     };
     if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[10] = &[b'q', b'u', b'o', b't'];
+        names[11] = &[b'r', b'e', b'm'];
+        names[29] = &[b'd', b'i', b'v'];
+        names[30] = &[b'm', b'o', b'd'];
         names[3] = &[b'c', b'o', b'u', b'n', b't'];
         names[5] = &[b'e', b'y', b'e', b's'];
         names[16] = &[b's', b'h', b'e', b'l', b'l'];
@@ -1458,6 +1513,10 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[10],seq![113u8,117u8,111u8,116u8]));
+            assert(ext_equal(table[11],seq![114u8,101u8,109u8]));
+            assert(ext_equal(table[29],seq![100u8,105u8,118u8]));
+            assert(ext_equal(table[30],seq![109u8,111u8,100u8]));
             assert(ext_equal(table[3],seq![99u8,111u8,117u8,110u8,116u8]));
             assert(ext_equal(table[5],seq![101u8,121u8,101u8,115u8]));
             assert(ext_equal(table[16],seq![115u8,104u8,101u8,108u8,108u8]));

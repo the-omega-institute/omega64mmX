@@ -885,3 +885,31 @@ fn counts_bind_low_bits_and_exclude_the_frame_header() {
     }
     assert!(parse(b"shell 64 0 0").is_err());
 }
+
+#[test]
+fn both_remainder_conventions_cover_exact_division_and_word_limits() {
+    use omega64mmx_core::arithmetic_source::parse;
+    for x in [0, 1, 2, 7, 8, 9, 1u64 << 63, u64::MAX-1, u64::MAX] {
+        for y in [1, 2, 3, 4, 8, 1u64 << 63, u64::MAX] {
+            for (q, r, offset) in [("quot", "rem", 1u64), ("div", "mod", 0)] {
+                let src = format!("{q} {x} {y} 0\n{r} {x} {y} 0");
+                if x < offset {
+                    assert!(parse(src.as_bytes()).is_err());
+                    continue;
+                }
+                let rows = parse(src.as_bytes()).unwrap();
+                let (a, b) = (rows[0].result, rows[1].result);
+                assert_eq!(x as u128, a as u128 * y as u128 + b as u128);
+                assert!(b >= offset && b - offset < y);
+            }
+        }
+    }
+    for op in ["quot", "rem", "div", "mod"] {
+        for slots in ["1 0 0", "1 $0 0", "1 1 1", "1 1 $0"] {
+            assert!(parse(format!("plus 0 0 0\n{op} {slots}").as_bytes()).is_err());
+        }
+    }
+    for op in ["quot", "rem"] {
+        assert!(parse(format!("plus 0 0 0\n{op} $0 1 0").as_bytes()).is_err());
+    }
+}

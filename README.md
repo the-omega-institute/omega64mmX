@@ -267,7 +267,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
 `and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence`, `transpose`,
-`zoom`, `cell`, `conj`, `shadow`, `count`, `eyes` and `shell`.
+`zoom`, `cell`, `conj`, `shadow`, `count`, `eyes`, `shell`, `quot`, `rem`, `div` and `mod`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -287,7 +287,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all twenty-one operations, the third slot must be literal zero. Given that
+For all twenty-five operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -353,6 +353,22 @@ on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
+
+### Quotients and remainders
+
+Both conventions require a nonzero divisor `y` and a literal zero in
+slot three. The first two operands may refer to earlier Word results.
+
+| Operations | Dividend | Adjusted dividend t | Remainder | Pair for x = 8, y = 4 |
+| --- | --- | --- | --- | --- |
+| 11 quot, 12 rem | x > 0 | x - 1 | 1 through y | (1, 4) |
+| 30 div, 31 mod | Any word | x | 0 through y - 1 | (2, 0) |
+
+For a quotient, let `h = t / 2` with integer division. The receiver checks
+the sum of `2 * (h / y)` and the bit indicating `2 * (h % y) + t % 2 >= y`.
+For a remainder it checks the difference `x - (t / y) * y`.
+`checked_division` recovers the exact integer value from the checked word.
+The intermediate products fit in a word, including when `x` is maximal.
 
 ### Counting bits and empty slots
 
@@ -480,7 +496,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the twenty-one supported operations, `exact_execution` derives each row
+For the twenty-five supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run
