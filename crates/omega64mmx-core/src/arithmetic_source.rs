@@ -149,6 +149,7 @@ pub enum Problem {
     ShiftDistance,
     PlaneDomain,
     No11Padding,
+    MatrixPadding,
 }
 
 #[derive(Debug)]
@@ -173,6 +174,9 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Pinch=>seq![112u8,105u8,110u8,99u8,104u8],
+        GraphOp::Coherence=>seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8],
+        GraphOp::Transpose=>seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8],
         GraphOp::Plane=>seq![112u8,108u8,97u8,110u8,101u8],
         GraphOp::No11=>seq![110u8,111u8,49u8,49u8],
         GraphOp::Shl=>seq![115u8,104u8,108u8],
@@ -264,6 +268,12 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Shl
     } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
         GraphOp::Shr
+    } else if crate::mismatch(b, &[b'p', b'i', b'n', b'c', b'h']).is_none() {
+        GraphOp::Pinch
+    } else if crate::mismatch(b, &[b'c', b'o', b'h', b'e', b'r', b'e', b'n', b'c', b'e']).is_none() {
+        GraphOp::Coherence
+    } else if crate::mismatch(b, &[b't', b'r', b'a', b'n', b's', b'p', b'o', b's', b'e']).is_none() {
+        GraphOp::Transpose
     } else if crate::mismatch(b, &[b'p', b'l', b'a', b'n', b'e']).is_none() {
         GraphOp::Plane
     } else if crate::mismatch(b, &[b'n', b'o', b'1', b'1']).is_none() {
@@ -275,6 +285,7 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     let (y, k) = argument(s, j, 2, row)?;
     let Some(v) = evaluate(op, x, y, prior) else {
         return Err(match op {
+            GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose => Problem::MatrixPadding,
             GraphOp::Plane => Problem::PlaneDomain,
             GraphOp::No11 => Problem::No11Padding,
             GraphOp::Shl | GraphOp::Shr => Problem::ShiftDistance,
@@ -294,6 +305,9 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     proof! {
         assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Pinch=>assert(ext_equal(b@,seq![112u8,105u8,110u8,99u8,104u8])),
+            GraphOp::Coherence=>assert(ext_equal(b@,seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8])),
+            GraphOp::Transpose=>assert(ext_equal(b@,seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8])),
             GraphOp::Plane=>assert(ext_equal(b@,seq![112u8,108u8,97u8,110u8,101u8])),
             GraphOp::No11=>assert(ext_equal(b@,seq![110u8,111u8,49u8,49u8])),
             GraphOp::Shl=>assert(ext_equal(b@,seq![115u8,104u8,108u8])),
@@ -443,6 +457,8 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
         let left=r.original==GraphOp::Shl;
         let d=r.right as u32;
         q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else if matrix(r.original) {
+        q.left==matrix_input(r.original,r.left) && q.right==matrix_mask(r.original)
     } else if board_op(r.original) {
         let plane=r.original==GraphOp::Plane;
         q.left==part(plane,r.left,r.right,true,64) && q.right==part(plane,r.left,r.right,false,64)
@@ -718,6 +734,8 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     while i < rs.len() {
         let row = &rs[i];
         let (left, right) = match row.original {
+            GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose =>
+                matrix_parts(row.original,row.left),
             GraphOp::Plane | GraphOp::No11 =>
                 board_parts(matches!(row.original,GraphOp::Plane), row.left, row.right),
             GraphOp::Shl if row.right < 64 => {

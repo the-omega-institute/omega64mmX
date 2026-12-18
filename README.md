@@ -266,7 +266,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 ```
 
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
-`and`, `or`, `xor`, `shl`, `shr`, `plane` and `no11`.
+`and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence` and `transpose`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -286,7 +286,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all eleven operations, the third slot must be literal zero. Given that
+For all fourteen operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -352,6 +352,25 @@ on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
+
+### Matrix operations
+
+The receiver treats a board as an 8 by 8 matrix. Address `i` has row
+`i / 8` and column `i % 8`. All three operations require two literal zero
+padding slots. The first slot accepts a matrix literal or a reference to a
+prior result of type `Matrix`. A `Word` or `Board` reference fails the type
+check even when the bits agree. For example, `plane` returns a `Board`.
+
+| Opcode | First input of the MM0 meet | Second input |
+| --- | --- | --- |
+| 1 pinch | Original word | Diagonal mask |
+| 2 coherence | Original word | Complement of the diagonal mask |
+| 3 transpose | Source bit at `8 * (i % 8) + i / 8` | All ones |
+
+`checked_matrix` derives the result at every address from the checked
+columns. For example, transposing bit 7 moves it to bit 56. The receiver
+uses the `ref` delimiter to distinguish single-digit opcodes from longer
+ones in theorem names.
 
 ### Address sets
 
@@ -429,7 +448,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the eleven supported operations, `exact_execution` derives each row
+For the fourteen supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run

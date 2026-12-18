@@ -66,7 +66,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary 88739bc469a1a077ebb07902f08598d8f1b0c77187e5a459f96a4cb75fffd0af 显示已证解析器的物理行号及拒绝原因。
+// verus-boundary bed4a0f9aa7c58fc0f00a3d90ec2aba39864b0001794d2ce40abf25c99a3b1cd 显示已证解析器的物理行号及拒绝原因。
 fn source_error(Error { line, problem }: Error) -> String {
     match problem {
         Problem::Empty => "receiver source has no arithmetic rows".into(),
@@ -77,6 +77,7 @@ fn source_error(Error { line, problem }: Error) -> String {
         Problem::Reference(slot) => format!("invalid receiver reference at operand {slot} on line {line}"),
         Problem::Extra => format!("extra receiver operand on line {line}"),
         Problem::Padding => format!("receiver operand 3 must be literal zero on line {line}"),
+        Problem::MatrixPadding => format!("receiver matrix operand 2 must be literal zero on line {line}"),
         Problem::PlaneDomain => format!("invalid six-bit plane on line {line}"),
         Problem::No11Padding => format!("receiver no11 requires literal zero slots on line {line}"),
         Problem::ShiftDistance => format!("receiver shift distance must be below 64 on line {line}"),
@@ -398,6 +399,66 @@ fn meet_rejects_word_references_even_when_all_values_are_zero() {
     ] {
         for (suffix, body) in [("witness", witness), ("sound", sound)] {
             let cells = format!(" ( {body} )").repeat(64);
+            writeln!(target, "theorem {name}_{suffix}: $ board{premise} $ > $ board{cells} $;").unwrap();
+        }
+    }
+    assert_eq!(check_o64(GENESIS, source, target.as_bytes()), Ok(2));
+    for mode in [None, Some((&b""[..], &b""[..]))] {
+        assert!(matches!(
+            joint::verify(GENESIS, source.as_bytes(), target.as_bytes(), b"", mode),
+            Err(joint::Failure::Layout(ViewError { row: 1, problem: ViewProblem::Layout(1) }))
+        ));
+    }
+}
+
+#[test]
+fn matrix_inputs_reject_word_references_even_for_zero() {
+    use omega64lang_core::business_graph::{ViewError, ViewProblem};
+    use omega64mm0_core::GENESIS;
+    let premise = " ok".repeat(64);
+    for (op, id, mask) in [
+        ("pinch", 1, 0x8040201008040201u64),
+        ("coherence", 2, 0x7fbfdfeff7fbfdfe),
+        ("transpose", 3, u64::MAX),
+    ] {
+        let source = format!("plus 0 0 0\n{op} $0 0 0");
+        let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+        for (suffix, body) in [("witness", "sum000 ok bad"), ("sound", "add000 ok bad bad bad")] {
+            let cells = format!(" ( {body} )").repeat(64);
+            writeln!(target, "theorem row0op22ref0x0y0z0_{suffix}: $ board{premise} $ > $ board{cells} $;").unwrap();
+        }
+        let mut cells = String::new();
+        for bit in 0..64 {
+            write!(cells, " ( meet0{} ok bad )", mask >> bit & 1).unwrap();
+        }
+        for suffix in ["witness", "sound"] {
+            writeln!(target, "theorem row1op{id}ref1x0y0z0_{suffix}: $ board{premise} $ > $ board{cells} $;").unwrap();
+        }
+        assert_eq!(check_o64(GENESIS, &source, target.as_bytes()), Ok(2));
+        for mode in [None, Some((&b""[..], &b""[..]))] {
+            assert!(matches!(
+                joint::verify(GENESIS, source.as_bytes(), target.as_bytes(), b"", mode),
+                Err(joint::Failure::Layout(ViewError { row: 1, problem: ViewProblem::Layout(1) }))
+            ), "{op}");
+        }
+    }
+}
+
+#[test]
+fn transpose_rejects_a_plane_even_when_bit_zero_is_unchanged() {
+    use omega64lang_core::business_graph::{ViewError, ViewProblem};
+    use omega64mm0_core::GENESIS;
+    let source = "plane 63 0 0\ntranspose $0 0 0";
+    let premise = " ok".repeat(64);
+    let mut target = String::from_utf8(GENESIS.to_vec()).unwrap();
+    for (row, name) in ["row0op15ref0x63y0z0", "row1op3ref1x0y0z0"].iter().enumerate() {
+        let mut cells = String::new();
+        for i in 0..64 {
+            let (a, b) = if row == 0 { (i % 8 == 0, i / 8 == 0) } else { (i == 0, true) };
+            let slots = if a && b { "bad ok" } else { "ok bad" };
+            write!(cells, " ( meet{}{} {slots} )", a as u8, b as u8).unwrap();
+        }
+        for suffix in ["witness", "sound"] {
             writeln!(target, "theorem {name}_{suffix}: $ board{premise} $ > $ board{cells} $;").unwrap();
         }
     }
