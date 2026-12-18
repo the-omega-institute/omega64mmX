@@ -3,19 +3,26 @@ checker_record() (
     versions || exit 1
     sha256sum Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml \
         crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs \
+        crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs \
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
+        crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs \
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         crates/omega64mmx-cli/src/tick.rs \
-        tests/ordered.rules tests/ch38.o64 tests/ch38.goal || exit 1
+        tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256 || exit 1
     CDPATH='' cd -P "$1" || exit 1
-    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64-audit; do
+    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
             printf 'invalid local checker %s\n' "$name" >&2
             exit 1
         }
     done
-    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64-audit
+    [ -f genesis.mm0 ] && [ ! -L genesis.mm0 ] &&
+        [ "$(bootstrap_digest genesis.mm0)" = "$genesis_digest" ] || {
+        printf '%s\n' 'invalid local genesis.mm0' >&2
+        exit 1
+    }
+    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64-audit genesis-reference genesis.mm0
 )
 
 check_local_tools() {
@@ -44,15 +51,65 @@ expect_failure() (
     esac
 )
 
+# mm0-rs shares repeated terms. Give each sound column a separate name
+# so that one active UTerm can be replaced without changing any other bit.
+# Keep both theorem labels, the literal arguments, and all witness rows.
+name_columns() (
+    row=0
+    body=
+    while IFS= read -r line; do
+        case "$line" in
+            theorem\ *|pub\ theorem\ *) ;;
+            *) [ -z "$body" ] || exit 1
+               printf '%s\n' "$line"
+               continue ;;
+        esac
+        case "$line" in
+            *_sound:*) sep=' $ > $ board ' ;;
+            *_sound\ *) sep=' $): $ board ' ;;
+            *_witness:*|*_witness\ *) body="$body$line
+"
+                continue ;;
+            *) exit 1 ;;
+        esac
+        rest=${line#*"$sep"}
+        [ "$rest" != "$line" ] && [ "$row" -lt 4 ] || exit 1
+        body="$body${line%%"$sep"*}$sep"
+        col=0
+        while [ "$col" -lt 64 ]; do
+            case "$rest" in '( '*) ;; *) exit 1 ;; esac
+            rest=${rest#'( '}
+            term=${rest%% *}
+            rest=${rest#* }
+            case "$term:$rest" in
+                'meet01:ok bad ) '*|'meet10:ok bad ) '*|'meet11:bad ok ) '*|\
+                'union10:bad ok ) '*|'union01:bad ok ) '*) ;;
+                *) exit 1 ;;
+            esac
+            name=r${row}w$col
+            printf 'def %s (f t: bit): bit = $ %s f t $;\n' "$name" "$term"
+            body="$body( $name ${rest%%' ) '*} ) "
+            rest=${rest#*' ) '}
+            col=$((col+1))
+        done
+        case "$rest" in '$;'|"$ = 'h;") ;; *) exit 1 ;; esac
+        body="$body$rest
+"
+        row=$((row+1))
+    done
+    [ "$row" = 4 ] || exit 1
+    printf '%s' "$body"
+)
+
 # The four-row control is pinned by digest before using these offsets.
 # Positions 0..126 have one-byte IDs, 127..255 have two-byte IDs.
 rewire_cases() {
-    for start in 52144 52600 52992 53448; do
+    for start in 48320 49016 49648 50344; do
         case $start in
-            52144) first=129; stride=5 ;;
-            52600) first=193; stride=5 ;;
-            52992) first=257; stride=6 ;;
-            53448) first=321; stride=6 ;;
+            48320) first=129; stride=5 ;;
+            49016) first=193; stride=5 ;;
+            49648) first=257; stride=6 ;;
+            50344) first=321; stride=6 ;;
         esac
         col=0
         while [ "$col" -lt 64 ]; do
@@ -178,9 +235,10 @@ bootstrap_provenance() (
             source) [ -z "$source_id" ] && [ -n "$value" ] || return 1; source_id=$value ;;
             seed) [ -z "$seed_id" ] && [ -n "$value" ] || return 1; seed_id=$value ;;
             rustc) [ -z "$rust_version" ] && [ -n "$value" ] || return 1; rust_version=$value ;;
+            *) return 1 ;;
         esac
     done
-    [ "$kernel_id" = "$kernel" ] &&
+    [ "$kernel_id" = "$bootstrap_kernel" ] &&
         [ "$tag_id" = 285211a729b2eb6c3c6dc62510348105273ae7ab ] &&
         bootstrap_digest_text "$source_id" && [ "$source_id" = "$1" ] &&
         bootstrap_digest_text "$seed_id" &&
@@ -224,6 +282,8 @@ verify_delivered_rust() (
     reference_program="$1/program.rs"
     audit_business "$auditor" "$repo/tests/ch38.o64" "$repo/tests/ch38.goal" \
         "$reference_program" "$reference_program" || return $?
+    audit_business "$auditor" "$1/selector.o64" "$1/selector.goal" \
+        "$1/selector.rs" "$reference_program" || return $?
     for segment in part0 part1 part2; do
         base="$1/$segment"
         audit_business "$auditor" "$base.o64" "$base.actual" "$base.rs" \
@@ -329,10 +389,10 @@ run_bootstrap_pair() {
 run_rewire() {
     printf 'offset %s term %s to %s\n' "$1" "$2" "$3"
     printf "\\$(printf '%03o' "$(($3%256))")" | dd of="$changed" bs=1 seek="$1" conv=notrunc status=none || return 1
-    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli --selectors \
-        "$control.o64" "$control.goal" "$control/program.mm0" "$changed" || return 1
+    expect_failure rust 1 'MMB expression mismatch' omega64mm0-cli verify --genesis "$genesis" \
+        --target "$control/columns.mm0" --proof "$changed" --require-witness || return 1
     instruction=$(printf 'ucmd: %X: UTerm %s\n\nunify failure at term' "$(($1-1))" "$3")
-    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/program.mm0") || {
+    report=$(expect_failure c 255 "$instruction" mm0-c "$changed" < "$control/columns.mm0") || {
         printf '%s\n' "$report"
         return 1
     }

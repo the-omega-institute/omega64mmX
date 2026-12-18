@@ -2,20 +2,29 @@
 set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
-kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
-compiler=7f3702f4a5c2f3a9562af04a3ee3b12b4d515e7e
+kernel=d3a424595574eda50ce776bdfe8d350abb42733c
+genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
+compiler=94a53a47708b70ddae94f38246951d3612bbc4a2
+bootstrap_kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
+compiler_source=998c43a9f2b93eef202e46912a0fc7c15416ff8547b6f28336fed0542bb39a12
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
+bundle_artifacts='program.nodes program.rs program.mm0 program.mm1 program.mmb actual trajectory
+part0.actual part0.mm0 part0.mm1 part0.mmb part0.nodes part0.o64 part0.rs
+part1.actual part1.mm0 part1.mm1 part1.mmb part1.nodes part1.o64 part1.rs
+part2.actual part2.mm0 part2.mm1 part2.mmb part2.nodes part2.o64 part2.rs
+selector.o64 selector.goal selector.mm0 selector.mm1 selector.mmb selector.actual selector.nodes selector.rs'
 versions() {
-    printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
+    printf 'kernel %s\ncompiler %s\nreference %s\nbootstrap-kernel %s\n' \
+        "$kernel" "$compiler" "$reference" "$bootstrap_kernel"
 }
 
 bundle_versions() {
+    versions || return 1
     if [ -z "${generation:-}" ]; then
-        versions
+        printf 'generation C\n'
     else
-        printf 'kernel %s\nreference %s\ngeneration %s\ncompiler %s\n' \
-            "$kernel" "$reference" "$generation" "$boot_digest"
+        printf 'generation %s\ncompiler-executable %s\n' "$generation" "$boot_digest"
     fi
 }
 
@@ -29,17 +38,34 @@ select_bootstrap_compiler() {
 
 prepare_checkers() {
     mkdir -- "$1"
-    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli "$business_audit" "$1/"
+    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli \
+        target/release/omega64mmx-question "$business_audit" "$work/genesis-reference" "$1/"
+    cp -- "$work/omega64mm0/spec/genesis.mm0" "$1/"
     checker_record "$1" > "$1/checker.receipt"
 }
+
+bundle_checksums() (
+    CDPATH='' cd -P "$1" || return 1
+    sha256sum -- $bundle_artifacts
+)
+
+verify_business() (
+    source=$1 base=$2
+    "$tools/omega64mmx-question" --verify-rust "$genesis" "$source" \
+        "$base.mm0" "$base.mmb" "$base.rs" || return $?
+    "$tools/mm0-c" "$base.mmb" < "$base.mm0"
+)
 
 # The consumer supplies this checkout, its manifest and its own checker binaries.
 verify_bundle() {
     [ -d "$1" ] && [ ! -L "$1" ] || return 2
     check_local_tools "$tools" || return 1
     before=$record
+    check_genesis_reference "$tools/genesis-reference" || return 1
     (
         CDPATH='' cd -P "$1" || exit 1
+        set -- versions $bundle_artifacts
+        expected=$#
         count=0
         for f in * .[!.]* ..?*; do
             if [ -L "$f" ]; then
@@ -50,28 +76,28 @@ verify_bundle() {
             [ -f "$f" ] || exit 1
             count=$((count+1))
         done
-        if [ "$count" != 48 ]; then
-            printf 'expected 48 regular files, got %s\n' "$count" >&2
+        if [ "$count" != "$expected" ]; then
+            printf 'expected %s regular files, got %s\n' "$expected" "$count" >&2
             exit 1
         fi
+        for f do
+            [ -f "$f" ] || { printf 'missing archive member %s\n' "$f" >&2; exit 1; }
+        done
         bundle_versions | cmp - versions || exit 1
+        manifest_members=$(awk '{ print $2 }' "$repo/spec/replay.sha256") || exit 1
+        [ "$manifest_members" = "$(printf '%s\n' $bundle_artifacts)" ] ||
+            { printf '%s\n' 'archive manifest members differ' >&2; exit 1; }
         sha256sum --strict -c "$repo/spec/replay.sha256"
     ) || return 1
-    "$tools/omega64mm0-cli" --closed tests/ch38.o64 tests/ch38.goal "$1/program.mm0" "$1/program.o64p" || return 1
+    verify_business "$repo/tests/ch38.o64" "$1/program" || return 1
     "$tools/omega64mmx-cli" --tick-check "$1/program.nodes" || return 1
-    "$tools/omega64mm0-cli" --conditional tests/ch38.goal "$1/program.mm0" || return 1
-    "$tools/mm0-c" "$1/program.mmb" < "$1/program.mm0" || return 1
     "$tools/omega64mmx-cli" "$1/actual" || return 1
     addresses=$("$tools/omega64mmx-cli" --selectors "$1") || return 1
-    "$tools/omega64mm0-cli" --selectors "$1/selector.o64" "$1/selector.goal" "$1/selector.mm0" "$1/selector.mmb" || return 1
-    "$tools/mm0-c" "$1/selector.mmb" < "$1/selector.mm0" || return 1
+    verify_business "$1/selector.o64" "$1/selector" || return 1
     "$tools/omega64mmx-cli" --trajectory "$1" || return 1
     for segment in part0 part1 part2; do
         base="$1/$segment"
-        "$tools/omega64mm0-cli" --closed "$base.o64" "$base.actual" "$base.mm0" "$base.o64p" || return 1
-        "$tools/omega64mm0-cli" --conditional "$base.actual" "$base.mm0" || return 1
-        "$tools/mm0-c" "$base.mmb" < "$base.mm0" || return 1
-        verify_part_selectors "$base" || return 1
+        verify_business "$base.o64" "$base" || return 1
     done
     if [ "$mode" = --offline ]; then
         verify_delivered_rust "$1" || return $?
@@ -85,22 +111,6 @@ verify_bundle() {
         'Interleaved node 59 = {42}. Complement with No11 node 72 = {21,42}. Forward node 74 = {42}. Reverse selector node 80 = {21}.'
     printf '%s\n' "$record"
     sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
-}
-
-# The trajectory checker binds source and actual before the receiver uses them.
-verify_part_selectors() {
-    "$tools/omega64mm0-cli" --selectors "$1.o64" "$1.actual" "$1.selector.mm0" "$1.selector.mmb" || return 1
-    "$tools/mm0-c" "$1.selector.mmb" < "$1.selector.mm0"
-}
-
-build_part_selectors() {
-    compile_input --selectors "$1.o64" "$tables" "$2"
-    for ext in nodes rs o64p; do
-        cmp "$1.$ext" "$2/program.$ext"
-    done
-    mv "$2/program.mm0" "$1.selector.mm0"
-    mv "$2/program.mm1" "$1.selector.mm1"
-    "$mm1" compile -W -s "$1.selector.mm1" "$1.selector.mmb"
 }
 
 expect_receiver_failure() {
@@ -123,14 +133,15 @@ produce_bundle() {
     run_rust "$work/native" > "$out/actual"
     check_remainders "$repo/tests/ch38.goal" < "$out/actual"
     printf 'standalone Rust compiled\n'
-    "$mm1" compile -W "$out/program.mm1" "$out/program.mmb"
+    "$mm1" compile -W -s "$out/program.mm1" "$out/program.mmb"
     "$tools/omega64mmx-cli" --selector-inputs "$out"
     selected="$work/selected"
-    compile_input --selectors "$out/selector.o64" "$tables" "$selected"
+    compile_input --selectors "$out/selector.o64" "$genesis" "$selected"
     compile_rust "$selected/program.rs" "$work/selected-native" "$out/selector.o64" "$out/selector.goal"
     run_rust "$work/selected-native" > "$out/selector.actual"
-    mv "$selected/program.mm0" "$out/selector.mm0"
-    mv "$selected/program.mm1" "$out/selector.mm1"
+    for ext in mm0 mm1 nodes rs; do
+        cp "$selected/program.$ext" "$out/selector.$ext"
+    done
     "$mm1" compile -W -s "$out/selector.mm1" "$out/selector.mmb"
     trace="$work/ordered"
     compile_input --ordered "$repo/tests/ordered.rules" "$genesis" "$trace"
@@ -139,8 +150,7 @@ produce_bundle() {
         mv -- "$trace/$part.goal" "$work/$part.goal"
         compile_rust "$trace/$part.rs" "$work/$part" "$trace/$part.o64" "$work/$part.goal"
         run_rust "$work/$part" > "$trace/$part.actual"
-        "$mm1" compile -W "$trace/$part.mm1" "$trace/$part.mmb"
-        build_part_selectors "$trace/$part" "$work/$part-selectors"
+        "$mm1" compile -W -s "$trace/$part.mm1" "$trace/$part.mmb"
     done
     mv "$trace"/* "$out/"
     bundle_versions > "$out/versions"
@@ -157,7 +167,8 @@ finite_cases() (
         expected="$corpus/$batch.goal"
         output="$corpus/$batch"
         compile_input "$input" "$genesis" "$output"
-        "$tools/omega64mm0-cli" --closed "$input" "$expected" "$output/program.mm0" "$output/program.o64p"
+        "$mm1" compile -W -s "$output/program.mm1" "$output/program.mmb"
+        verify_business "$input" "$output/program"
         compile_rust "$output/program.rs" "$output/native" "$input" "$expected"
         run_rust "$output/native" > "$output/actual"
         if [ "$batch" = finite ]; then
@@ -195,14 +206,7 @@ replay_generation() {
         sha256sum "$handoff/provenance" "$handoff/SHA256SUMS"
     ) > "$boot_log"
     produce_bundle
-    (
-        cd "$out"
-        # Reuse the declared bundle members. The goals and verifiers are
-        # independently fixed. These sums identify this generation's bytes.
-        set -- versions
-        while read -r _ file; do set -- "$@" "$file"; done < "$repo/spec/replay.sha256"
-        sha256sum -- "$@"
-    ) > "$result/SHA256SUMS"
+    { bundle_checksums "$out" && (cd "$out" && sha256sum -- versions); } > "$result/SHA256SUMS"
     verify_bundle "$out"
     bootstrap_rejections
     finite_cases
@@ -246,8 +250,14 @@ prepare_bootstrap() {
     boot_digest_b=$(bootstrap_executable_digest "$handoff/B/compiler") || return 1
     boot_digest_c=$(bootstrap_executable_digest "$handoff/C/compiler") || return 1
     boot_source_digest=$(bootstrap_digest "$handoff/compiler.o64") || return 1
+    [ "$boot_source_digest" = "$compiler_source" ] ||
+        { bootstrap_error 'B1 source differs from pinned omega64lang compiler'; return 1; }
     bootstrap_provenance "$boot_source_digest" "$boot_rust_version" < "$handoff/provenance" ||
-        { bootstrap_error 'B1 provenance does not match the frozen kernel, source or rustc'; return 1; }
+        { bootstrap_error 'B1 provenance does not match the bootstrap kernel, source or rustc'; return 1; }
+    cmp "$handoff/B/compiler" "$handoff/C/compiler" &&
+        cmp "$handoff/B/program.rs" "$handoff/C/program.rs" &&
+        cmp "$handoff/B/program.nodes" "$handoff/C/program.nodes" ||
+        { bootstrap_error 'B1 B/C fixed point differs'; return 1; }
 }
 
 check_pair() {
@@ -280,6 +290,7 @@ case "$#:${1-}" in
         checker=$(command -v omega64mm0-cli) || exit 1
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
         tools=${checker%/*}
+        genesis="$tools/genesis.mm0"
         verify_bundle "$bundle"
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
@@ -307,7 +318,23 @@ git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-instit
 git -C "$work/omega64mm0" checkout -q --detach "$kernel"
 cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
-cargo build --locked --release
+cargo build --locked --release --workspace --message-format=json-render-diagnostics > "$work/release.json"
+# Link the independent reference test to the library used by this release.
+jq -ser --arg pin "$kernel" '
+    [.[] | select(.reason == "compiler-artifact" and .target.name == "omega64mm0_core" and
+        .target.kind == ["lib"] and (.package_id | startswith(
+            "git+https://github.com/the-omega-institute/omega64mm0.git?rev=" + $pin + "#")))]
+    | if length == 1 then .[0] else error("expected one pinned MM0 library") end
+    | .target.src_path, ([.filenames[] | select(endswith(".rlib"))]
+        | if length == 1 then .[0] else error("expected one MM0 rlib") end)
+' "$work/release.json" > "$work/kernel-artifact"
+{
+    IFS= read -r kernel_source
+    IFS= read -r kernel_library
+} < "$work/kernel-artifact"
+rustc --edition=2021 --test "${kernel_source%/src/lib.rs}/tests/cases.rs" \
+    --extern "omega64mm0_core=$kernel_library" -o "$work/genesis-reference"
+check_genesis_reference "$work/genesis-reference"
 bin="$work/omega64mm0/target/release"
 curl -fsSL "https://codeload.github.com/the-omega-institute/mm0/tar.gz/$reference" -o "$work/mm0.tar.gz"
 printf '%s  %s\n' "$digest" "$work/mm0.tar.gz" | sha256sum -c -
@@ -324,10 +351,9 @@ if [ "${1-}" = --tools ]; then
 fi
 mm1="$work/reference/debug/mm0-rs"
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --quiet --manifest-path "$src/mm0-rs/Cargo.toml" --target-dir "$work/reference" --no-default-features --bin mm0-rs
-genesis="$work/omega64mm0/spec/genesis.mm0"
-tables="$work/omega64mm0/spec/selectors.mm0"
 tools="$work/checkers"
 prepare_checkers "$tools"
+genesis="$tools/genesis.mm0"
 PATH="$tools:$PATH"
 if [ "$mode" != --bootstrap ]; then destination="$scratch/results"; fi
 mkdir -- "$destination"
@@ -344,22 +370,25 @@ case "$mode" in
     ;;
 --export)
     out="$destination/C/bundle"
-    versions > "$out/versions"
+    bundle_versions > "$out/versions"
     publish_result "$out" "$2"
     ;;
 --k3)
-    for file in program.mm0 program.mmb; do cmp "$scratch/B/planes/$file" "$scratch/C/planes/$file"; done
+    for file in program.mm0 program.mmb columns.mm0 columns.mmb; do
+        cmp "$scratch/B/planes/$file" "$scratch/C/planes/$file"
+    done
     control="$scratch/C/planes"
     changed="$scratch/rewired.mmb"
-    cp -- "$control/program.mmb" "$changed"
+    cp -- "$control/columns.mmb" "$changed"
     k3="$scratch/k3"
     mkdir -- "$k3"
     versions > "$k3/versions"
-    cp -- "$scratch/C/planes.o64" "$scratch/C/planes.goal" "$control/program.mm0" "$control/program.mmb" "$k3/"
+    cp -- "$scratch/C/planes.o64" "$scratch/C/planes.goal" "$control/program.mm0" "$control/program.mmb" \
+        "$control/columns.mm0" "$control/columns.mmb" "$k3/"
     checked=0
     rewire_cases full run_rewire > "$k3/verdicts"
     [ "$checked" = 16384 ]
-    cmp "$control/program.mmb" "$changed"
+    cmp "$control/columns.mmb" "$changed"
     publish_result "$k3" "$2"
     ;;
 esac
