@@ -128,7 +128,7 @@ Rust 须退出 1 并报告 MMB 表达式不匹配，标准 C 须退出 255 并�
 
 ## 三种算术指令的联合核验
 
-接收者独立指定原始程序与[候选创世规格](https://github.com/the-omega-institute/omega64mm0/commit/8bef632c3153e5707330ecd2a0def7d7400c3622)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
+接收者独立指定原始程序与[候选创世规格](https://github.com/the-omega-institute/omega64mm0/commit/762c1a857f6ede97ba48b1eb6613197c3ebff53b)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
 
 ```sh
 target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
@@ -138,4 +138,6 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 
 Verus 在接收端证明配对判决的充要条件。`verify.sh` 从同一条 Cargo 发布产物记录取得内核源码和库文件，把上游参考用例链接到这份库，用独立的 meet 证明核对固定创世表。用例缺失、改名或被忽略都判失败。Verus 分别验证两个库并导入它们的契约，检查[接收入口](crates/omega64mmx-cli/src/joint.rs)返回时的联合断言。成功能推出同一目标满足 `bound_graph` 与 `checked`，且创世规格与内置字节相同。任一合法解析都对应一组严格递增的边界，从创世规格末尾连续覆盖到目标末尾。每行两条声明共享 64 列。移位取位与内核逐次除二相符，65 个进位或借位标志从零开始并逐列接续，各输入输出槽满足内核的列方程。接收端证明了题名、前提和正文的分隔符条件，从固定的 126 个定义之后开始，逐行恢复核验器实际接受的两条定理的名称和正文。最后一行之后剩余字节为空。
 
-文件选择、生产编译器的解析和生成、所有有效输入的可编译性、由恢复的正文建立内核算术请求以及交付包采用仍待证明或验收。这里固定的是核验候选提交，冻结状态不变。
+同一构建的参考检查也核对 16 个组合运算名。在该检查通过的前提下，`from_joined` 证明每条 sound 正文与原题指定的内核请求一致，再以实际通过的目标和证明调用 `from_checked`。结果字和 65 个进位或借位标志都等于内核给出的唯一值。取负按零减去操作数处理。联合断言在接收函数的返回处验证。
+
+文件选择、生产编译器的解析和生成、所有有效输入的可编译性、其余操作以及交付包采用仍待证明或验收。这里固定的是核验候选提交，冻结状态不变。
