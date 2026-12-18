@@ -6,7 +6,7 @@ use omega64mmx_core::arithmetic_question::GraphOp;
 #[cfg(verus_keep_ghost)]
 use omega64lang_core::business_graph::{self as graph, rendered};
 #[cfg(verus_keep_ghost)]
-use omega64mmx_core::arithmetic_question::{graph_value,operand_value,Operand};
+use omega64mmx_core::arithmetic_question::{graph_value,operand_value,Operand,routed,keep,shift,shift_bit,shift_wiring,shift_result};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
 #[cfg(verus_keep_ghost)]
@@ -673,12 +673,46 @@ proof fn checked_word(t:text::Expected,mmb:Seq<u8>,n:usize,i:int,q:Question)
     }
 }
 
+pub open spec fn shifted(q:Question,left:bool,x:u64,d:u64)->bool {
+    &&& d<64 && q.op==Operation::And
+    &&& q.left==routed(left,x,d as u32) && q.right==keep(left,d as u32)
+    &&& q.result==if left {x << (d as u32)} else {x >> (d as u32)}
+    &&& forall |j:u32| j<64 ==> #[trigger] shift_bit(left,x,d as u32,j)
+}
+
+// No parsed result equation is needed to recover the shift from the two MM0 rows.
+pub proof fn checked_shift(t:text::Expected,k:int,q:Question,left:bool,x:u64,d:u64)
+    requires arithmetic(t,k,q),d<64,q.op==Operation::And,
+        q.left==routed(left,x,d as u32),q.right==keep(left,d as u32),
+    ensures shifted(q,left,x,d),
+{
+    let cs=choose |cs:Seq<Column>| {
+        let l=logic_word(q);
+        &&& cs.len()==64
+        &&& #[trigger] actual(t,2*k,q,cs,true)
+        &&& actual(t,2*k+1,q,cs,false)
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+        &&& kernel::logic_request(t,2*k,l) && kernel::logic_request(t,2*k+1,l)
+        &&& l.value==kernel::logic_value(l.base,l.x,l.y)
+    };
+    assert(logic_word(q).base==5);
+    assert(q.result==(q.left & q.right));
+    shift_result(left,x,d as u32);
+    assert forall |j:u32| j<64 implies #[trigger] shift_bit(left,x,d as u32,j) by {
+        shift_wiring(left,x,d as u32,j);
+    }
+}
+
+pub open spec fn row_shift(r:Row,q:Question)->bool {
+    shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
+}
+
 pub open spec fn exact_rows(t:text::Expected,src:Seq<u8>,n:usize)->bool {
     forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs) ==> {
         &&& rs.len()==n
         &&& exists |qs:Seq<Question>| {
             &&& qs.len()==n
-            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i])
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_shift(rs[i],qs[i])
         }
     }
 }
@@ -692,7 +726,7 @@ proof fn exact_graph(t:text::Expected,src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:u
         &&& rs.len()==n
         &&& exists |qs:Seq<Question>| {
             &&& qs.len()==n
-            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i])
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_shift(rs[i],qs[i])
         }
     }) by {
         assert(restored(t,rs,n));
@@ -700,9 +734,15 @@ proof fn exact_graph(t:text::Expected,src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:u
             &&& qs.len()==n
             &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && matched(t,i,qs[i])
         };
-        assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) by {
+        assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_shift(rs[i],qs[i]) by {
             assert(same_row(rs[i],qs[i]));
             checked_word(t,mmb,n,i,qs[i]);
+            if shift(rs[i].original) {
+                parsed_row(src,src.len() as int,prior,rs,i);
+                let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
+                assert(denotes(s,prior.take(i),rs[i]));
+                checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
+            }
         }
     }
 }
@@ -731,6 +771,7 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and two raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Shl=>28u64, GraphOp::Shr=>29u64,
         GraphOp::Meet=>21u64, GraphOp::Plus=>22u64, GraphOp::Minus=>24u64,
         GraphOp::And=>25u64, GraphOp::Or=>26u64, GraphOp::Xor=>27u64, GraphOp::Neg=>32u64,
     }
@@ -743,6 +784,8 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Shl => graph::io(28,row.left,row.right,0,row.result),
+        GraphOp::Shr => graph::io(29,row.left,row.right,0,row.result),
         GraphOp::Meet => graph::io(21,row.left,row.right,0,row.result),
         GraphOp::And => graph::io(25,row.left,row.right,0,row.result),
         GraphOp::Or => graph::io(26,row.left,row.right,0,row.result),
@@ -795,6 +838,8 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[27]==seq![115u8,104u8,108u8]
+        &&& names[28]==seq![115u8,104u8,114u8]
         &&& names[20]==seq![109u8,101u8,101u8,116u8]
         &&& names[24]==seq![97u8,110u8,100u8]
         &&& names[25]==seq![111u8,114u8]
@@ -863,6 +908,8 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
     }
     if g.op==21 || 25<=g.op<=27 {
         graph::bitwise_meaning(g);
+    } else if g.op==28 || g.op==29 {
+        graph::shift_meaning(g);
     } else {
         graph::arithmetic_meaning(g);
     }
@@ -949,6 +996,7 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
         &&& match g.op {
+            28 | 29 => shifted(q,g.op==28,g.x,g.y),
             21 | 25 => q.op==Operation::And && q.left==g.x && q.right==g.y,
             26 => q.op==Operation::Or && q.left==g.x && q.right==g.y,
             27 => q.op==Operation::Xor && q.left==g.x && q.right==g.y,
@@ -1000,13 +1048,14 @@ proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,refer
         assert(trace==events(rows));
         let qs=choose |qs:Seq<Question>| {
             &&& qs.len()==n
-            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i]) && arithmetic(t,i,qs[i])
+            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i]) && arithmetic(t,i,qs[i]) && row_shift(rows[i],qs[i])
         };
         assert forall |i:int| 0<=i<rows.len() implies #[trigger] confirms(t,i,rows[i],trace[i]) by {
             parsed_row(src,src.len() as int,prior,rows,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rows[i]);
             assert(denotes(s,prior.take(i),rows[i]));
             assert(same_row(rows[i],qs[i]));
+            assert(row_shift(rows[i],qs[i]));
             assert(trace[i]==event(rows[i]));
         }
     }
@@ -1039,7 +1088,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 5c1afe2a7a6b8fea9d38031f46527e6d5b373ff1b08d9cee87a7391fc97f9004 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary b0be5fbb12ebdb85afd57156f961ab9902f4a5730c3f185e476d276f58dccc1b 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1057,6 +1106,8 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Shl => 28,
+            GraphOp::Shr => 29,
             GraphOp::Meet => 21,
             GraphOp::And => 25,
             GraphOp::Or => 26,
@@ -1081,6 +1132,8 @@ pub fn verify(
     };
     if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[27] = &[b's', b'h', b'l'];
+        names[28] = &[b's', b'h', b'r'];
         names[20] = &[b'm', b'e', b'e', b't'];
         names[24] = &[b'a', b'n', b'd'];
         names[25] = &[b'o', b'r'];
@@ -1098,6 +1151,8 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[27],seq![115u8,104u8,108u8]));
+            assert(ext_equal(table[28],seq![115u8,104u8,114u8]));
             assert(ext_equal(table[20],seq![109u8,101u8,101u8,116u8]));
             assert(ext_equal(table[24],seq![97u8,110u8,100u8]));
             assert(ext_equal(table[25],seq![111u8,114u8]));

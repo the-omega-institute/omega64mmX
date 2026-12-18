@@ -146,6 +146,7 @@ pub enum Problem {
     Extra,
     Padding,
     NegPadding,
+    ShiftDistance,
 }
 
 #[derive(Debug)]
@@ -170,6 +171,8 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Shl=>seq![115u8,104u8,108u8],
+        GraphOp::Shr=>seq![115u8,104u8,114u8],
         GraphOp::Meet=>seq![109u8,101u8,101u8,116u8],
         GraphOp::And=>seq![97u8,110u8,100u8],
         GraphOp::Or=>seq![111u8,114u8],
@@ -195,13 +198,7 @@ pub open spec fn denotes(s:Seq<u8>,prior:Seq<u64>,r:Row)->bool {
     &&& form(s,r.original,r.x,r.y)
     &&& graph_value(r.original,r.x,r.y,prior)==Some((r.op,r.left,r.right))
     &&& r.name@==identity(prior.len() as u64,r.original,r.x,r.y)
-    &&& r.result as int==match r.op {
-        Operation::And=>(r.left & r.right) as int,
-        Operation::Or=>(r.left | r.right) as int,
-        Operation::Xor=>(r.left ^ r.right) as int,
-        Operation::Add=>(r.left as int+r.right as int)%0x10000000000000000int,
-        Operation::Sub=>(r.left as int-r.right as int)%0x10000000000000000int,
-    }
+    &&& r.result as int==computed(r.original,r.op,r.left,r.right)
 }
 pub open spec fn empty(s:Seq<u8>)->bool {
     exists |h:int| #[trigger] token(s,0,seq![],h)
@@ -259,13 +256,19 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Or
     } else if crate::mismatch(b, &[b'x', b'o', b'r']).is_none() {
         GraphOp::Xor
+    } else if crate::mismatch(b, &[b's', b'h', b'l']).is_none() {
+        GraphOp::Shl
+    } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
+        GraphOp::Shr
     } else {
         return Err(Problem::Operation);
     };
     let (x, j) = argument(s, i, 1, row)?;
     let (y, k) = argument(s, j, 2, row)?;
     let Some(v) = evaluate(op, x, y, prior) else {
-        return Err(Problem::NegPadding);
+        return Err(if matches!(op, GraphOp::Shl | GraphOp::Shr) {
+            Problem::ShiftDistance
+        } else { Problem::NegPadding });
     };
     let (z, l) = argument(s, k, 3, row)?;
     if !matches!(z, Operand::Literal(0)) {
@@ -280,6 +283,8 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     proof! {
         assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Shl=>assert(ext_equal(b@,seq![115u8,104u8,108u8])),
+            GraphOp::Shr=>assert(ext_equal(b@,seq![115u8,104u8,114u8])),
             GraphOp::Meet=>assert(ext_equal(b@,seq![109u8,101u8,101u8,116u8])),
             GraphOp::And=>assert(ext_equal(b@,seq![97u8,110u8,100u8])),
             GraphOp::Or=>assert(ext_equal(b@,seq![111u8,114u8])),
@@ -420,7 +425,12 @@ pub enum GraphError {
 verus! {
 pub open spec fn same_row(r:Row,q:Question)->bool {
     &&& r.name@==q.name@
-    &&& r.op==q.op && r.left==q.left && r.right==q.right && r.result==q.result
+    &&& r.op==q.op && r.result==q.result
+    &&& if shift(r.original) && r.right<64 {
+        let left=r.original==GraphOp::Shl;
+        let d=r.right as u32;
+        q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else { r.left==q.left && r.right==q.right }
 }
 proof fn token_unique(s:Seq<u8>,start:int,b:Seq<u8>,c:Seq<u8>,end:int,finish:int)
     requires token(s,start,b,end),token(s,start,c,finish),
@@ -556,7 +566,7 @@ proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,u:Operan
         #[trigger] field(s,e,f,Operand::Literal(0)) && #[trigger] token(s,f,seq![],g);
     token_unique(s,0,b,c,i,a);
     assert(op==p) by {
-        assert(b.len()==c.len() && b[0]==c[0]);
+        assert(b.len()==c.len() && b[0]==c[0] && b.last()==c.last());
     }
     field_unique(s,i,j,d,x,u);
     field_unique(s,j,k,e,y,v);
@@ -691,11 +701,24 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     ))]
     while i < rs.len() {
         let row = &rs[i];
+        let (left, right) = match row.original {
+            GraphOp::Shl if row.right < 64 => {
+                let d = row.right as u32;
+                let bits = if d == 0 { row.left } else { (row.left << d) | (row.left >> (64-d)) };
+                (bits, u64::MAX << d)
+            }
+            GraphOp::Shr if row.right < 64 => {
+                let d = row.right as u32;
+                let bits = if d == 0 { row.left } else { (row.left >> d) | (row.left << (64-d)) };
+                (bits, u64::MAX >> d)
+            }
+            _ => (row.left, row.right),
+        };
         let q = Question {
             name: &row.name,
             op: row.op,
-            left: row.left,
-            right: row.right,
+            left,
+            right,
             result: row.result,
         };
         #[cfg(verus_keep_ghost)]

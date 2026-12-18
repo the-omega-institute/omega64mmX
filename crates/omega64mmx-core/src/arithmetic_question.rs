@@ -180,6 +180,8 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Shl,
+    Shr,
     And,
     Or,
     Xor,
@@ -202,11 +204,90 @@ pub open spec fn operand_value(operand: Operand, prior: Seq<u64>) -> Option<u64>
     }
 }
 
+pub open spec fn shift(op: GraphOp) -> bool {
+    matches!(op, GraphOp::Shl | GraphOp::Shr)
+}
+
+pub open spec fn routed(left: bool, x: u64, d: u32) -> u64 {
+    if d == 0 { x }
+    else if left { (x << d) | (x >> ((64-d) as u32)) }
+    else { (x >> d) | (x << ((64-d) as u32)) }
+}
+
+pub open spec fn keep(left: bool, d: u32) -> u64 {
+    if left { u64::MAX << d } else { u64::MAX >> d }
+}
+
+pub open spec fn shift_bit(left:bool,x:u64,d:u32,i:u32)->bool {
+    let j = if left { ((i+64-d)%64) as u32 } else { ((i+d)%64) as u32 };
+    &&& ((routed(left,x,d) >> i) & 1) == ((x >> j) & 1)
+    &&& (((keep(left,d) >> i) & 1) == 1) == (if left { i>=d } else { i+d<64 })
+}
+
+pub proof fn shift_wiring(left:bool,x:u64,d:u32,i:u32)
+    requires d<64,i<64,
+    ensures shift_bit(left,x,d,i),
+{
+    if d==0 {
+        assert(((i+64-d)%64) as u32==i && ((i+d)%64) as u32==i);
+        assert(((u64::MAX >> i)&1)==1u64) by(bit_vector) requires i<64;
+        assert(u64::MAX << d == u64::MAX && u64::MAX >> d == u64::MAX)
+            by(bit_vector) requires d==0;
+    } else if left {
+        let j=((i+64-d)%64) as u32;
+        assert(j==if i>=d {(i-d) as u32} else {(i+64-d) as u32});
+        assert((((u64::MAX << d) >> i)&1==1) == (i>=d))
+            by(bit_vector) requires i<64,d<64;
+        assert(((((x << d) | (x >> ((64-d) as u32))) >> i)&1)==((x >> j)&1))
+            by(bit_vector) requires i<64,0<d<64,j==(if i>=d {(i-d) as u32} else {(i+64-d) as u32});
+    } else {
+        let j=((i+d)%64) as u32;
+        assert(j==if i+d<64 {(i+d) as u32} else {(i+d-64) as u32});
+        assert((((u64::MAX >> d) >> i)&1==1) == (i+d<64))
+            by(bit_vector) requires i<64,d<64;
+        assert(((((x >> d) | (x << ((64-d) as u32))) >> i)&1)==((x >> j)&1))
+            by(bit_vector) requires i<64,0<d<64,j==(if i+d<64 {(i+d) as u32} else {(i+d-64) as u32});
+    }
+}
+
+pub proof fn shift_result(left: bool, x: u64, d: u32)
+    requires d < 64,
+    ensures (routed(left,x,d) & keep(left,d)) == (if left { x << d } else { x >> d }),
+{
+    if d==0 {
+        assert((x & (u64::MAX << d)) == x << d && (x & (u64::MAX >> d)) == x >> d)
+            by(bit_vector) requires d==0;
+    } else if left {
+        assert((((x << d) | (x >> ((64-d) as u32))) & (u64::MAX << d)) == x << d)
+            by(bit_vector) requires 0<d<64;
+    } else {
+        assert((((x >> d) | (x << ((64-d) as u32))) & (u64::MAX >> d)) == x >> d)
+            by(bit_vector) requires 0<d<64;
+    }
+}
+
+pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
+    match op {
+        GraphOp::Shl => (x << (y as u32)) as int,
+        GraphOp::Shr => (x >> (y as u32)) as int,
+        _ => match operation {
+            Operation::And => (x & y) as int,
+            Operation::Or => (x | y) as int,
+            Operation::Xor => (x ^ y) as int,
+            Operation::Add => (x as int + y as int) % 0x10000000000000000int,
+            Operation::Sub => (x as int - y as int) % 0x10000000000000000int,
+        }
+    }
+}
+
 pub open spec fn graph_value(
     op: GraphOp, x: Operand, y: Operand, prior: Seq<u64>,
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Shl | GraphOp::Shr => if y_value<64 {
+                Some((Operation::And, x_value, y_value))
+            } else { None },
             GraphOp::Meet | GraphOp::And => Some((Operation::And, x_value, y_value)),
             GraphOp::Or => Some((Operation::Or, x_value, y_value)),
             GraphOp::Xor => Some((Operation::Xor, x_value, y_value)),
@@ -241,19 +322,17 @@ fn resolve(operand: Operand, prior: &[u64]) -> Option<u64> {
         out.is_some() ==> {
             let value = out.unwrap();
             &&& graph_value(op, x, y, prior@) == Some((value.operation, value.left, value.right))
-            &&& value.result as int == match value.operation {
-                Operation::And => (value.left & value.right) as int,
-                Operation::Or => (value.left | value.right) as int,
-                Operation::Xor => (value.left ^ value.right) as int,
-                Operation::Add => (value.left as int + value.right as int) % 0x10000000000000000int,
-                Operation::Sub => (value.left as int - value.right as int) % 0x10000000000000000int,
-            }
+            &&& value.result as int == computed(op,value.operation,value.left,value.right)
         },
 ))]
 pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Evaluated> {
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Shl | GraphOp::Shr => {
+            if y_value >= 64 { return None; }
+            (Operation::And, x_value, y_value)
+        }
         GraphOp::Meet | GraphOp::And => (Operation::And, x_value, y_value),
         GraphOp::Or => (Operation::Or, x_value, y_value),
         GraphOp::Xor => (Operation::Xor, x_value, y_value),
@@ -262,12 +341,16 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg if matches!(y, Operand::Literal(0)) => (Operation::Sub, 0, x_value),
         GraphOp::Neg => return None,
     };
-    let result = match operation {
-        Operation::And => left & right,
-        Operation::Or => left | right,
-        Operation::Xor => left ^ right,
-        Operation::Add => left.wrapping_add(right),
-        Operation::Sub => left.wrapping_sub(right),
+    let result = match op {
+        GraphOp::Shl => left << (right as u32),
+        GraphOp::Shr => left >> (right as u32),
+        _ => match operation {
+            Operation::And => left & right,
+            Operation::Or => left | right,
+            Operation::Xor => left ^ right,
+            Operation::Add => left.wrapping_add(right),
+            Operation::Sub => left.wrapping_sub(right),
+        },
     };
     Some(Evaluated {
         operation,
@@ -721,6 +804,8 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Shl=>seq![50u8,56u8],
+        GraphOp::Shr=>seq![50u8,57u8],
         GraphOp::Meet=>seq![50u8,49u8],
         GraphOp::And=>seq![50u8,53u8],
         GraphOp::Or=>seq![50u8,54u8],
@@ -857,6 +942,8 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Shl => out.extend_from_slice(&[b'2', b'8']),
+        GraphOp::Shr => out.extend_from_slice(&[b'2', b'9']),
         GraphOp::Meet => out.extend_from_slice(&[b'2', b'1']),
         GraphOp::And => out.extend_from_slice(&[b'2', b'5']),
         GraphOp::Or => out.extend_from_slice(&[b'2', b'6']),
