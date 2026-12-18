@@ -180,6 +180,10 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Zoom,
+    Cell,
+    Conj,
+    Shadow,
     Pinch,
     Coherence,
     Transpose,
@@ -268,6 +272,62 @@ pub proof fn shift_result(left: bool, x: u64, d: u32)
     } else {
         assert((((x >> d) | (x << ((64-d) as u32))) & (u64::MAX >> d)) == x >> d)
             by(bit_vector) requires 0<d<64;
+    }
+}
+
+pub open spec fn field_op(op:GraphOp)->bool {
+    matches!(op, GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow)
+}
+
+pub open spec fn field_domain(op:GraphOp,x:u64,y:u64)->bool {
+    match op {
+        GraphOp::Zoom => y<64,
+        GraphOp::Cell => x<8 && y<8,
+        GraphOp::Conj => x<64 && y==0,
+        GraphOp::Shadow => y==0,
+        _ => false,
+    }
+}
+
+pub open spec fn field_kind(op:GraphOp)->Operation {
+    if op==GraphOp::Shadow {Operation::And} else {Operation::Xor}
+}
+
+pub open spec fn field_inputs(op:GraphOp,x:u64,y:u64)->(u64,u64) {
+    match op {
+        GraphOp::Zoom => ((x & 0xf000000000000000u64) | ((x & 0x003fffffffffffffu64)<<6u32),
+            0x8000000000000000u64 | y),
+        GraphOp::Cell => (x | (x<<3u32),y<<3u32),
+        GraphOp::Conj => (x,x>>3u32),
+        _ => (x,0x0e38e38e38e38e38u64),
+    }
+}
+
+pub open spec fn field_value(op:GraphOp,x:u64,y:u64)->u64 {
+    match op {
+        GraphOp::Zoom => ((x & 0xf000000000000000u64) ^ 0x8000000000000000u64)
+            | ((x & 0x003fffffffffffffu64)<<6u32) | y,
+        GraphOp::Cell => x | ((x ^ y)<<3u32),
+        GraphOp::Conj => x ^ (x>>3u32),
+        _ => x & 0x0e38e38e38e38e38u64,
+    }
+}
+
+pub proof fn field_columns(op:GraphOp,x:u64,y:u64)
+    requires field_domain(op,x,y),
+    ensures ({
+        let (a,b)=field_inputs(op,x,y);
+        field_value(op,x,y)==if op==GraphOp::Shadow {a & b} else {a ^ b}
+    }),
+{
+    if op==GraphOp::Zoom {
+        assert((((x & 0xf000000000000000u64) | ((x & 0x003fffffffffffffu64)<<6u32))
+            ^ (0x8000000000000000u64 | y)) ==
+            (((x & 0xf000000000000000u64) ^ 0x8000000000000000u64)
+            | ((x & 0x003fffffffffffffu64)<<6u32) | y)) by(bit_vector) requires y<64;
+    } else if op==GraphOp::Cell {
+        assert(((x | (x<<3u32)) ^ (y<<3u32))==(x | ((x ^ y)<<3u32))) by(bit_vector)
+            requires x<8,y<8;
     }
 }
 
@@ -412,6 +472,8 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
 
 pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64) -> int {
     match op {
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
+            field_value(op,x,y) as int,
         GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose =>
             (matrix_input(op,x) & matrix_mask(op)) as int,
         GraphOp::Plane | GraphOp::No11 => selected(op==GraphOp::Plane,x,y) as int,
@@ -432,6 +494,11 @@ pub open spec fn graph_value(
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow =>
+                if field_domain(op,x_value,y_value) &&
+                    (!(op==GraphOp::Conj || op==GraphOp::Shadow) || y==Operand::Literal(0)) {
+                    Some((field_kind(op),x_value,y_value))
+                } else { None },
             GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose =>
                 if y==Operand::Literal(0) {Some((Operation::And,x_value,0))} else {None},
             GraphOp::Plane => if x_value<64 && y_value<64 && x_value & y_value==y_value {
@@ -529,6 +596,19 @@ pub fn matrix_parts(op: GraphOp, x: u64) -> (u64, u64) {
     }
 }
 
+#[cfg_attr(verus_keep_ghost,verus_spec(out =>
+    ensures out==field_inputs(op,x,y),
+))]
+pub fn field_parts(op: GraphOp, x: u64, y: u64) -> (u64, u64) {
+    match op {
+        GraphOp::Zoom => ((x & 0xf000000000000000) | ((x & 0x003fffffffffffff) << 6),
+            0x8000000000000000 | y),
+        GraphOp::Cell => (x | (x << 3), y << 3),
+        GraphOp::Conj => (x, x >> 3),
+        _ => (x, 0x0e38e38e38e38e38),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.is_some() == graph_value(op, x, y, prior@).is_some(),
         out.is_some() ==> {
@@ -541,6 +621,12 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Zoom if y_value < 64 => (Operation::Xor, x_value, y_value),
+        GraphOp::Cell if x_value < 8 && y_value < 8 => (Operation::Xor, x_value, y_value),
+        GraphOp::Conj if x_value < 64 && matches!(y, Operand::Literal(0)) =>
+            (Operation::Xor, x_value, 0),
+        GraphOp::Shadow if matches!(y, Operand::Literal(0)) => (Operation::And, x_value, 0),
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow => return None,
         GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose => {
             if !matches!(y, Operand::Literal(0)) { return None; }
             (Operation::And, x_value, 0)
@@ -566,6 +652,12 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
         GraphOp::Neg => return None,
     };
     let result = match op {
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow => {
+            let (a, b) = field_parts(op, left, right);
+            #[cfg(verus_keep_ghost)]
+            proof! { field_columns(op,left,right); }
+            if matches!(op, GraphOp::Shadow) { a & b } else { a ^ b }
+        }
         GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose => {
             let (input, mask) = matrix_parts(op, left);
             input & mask
@@ -1036,6 +1128,10 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Zoom=>seq![53u8],
+        GraphOp::Cell=>seq![49u8,54u8],
+        GraphOp::Conj=>seq![49u8,56u8],
+        GraphOp::Shadow=>seq![50u8,48u8],
         GraphOp::Pinch=>seq![49u8],
         GraphOp::Coherence=>seq![50u8],
         GraphOp::Transpose=>seq![51u8],
@@ -1129,8 +1225,8 @@ proof fn equal_ops(a:GraphOp,b:GraphOp,x:Operand,y:Operand,u:Operand,v:Operand)
     let h=operation(a,x,y);
     // A one-digit opcode ends at 'r' of 'ref'. A second digit is never 'r'.
     assert(h[2]==opcode(a)[0] && h[2]==opcode(b)[0]);
-    assert(h[3]==if matrix(a) {114u8} else {opcode(a)[1]});
-    assert(h[3]==if matrix(b) {114u8} else {opcode(b)[1]});
+    assert(h[3]==if opcode(a).len()==1 {114u8} else {opcode(a)[1]});
+    assert(h[3]==if opcode(b).len()==1 {114u8} else {opcode(b)[1]});
     assert(a==b);
     let start=opcode(a).len() as int+2;
     assert(h[start+3]==48+mask(x,y) && h[start+3]==48+mask(u,v));
@@ -1182,6 +1278,10 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Zoom => out.extend_from_slice(&[b'5']),
+        GraphOp::Cell => out.extend_from_slice(&[b'1', b'6']),
+        GraphOp::Conj => out.extend_from_slice(&[b'1', b'8']),
+        GraphOp::Shadow => out.extend_from_slice(&[b'2', b'0']),
         GraphOp::Pinch => out.push(b'1'),
         GraphOp::Coherence => out.push(b'2'),
         GraphOp::Transpose => out.push(b'3'),

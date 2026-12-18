@@ -833,3 +833,34 @@ fn matrix_positions_and_literal_padding() {
         }
     }
 }
+
+#[test]
+fn fields_cover_cells_frames_and_discarded_slots() {
+    use omega64mmx_core::arithmetic_source::parse;
+    for w in 0..64u64 {
+        let (high, low) = (w / 8, w % 8);
+        let src = format!("cell {low} {} 0\nconj $0 0 0\nconj $1 0 0", high ^ low);
+        let rows = parse(src.as_bytes()).unwrap();
+        assert_eq!(rows[0].result, w);
+        assert_eq!(rows[1].result, high * 8 + (low ^ high));
+        assert_eq!(rows[2].result, w);
+        for x in (0..64).map(|i| 1u64 << i).chain([0, u64::MAX]) {
+            let src = format!("zoom {x} {w} 0\nshadow {x} 0 0");
+            let rows = parse(src.as_bytes()).unwrap();
+            let head = (x / 64u64.pow(10)) ^ 8;
+            let mut projected = 0u64;
+            let mut slots = x;
+            for j in 0..10 {
+                projected += (slots % 64 / 8) * 8 * 64u64.pow(j);
+                slots /= 64;
+            }
+            assert_eq!(rows[0].result, head * 64u64.pow(10) + (x % 64u64.pow(9)) * 64 + w);
+            assert_eq!(rows[1].result, projected);
+        }
+    }
+    for bad in ["cell 8 0 0", "cell 0 8 0", "cell 0 0 1", "conj 64 0 0",
+        "conj 0 1 0", "zoom 0 64 0", "zoom 0 0 1", "shadow 0 1 0",
+        "cell 0 0 0\nconj $0 $0 0", "cell 0 0 0\nshadow 0 $0 0"] {
+        assert!(parse(bad.as_bytes()).is_err(), "{bad}");
+    }
+}
