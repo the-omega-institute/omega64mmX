@@ -266,7 +266,8 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 ```
 
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
-`and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence` and `transpose`.
+`and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence`, `transpose`,
+`zoom`, `cell`, `conj` and `shadow`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -286,7 +287,7 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all fourteen operations, the third slot must be literal zero. Given that
+For all eighteen operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -352,6 +353,23 @@ on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
 subtraction from zero. The joint assertion is checked at the adapter's
 return. The fixed reference is a separate build premise.
+
+### Cells and frame slots
+
+The receiver rebuilds both inputs of each column from the source operands.
+It checks the same inputs in the witness and sound theorems. For a reference,
+the type in the table must match the earlier result. Each unused slot must
+be literal zero.
+
+| Operation | Operand limits and reference types | Column operation and inputs |
+| --- | --- | --- |
+| 5 zoom | `x` Slots, `y` Word below 64 | XOR of `(x & 0xf000000000000000) \| ((x & 0x003fffffffffffff) << 6)` and `0x8000000000000000 \| y` |
+| 16 cell | Both Word values below 8 | XOR of `x \| (x << 3)` and `y << 3` |
+| 18 conj | `x` Cell below 64 | XOR of `x` and `x >> 3` |
+| 20 shadow | `x` Slots | AND of `x` and `0x0e38e38e38e38e38` |
+
+`zoom` discards bits 54 through 59. Its theorem name and Rust call still
+bind the original operand, including these bits.
 
 ### Matrix operations
 
@@ -448,7 +466,7 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the fourteen supported operations, `exact_execution` derives each row
+For the eighteen supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run

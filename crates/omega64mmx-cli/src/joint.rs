@@ -12,6 +12,8 @@ use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::claims;
 #[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{field_op,field_domain,field_kind,field_inputs,field_columns,field_value};
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{matrix,matrix_bit,matrix_at,matrix_input,matrix_mask};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{mask,ordinal};
@@ -692,8 +694,10 @@ pub open spec fn shifted(q:Question,left:bool,x:u64,d:u64)->bool {
 }
 
 proof fn checked_logic(t:text::Expected,k:int,q:Question)
-    requires arithmetic(t,k,q),q.op==Operation::And || q.op==Operation::Or,
-    ensures q.result==if q.op==Operation::And {q.left & q.right} else {q.left | q.right},
+    requires arithmetic(t,k,q),logical(q.op),
+    ensures q.result==match q.op {
+        Operation::And=>q.left & q.right,Operation::Or=>q.left | q.right,_=>q.left ^ q.right,
+    },
 {
     let cs=choose |cs:Seq<Column>| {
         let l=logic_word(q);
@@ -757,8 +761,24 @@ pub proof fn checked_matrix(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64)
     }
 }
 
+pub open spec fn field_result(q:Question,op:GraphOp,x:u64,y:u64)->bool {
+    &&& field_domain(op,x,y) && q.op==field_kind(op)
+    &&& (q.left,q.right)==field_inputs(op,x,y)
+    &&& q.result==field_value(op,x,y)
+}
+
+pub proof fn checked_field(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64,y:u64)
+    requires arithmetic(t,k,q),field_domain(op,x,y),q.op==field_kind(op),
+        (q.left,q.right)==field_inputs(op,x,y),
+    ensures field_result(q,op,x,y),
+{
+    checked_logic(t,k,q);
+    field_columns(op,x,y);
+}
+
 pub open spec fn row_wiring(r:Row,q:Question)->bool {
     &&& shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
+    &&& field_op(r.original) ==> field_result(q,r.original,r.left,r.right)
     &&& matrix(r.original) ==> matrix_result(q,r.original,r.left)
     &&& board_op(r.original) ==> board_result(q,r.original==GraphOp::Plane,r.left,r.right)
 }
@@ -788,12 +808,14 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
     assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i]) by {
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
-        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) {
+        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) {
             parsed_row(src,src.len() as int,prior,rs,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
             assert(denotes(s,prior.take(i),rs[i]));
             if shift(rs[i].original) {
                 checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
+            } else if field_op(rs[i].original) {
+                checked_field(t,i,qs[i],rs[i].original,rs[i].left,rs[i].right);
             } else if matrix(rs[i].original) {
                 checked_matrix(t,i,qs[i],rs[i].original,rs[i].left);
             } else {
@@ -919,6 +941,10 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and two raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Zoom=>5u64,
+        GraphOp::Cell=>16u64,
+        GraphOp::Conj=>18u64,
+        GraphOp::Shadow=>20u64,
         GraphOp::Pinch=>1u64,
         GraphOp::Coherence=>2u64,
         GraphOp::Transpose=>3u64,
@@ -936,6 +962,10 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Zoom => graph::io(5,row.left,row.right,0,row.result),
+        GraphOp::Cell => graph::io(16,row.left,row.right,0,row.result),
+        GraphOp::Conj => graph::io(18,row.left,row.right,0,row.result),
+        GraphOp::Shadow => graph::io(20,row.left,row.right,0,row.result),
         GraphOp::Pinch => graph::io(1,row.left,0,0,row.result),
         GraphOp::Coherence => graph::io(2,row.left,0,0,row.result),
         GraphOp::Transpose => graph::io(3,row.left,0,0,row.result),
@@ -995,6 +1025,10 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[4]==seq![122u8,111u8,111u8,109u8]
+        &&& names[15]==seq![99u8,101u8,108u8,108u8]
+        &&& names[17]==seq![99u8,111u8,110u8,106u8]
+        &&& names[19]==seq![115u8,104u8,97u8,100u8,111u8,119u8]
         &&& names[0]==seq![112u8,105u8,110u8,99u8,104u8]
         &&& names[1]==seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8]
         &&& names[2]==seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8]
@@ -1068,7 +1102,15 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    if 1<=g.op<=3 {
+    if g.op==5 || g.op==16 || g.op==18 || g.op==20 {
+        if g.op==18 || g.op==20 {
+            assert(row.y==Operand::Literal(0) && node.refs<2);
+        }
+        assert(field_domain(row.original,g.x,g.y));
+        assert(g.out==field_value(row.original,g.x,g.y));
+        field_columns(row.original,g.x,g.y);
+        graph::field_meaning(g);
+    } else if 1<=g.op<=3 {
         assert(matrix(row.original));
         assert(row.y==Operand::Literal(0) && node.refs<2);
         assert(g.out==matrix_input(row.original,g.x) & matrix_mask(row.original));
@@ -1174,6 +1216,10 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
         &&& match g.op {
+            5 => field_result(q,GraphOp::Zoom,g.x,g.y),
+            16 => field_result(q,GraphOp::Cell,g.x,g.y),
+            18 => field_result(q,GraphOp::Conj,g.x,g.y),
+            20 => field_result(q,GraphOp::Shadow,g.x,g.y),
             1 => g.y==0 && matrix_result(q,GraphOp::Pinch,g.x),
             2 => g.y==0 && matrix_result(q,GraphOp::Coherence,g.x),
             3 => g.y==0 && matrix_result(q,GraphOp::Transpose,g.x),
@@ -1270,7 +1316,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary dd469e92b04eb698f82843814b54afebc1a446c4849646a8a646f575bf329731 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 32d62919b76a99455180d2e54c75cc1791098a3ccb1b6e0e9f6b6c863e5781d5 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1288,6 +1334,10 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Zoom => 5,
+            GraphOp::Cell => 16,
+            GraphOp::Conj => 18,
+            GraphOp::Shadow => 20,
             GraphOp::Pinch => 1,
             GraphOp::Coherence => 2,
             GraphOp::Transpose => 3,
@@ -1319,6 +1369,10 @@ pub fn verify(
     };
     if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[4] = &[b'z', b'o', b'o', b'm'];
+        names[15] = &[b'c', b'e', b'l', b'l'];
+        names[17] = &[b'c', b'o', b'n', b'j'];
+        names[19] = &[b's', b'h', b'a', b'd', b'o', b'w'];
         names[0] = &[b'p', b'i', b'n', b'c', b'h'];
         names[1] = &[b'c', b'o', b'h', b'e', b'r', b'e', b'n', b'c', b'e'];
         names[2] = &[b't', b'r', b'a', b'n', b's', b'p', b'o', b's', b'e'];
@@ -1343,6 +1397,10 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[4],seq![122u8,111u8,111u8,109u8]));
+            assert(ext_equal(table[15],seq![99u8,101u8,108u8,108u8]));
+            assert(ext_equal(table[17],seq![99u8,111u8,110u8,106u8]));
+            assert(ext_equal(table[19],seq![115u8,104u8,97u8,100u8,111u8,119u8]));
             assert(ext_equal(table[0],seq![112u8,105u8,110u8,99u8,104u8]));
             assert(ext_equal(table[1],seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8]));
             assert(ext_equal(table[2],seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8]));

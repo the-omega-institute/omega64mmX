@@ -128,7 +128,7 @@ Rust 须退出 1 并报告 MMB 表达式不匹配，标准 C 须退出 255 并�
 
 ## 三种算术指令的联合核验
 
-接收者独立指定原始程序与[候选创世规格](https://github.com/the-omega-institute/omega64mm0/commit/d3a424595574eda50ce776bdfe8d350abb42733c)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`、`meet`、`and`、`or`、`xor`、`shl`、`shr`、`plane`、`no11`、`pinch`、`coherence`、`transpose`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
+接收者独立指定原始程序与[候选创世规格](https://github.com/the-omega-institute/omega64mm0/commit/d3a424595574eda50ce776bdfe8d350abb42733c)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`、`meet`、`and`、`or`、`xor`、`shl`、`shr`、`plane`、`no11`、`pinch`、`coherence`、`transpose`、`zoom`、`cell`、`conj`、`shadow`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
 
 ```sh
 target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
@@ -141,6 +141,17 @@ Verus 在接收端证明配对判决的充要条件。`verify.sh` 从同一条 C
 同一构建的参考检查也核对 16 个组合运算名和 12 个位运算定义。`meet` 和 `and` 共用按位与表，题名分别保留指令号 21 和 25。位运算的两条定理共享正文，每列用两个输入位选定义，两个结果槽恰有一个 `ok`。在参考检查通过的前提下，`logic_from_checked` 从已验的 sound 定理推出整个字的位运算结果。
 
 对于算术行，在同一前提下，`from_joined` 证明每条 sound 正文与原题指定的内核请求一致，再以实际通过的目标和证明调用 `from_checked`。结果字和 65 个进位或借位标志都等于内核给出的唯一值。取负按零减去操作数处理。联合断言在接收函数的返回处验证。
+
+接收端根据原始操作数重建每列的两路输入，分别对照 witness 和 sound。引用的前行结果须符合表内类型，未使用的槽须写字面零。
+
+| 操作 | 数值限制和引用类型 | 列运算和两路输入 |
+| --- | --- | --- |
+| 5 zoom | `x` 为 Slots，`y` 为小于 64 的 Word | `(x & 0xf000000000000000) \| ((x & 0x003fffffffffffff) << 6)` 与 `0x8000000000000000 \| y` 异或 |
+| 16 cell | 两个 Word 均小于 8 | `x \| (x << 3)` 与 `y << 3` 异或 |
+| 18 conj | `x` 为小于 64 的 Cell | `x` 与 `x >> 3` 异或 |
+| 20 shadow | `x` 为 Slots | `x` 与 `0x0e38e38e38e38e38` 按位与 |
+
+`zoom` 丢弃第 54 至 59 位。定理名与 Rust 调用仍绑定包含这些位的原始操作数。
 
 矩阵操作按行存放 8×8 位板。第一槽接受矩阵字面量或前行 `Matrix` 类型的引用，另两槽必须写字面零。即使数值相同，普通 `Word` 或 `plane` 产生的 `Board` 引用也会在类型检查时被拒绝。题名通过 `ref` 分隔一位或两位的操作号。
 
@@ -179,7 +190,7 @@ target/release/omega64mmx-question --verify-rust RECEIVER_GENESIS.mm0 RECEIVER_S
 
 接收端只解析一次源码。对任一合法解析，`rust_bound` 要求逐行保留操作码、两槽的原始值或引用编号、两个引用标记和第三槽的字面零。`check_program` 的合约保证前缀和全部调用字节一直匹配到文件末尾，且调用序列解码唯一。即使某行的值为零，对该行的引用与字面零仍可区分。`parsed_row` 确定每行之前的结果，`args_match` 证明解码出的调用从这些结果读取正确的实参。取负的唯一输入对应减法右槽。接收器在成功返回处核对联合断言。
 
-对于上述十四条指令，`exact_execution` 从原始操作数和对应的算术或位运算等式推出每行的执行条件。语言库的 `checked_trace` 和 `graph_equivalence` 证明预期序列是一条完整轨迹，任意完整正常返回的轨迹也逐行给出同一组实参和结果。截短的前缀不能充当完整轨迹。在同一构建的创世参考检查通过的前提下，`paired_execution` 把所有完整轨迹逐行对应到同一份已验目标布局，核对运算、实参位置和结果字。这项证明覆盖直线程序的语句语义，有序规则、自然停机和欧氏时钟另行验收。
+对于上述十八条指令，`exact_execution` 从原始操作数和对应的算术或位运算等式推出每行的执行条件。语言库的 `checked_trace` 和 `graph_equivalence` 证明预期序列是一条完整轨迹，任意完整正常返回的轨迹也逐行给出同一组实参和结果。截短的前缀不能充当完整轨迹。在同一构建的创世参考检查通过的前提下，`paired_execution` 把所有完整轨迹逐行对应到同一份已验目标布局，核对运算、实参位置和结果字。这项证明覆盖直线程序的语句语义，有序规则、自然停机和欧氏时钟另行验收。
 
 接收器核对文件时没有执行待验代码，Rust 编译器、实际打印和运行时的完整执行语义仍待验证。
 
