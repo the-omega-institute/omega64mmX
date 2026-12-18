@@ -913,3 +913,24 @@ fn both_remainder_conventions_cover_exact_division_and_word_limits() {
         assert!(parse(format!("plus 0 0 0\n{op} $0 1 0").as_bytes()).is_err());
     }
 }
+
+#[test]
+fn partial_products_wrap_and_ticks_include_the_last_step() {
+    use omega64mmx_core::arithmetic_source::parse;
+    let words = [0, 1, 3, 0xffffffff, 1 << 32, 1u64 << 63, u64::MAX];
+    for x in words {
+        for y in words {
+            let src = format!("times {x} {y} 0");
+            assert_eq!(parse(src.as_bytes()).unwrap()[0].result, (x as u128 * y as u128) as u64);
+        }
+    }
+    for (x, y, expected) in [(0, 5, 1), (64, 8, 1), (13, 8, 5), (8, 13, 6),
+        (7540113804746346429u64, 12200160415121876738u64, 92)] {
+        let src = format!("tick {x} {y} 0");
+        assert_eq!(parse(src.as_bytes()).unwrap()[0].result, expected);
+    }
+    for src in ["tick 7 0 0", "plus 0 0 0\ntick 1 $0 0", "tick 2 1 1",
+        "times 1 0 1", "plus 0 0 0\ntimes 1 1 $0", "plus 0 0 0\ntick 1 1 $0"] {
+        assert!(parse(src.as_bytes()).is_err(), "{src}");
+    }
+}

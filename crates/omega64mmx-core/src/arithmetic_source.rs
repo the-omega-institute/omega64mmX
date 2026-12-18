@@ -150,6 +150,7 @@ pub enum Problem {
     PlaneDomain,
     No11Padding,
     MatrixPadding,
+    TickDomain,
     DivisionDomain,
     CountDomain,
     FieldDomain,
@@ -177,6 +178,8 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Tick=>seq![116u8,105u8,99u8,107u8],
+        GraphOp::Times=>seq![116u8,105u8,109u8,101u8,115u8],
         GraphOp::Quot=>seq![113u8,117u8,111u8,116u8],
         GraphOp::Rem=>seq![114u8,101u8,109u8],
         GraphOp::Div=>seq![100u8,105u8,118u8],
@@ -282,6 +285,10 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Shl
     } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
         GraphOp::Shr
+    } else if crate::mismatch(b, &[b't', b'i', b'c', b'k']).is_none() {
+        GraphOp::Tick
+    } else if crate::mismatch(b, &[b't', b'i', b'm', b'e', b's']).is_none() {
+        GraphOp::Times
     } else if crate::mismatch(b, &[b'q', b'u', b'o', b't']).is_none() {
         GraphOp::Quot
     } else if crate::mismatch(b, &[b'r', b'e', b'm']).is_none() {
@@ -321,6 +328,7 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     let (y, k) = argument(s, j, 2, row)?;
     let Some(v) = evaluate(op, x, y, prior) else {
         return Err(match op {
+            GraphOp::Tick => Problem::TickDomain,
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => Problem::DivisionDomain,
             GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => Problem::CountDomain,
             GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow => Problem::FieldDomain,
@@ -344,6 +352,8 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     proof! {
         assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Tick=>assert(ext_equal(b@,seq![116u8,105u8,99u8,107u8])),
+            GraphOp::Times=>assert(ext_equal(b@,seq![116u8,105u8,109u8,101u8,115u8])),
             GraphOp::Quot=>assert(ext_equal(b@,seq![113u8,117u8,111u8,116u8])),
             GraphOp::Rem=>assert(ext_equal(b@,seq![114u8,101u8,109u8])),
             GraphOp::Div=>assert(ext_equal(b@,seq![100u8,105u8,118u8])),
@@ -507,6 +517,10 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
         let left=r.original==GraphOp::Shl;
         let d=r.right as u32;
         q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else if r.original==GraphOp::Times {
+        (q.left,q.right)==product_inputs(r.left,r.right)
+    } else if r.original==GraphOp::Tick && r.right>0 {
+        (q.left,q.right)==tick_inputs(r.left,r.right)
     } else if divides(r.original,r.left,r.right) {
         (q.left,q.right)==division_inputs(r.original,r.left,r.right)
     } else if count_op(r.original) {
@@ -790,6 +804,8 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     while i < rs.len() {
         let row = &rs[i];
         let (left, right) = match row.original {
+            GraphOp::Times => product_parts(row.left, row.right),
+            GraphOp::Tick if row.right != 0 => tick_parts(row.left, row.right),
             GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => {
                 if row.right != 0 && (row.left != 0 || matches!(row.original, GraphOp::Div | GraphOp::Mod)) {
                     division_parts(row.original, row.left, row.right)
