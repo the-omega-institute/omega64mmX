@@ -265,7 +265,8 @@ Explicitly select graph mode with the receiver's original source file.
 target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0
 ```
 
-Graph mode accepts 1 through 4,096 rows of `plus`, `minus` and `neg`.
+Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
+`and`, `or` and `xor`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -275,15 +276,16 @@ The receiver computes each row independently from the source and resolves
 references using the earlier rows it computed. It preserves each raw slot
 and its reference bit in the required
 `row{row}op{opcode}ref{mask}x{x}y{y}z{z}_{witness|sound}` theorem name.
-Each row's witness precedes its sound theorem. The opcodes are 22, 24 and 32
-for plus, minus and neg. Neg keeps the original `x,0,0` slots in the name and
+Each row's witness precedes its sound theorem. `plus`, `minus` and `neg` use
+22, 24 and 32. `meet`, `and`, `or` and `xor` use 21, 25, 26 and 27.
+`meet` and `and` share the bit table and have distinct names. Neg keeps the original `x,0,0` slots in the name and
 uses `0 - x` in the arithmetic columns. The bit mask uses bit 0 for the first
 slot and numbers both rows and references from zero.
 
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For these three operations, the third slot must be literal zero. Given that
+For all seven operations, the third slot must be literal zero. Given that
 slot, the row number and the two remaining operands, `graph_name` writes
 the exact decimal fields and reference mask. Verus proves that equal names
 imply equal row numbers, operations and both original operands, including
@@ -308,9 +310,11 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 ```
 
 Use the independently selected source and the genesis of the
-[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/762c1a857f6ede97ba48b1eb6613197c3ebff53b).
+[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/d3a424595574eda50ce776bdfe8d350abb42733c).
 The two earlier modes only compare the question. This mode also requires
-the compiled MMB (up to 32 MiB). The CLI reads the target once.
+the compiled MMB (up to 32 MiB). Both proof modes run `graph_views` on
+the source slots. For example, `meet $0 0 0` rejects a reference to a
+`plus` output even if its value is zero. The CLI reads the target once.
 [The adapter](crates/omega64mmx-cli/src/joint.rs) passes that slice to both
 checks. Only the receiver sees the program. The pure checker sees genesis,
 target and proof. Exit 0 requires both to succeed and the proof to have
@@ -329,15 +333,19 @@ For every valid parse of those source bytes, one sequence of strictly
 increasing offsets partitions the target after genesis into consecutive
 witness and sound pairs, all the way to EOF. Each pair uses the same
 64 columns. The receiver's bit shifts agree with the kernel's successive
-division by two. The 65 flags start at zero and connect each column to
+division by two. For arithmetic, the 65 flags start at zero and connect each column to
 the next. The input and output slots satisfy the kernel's column equations.
 The receiver also proves the spelling and delimiter conditions for
 both declarations. Starting after the 126 definitions in genesis, each
 ordered pair identifies the actual theorem names and restored conclusions
 in the kernel's accepted layout. The final suffix is empty.
 
-The reference check also verifies the 16 combined operation names.
-Given its success on this build, `from_joined` proves that each sound row
+The reference check also verifies the 16 combined arithmetic names and
+12 bitwise definitions. For bitwise rows both theorems use the same board.
+Each operand bit pair selects a definition with two complementary slots.
+`logic_from_checked` establishes the whole 64-bit result from the checked
+sound theorem. For arithmetic, given reference success on this build,
+`from_joined` proves that each sound row
 spells the kernel's request for that source row. It calls `from_checked`
 on the accepted target and proof. The 64-bit result and all 65 carry or
 borrow flags equal the kernel's canonical word. This includes negation as
@@ -365,9 +373,9 @@ of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the three supported arithmetic operations, `exact_execution` derives
-each row guard and a full trace from the parsed operands and wrapping
-equations. The language library's `checked_trace` and `graph_equivalence`
+For the seven supported operations, `exact_execution` derives each row
+guard and a full trace from the parsed operands and the corresponding
+arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run
 has those arguments and results in order. A truncated prefix cannot be
 a full run. With the same-build reference premise, `paired_execution`

@@ -561,10 +561,13 @@ fn carry_and_borrow_columns_cover_every_bit() {
     let operands = [0, 1, 2, 8, 56, 64, 1 << 63, 0x5555_aaaa_5555_aaaa, u64::MAX];
     for left in operands {
         for right in operands {
-            for op in [Operation::Add, Operation::Sub] {
+            for op in [Operation::Add, Operation::Sub, Operation::And, Operation::Or, Operation::Xor] {
                 let (word, final_flag) = match op {
                     Operation::Add => left.overflowing_add(right),
                     Operation::Sub => left.overflowing_sub(right),
+                    Operation::And => (left & right, false),
+                    Operation::Or => (left | right, false),
+                    Operation::Xor => (left ^ right, false),
                 };
                 let trace = columns(op, left, right, word).unwrap();
                 assert_eq!(trace.len(), 64);
@@ -577,6 +580,9 @@ fn carry_and_borrow_columns_cover_every_bit() {
                     let total = match op {
                         Operation::Add => a + b + c,
                         Operation::Sub => a - b - c,
+                        Operation::And => a & b,
+                        Operation::Or => a | b,
+                        Operation::Xor => a ^ b,
                     };
                     let result = total.rem_euclid(2) != 0;
                     let outgoing = !(0..2).contains(&total);
@@ -669,5 +675,42 @@ fn theorem_count_requires_exactly_two_per_bounded_row() {
     assert!(paired(4096, 8192));
     for (rows, count) in [(0, 0), (2, 3), (2, 5), (4097, 8194), (usize::MAX, 0)] {
         assert!(!paired(rows, count));
+    }
+}
+
+#[test]
+fn bitwise_rows_bind_both_theorems_and_exact_references() {
+    use omega64mmx_core::arithmetic_source::check_graph;
+    let source = "meet 3 6 0\nand $0 6 0\nor $1 5 0\nxor $2 $0 0";
+    let mut target = String::from("fixed\n");
+    for (name, family, x, y, result) in [
+        ("row0op21ref0x3y6z0", "meet", 3u64, 6u64, 2u64),
+        ("row1op25ref1x0y6z0", "meet", 2, 6, 2),
+        ("row2op26ref1x1y5z0", "union", 2, 5, 7),
+        ("row3op27ref3x2y0z0", "xor", 7, 2, 5),
+    ] {
+        let mut cells = String::new();
+        for i in 0..64 {
+            let slots = if result >> i & 1 == 0 { "ok bad" } else { "bad ok" };
+            cells.push_str(&format!(" ( {family}{}{} {slots} )", x >> i & 1, y >> i & 1));
+        }
+        let premise = " ok".repeat(64);
+        for suffix in ["witness", "sound"] {
+            target.push_str(&format!("theorem {name}_{suffix}: $ board{premise} $ > $ board{cells} $;\n"));
+        }
+    }
+    let check = |s: &str, t: &str| check_graph(b"fixed\n", s.as_bytes(), t.as_bytes());
+    assert_eq!(check(source, &target).unwrap(), 4);
+    for changed in [source.replace("meet", "and"), source.replace("$2 $0", "$2 $1"),
+                    source.replace("or $1", "or 2"), source.replace("3 6 0", "3 6 1")] {
+        assert!(check(&changed, &target).is_err());
+    }
+    for cells in ["meet10 ok bad", "union10 bad ok", "xor00 ok bad"] {
+        assert!(target.contains(cells));
+        for (index, _) in target.match_indices(cells) {
+            let mut bad = target.clone();
+            bad.replace_range(index..index + cells.len(), &cells.replace("bad", "ok"));
+            assert!(check(source, &bad).is_err());
+        }
     }
 }

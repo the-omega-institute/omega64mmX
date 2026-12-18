@@ -1,4 +1,4 @@
-//! Receiver-side addition and subtraction columns, in increasing bit order.
+//! Receiver-side arithmetic and bitwise columns, in increasing bit order.
 
 use alloc::vec::Vec;
 #[cfg(verus_keep_ghost)]
@@ -8,6 +8,9 @@ use vstd::prelude::*;
 pub enum Operation {
     Add,
     Sub,
+    And,
+    Or,
+    Xor,
 }
 
 #[derive(Clone, Copy)]
@@ -20,15 +23,14 @@ pub struct Column {
 }
 
 impl Column {
-    /// The slot selected by the claimed result bit and, for the sound
-    /// theorem, by the outgoing carry or borrow.
+    /// Only arithmetic sound theorems also encode the carry or borrow.
     #[cfg_attr(verus_keep_ghost, verus_spec(slot =>
-        ensures slot == if witness { self.result as int }
+        ensures slot == if two_slots { self.result as int }
             else { 2 * (self.result as int) + (self.outgoing as int) },
-            slot < if witness { 2usize } else { 4usize },
+            slot < if two_slots { 2usize } else { 4usize },
     ))]
-    pub fn selected_slot(&self, witness: bool) -> usize {
-        if witness {
+    pub fn selected_slot(&self, two_slots: bool) -> usize {
+        if two_slots {
             self.result as usize
         } else {
             2 * (self.result as usize) + (self.outgoing as usize)
@@ -43,8 +45,15 @@ pub open spec fn bit_at(word: u64, index: usize) -> bool {
     (word >> index) & 1 == 1
 }
 
+pub open spec fn logical(op: Operation) -> bool {
+    op != Operation::Add && op != Operation::Sub
+}
+
 pub open spec fn value(left: bool, right: bool, incoming: bool, op: Operation) -> int {
     match op {
+        Operation::And => (left && right) as int,
+        Operation::Or => (left || right) as int,
+        Operation::Xor => (left != right) as int,
         Operation::Add => (left as int) + (right as int) + (incoming as int),
         Operation::Sub => (left as int) - (right as int) - (incoming as int),
     }
@@ -52,7 +61,7 @@ pub open spec fn value(left: bool, right: bool, incoming: bool, op: Operation) -
 
 pub open spec fn equation(c: Column, op: Operation) -> bool {
     value(c.left, c.right, c.incoming, op) == match op {
-        Operation::Add => (c.result as int) + 2 * (c.outgoing as int),
+        Operation::Add | Operation::And | Operation::Or | Operation::Xor => (c.result as int) + 2 * (c.outgoing as int),
         Operation::Sub => (c.result as int) - 2 * (c.outgoing as int),
     }
 }
@@ -74,8 +83,14 @@ pub open spec fn connected(
     ensures c.left == left, c.right == right, c.incoming == incoming, equation(c, op),
 ))]
 fn column(op: Operation, left: bool, right: bool, incoming: bool) -> Column {
-    let result = left ^ right ^ incoming;
+    let result = match op {
+        Operation::And => left && right,
+        Operation::Or => left || right,
+        Operation::Xor => left ^ right,
+        Operation::Add | Operation::Sub => left ^ right ^ incoming,
+    };
     let outgoing = match op {
+        Operation::And | Operation::Or | Operation::Xor => false,
         Operation::Add => (left && right) || ((left || right) && incoming),
         Operation::Sub => (!left && (right || incoming)) || (right && incoming),
     };
@@ -164,6 +179,10 @@ pub enum GraphOp {
     Plus,
     Minus,
     Neg,
+    Meet,
+    And,
+    Or,
+    Xor,
 }
 
 pub struct Evaluated {
@@ -188,6 +207,9 @@ pub open spec fn graph_value(
 ) -> Option<(Operation, u64, u64)> {
     match (operand_value(x, prior), operand_value(y, prior)) {
         (Some(x_value), Some(y_value)) => match op {
+            GraphOp::Meet | GraphOp::And => Some((Operation::And, x_value, y_value)),
+            GraphOp::Or => Some((Operation::Or, x_value, y_value)),
+            GraphOp::Xor => Some((Operation::Xor, x_value, y_value)),
             GraphOp::Plus => Some((Operation::Add, x_value, y_value)),
             GraphOp::Minus => Some((Operation::Sub, x_value, y_value)),
             GraphOp::Neg => if matches!(y, Operand::Literal(0)) {
@@ -220,6 +242,9 @@ fn resolve(operand: Operand, prior: &[u64]) -> Option<u64> {
             let value = out.unwrap();
             &&& graph_value(op, x, y, prior@) == Some((value.operation, value.left, value.right))
             &&& value.result as int == match value.operation {
+                Operation::And => (value.left & value.right) as int,
+                Operation::Or => (value.left | value.right) as int,
+                Operation::Xor => (value.left ^ value.right) as int,
                 Operation::Add => (value.left as int + value.right as int) % 0x10000000000000000int,
                 Operation::Sub => (value.left as int - value.right as int) % 0x10000000000000000int,
             }
@@ -229,12 +254,18 @@ pub fn evaluate(op: GraphOp, x: Operand, y: Operand, prior: &[u64]) -> Option<Ev
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Meet | GraphOp::And => (Operation::And, x_value, y_value),
+        GraphOp::Or => (Operation::Or, x_value, y_value),
+        GraphOp::Xor => (Operation::Xor, x_value, y_value),
         GraphOp::Plus => (Operation::Add, x_value, y_value),
         GraphOp::Minus => (Operation::Sub, x_value, y_value),
         GraphOp::Neg if matches!(y, Operand::Literal(0)) => (Operation::Sub, 0, x_value),
         GraphOp::Neg => return None,
     };
     let result = match operation {
+        Operation::And => left & right,
+        Operation::Or => left | right,
+        Operation::Xor => left ^ right,
         Operation::Add => left.wrapping_add(right),
         Operation::Sub => left.wrapping_sub(right),
     };
@@ -289,7 +320,10 @@ pub open spec fn header(name: Seq<u8>, witness: bool) -> Seq<u8> {
 }
 
 pub open spec fn family(op: Operation, witness: bool) -> Seq<u8> {
-    if witness { seq![115u8,117u8,109u8] }
+    if op == Operation::And { seq![109u8,101u8,101u8,116u8] }
+    else if op == Operation::Or { seq![117u8,110u8,105u8,111u8,110u8] }
+    else if op == Operation::Xor { seq![120u8,111u8,114u8] }
+    else if witness { seq![115u8,117u8,109u8] }
     else if op == Operation::Add { seq![97u8,100u8,100u8] }
     else { seq![115u8,117u8,98u8] }
 }
@@ -298,11 +332,16 @@ pub open spec fn slot(chosen: bool) -> Seq<u8> {
     if chosen { OK@ } else { BAD@ }
 }
 
+pub open spec fn cell_digits(c: Column, op: Operation) -> Seq<u8> {
+    let pair = seq![(48+c.left as int) as u8,(48+c.right as int) as u8];
+    if logical(op) { pair } else { pair + seq![(48+c.incoming as int) as u8] }
+}
+
 pub open spec fn cell(c: Column, op: Operation, witness: bool) -> Seq<u8> {
-    let digits = seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    let digits = cell_digits(c,op);
     let r = c.result;
     let f = c.outgoing;
-    let args = if witness { slot(!r) + slot(r) } else {
+    let args = if witness || logical(op) { slot(!r) + slot(r) } else {
         slot(!r && !f) + slot(!r && f) + slot(r && !f) + slot(r && f)
     };
     seq![32u8,40u8,32u8] + family(op,witness) + digits + args + seq![32u8,41u8]
@@ -320,36 +359,47 @@ pub open spec fn line(name: Seq<u8>, cs: Seq<Column>, op: Operation, w: bool) ->
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(binary =>
+    ensures binary == logical(op),
+        final(out)@ == old(out)@ + family(op,witness) + cell_digits(c,op),
+))]
+fn emit_operator(out: &mut Vec<u8>, c: Column, op: Operation, witness: bool) -> bool {
+    let binary = match op {
+        Operation::And => { out.extend_from_slice(&[b'm', b'e', b'e', b't']); true }
+        Operation::Or => { out.extend_from_slice(&[b'u', b'n', b'i', b'o', b'n']); true }
+        Operation::Xor => { out.extend_from_slice(&[b'x', b'o', b'r']); true }
+        _ if witness => { out.extend_from_slice(&[b's', b'u', b'm']); false }
+        Operation::Add => { out.extend_from_slice(&[b'a', b'd', b'd']); false }
+        Operation::Sub => { out.extend_from_slice(&[b's', b'u', b'b']); false }
+    };
+    out.extend_from_slice(&[b'0' + c.left as u8, b'0' + c.right as u8]);
+    if !binary {
+        out.push(b'0' + c.incoming as u8);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ext_equal(out@,old(out)@ + family(op,witness) + cell_digits(c,op))); }
+    binary
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures final(out)@ == old(out)@ + cell(c,op,witness),
 ))]
 fn emit_cell(out: &mut Vec<u8>, c: Column, op: Operation, witness: bool) {
     out.extend_from_slice(&[b' ', b'(', b' ']);
-    if witness {
-        out.extend_from_slice(&[b's', b'u', b'm']);
-    } else {
-        match op {
-            Operation::Add => out.extend_from_slice(&[b'a', b'd', b'd']),
-            Operation::Sub => out.extend_from_slice(&[b's', b'u', b'b']),
-        }
-    }
-    out.extend_from_slice(&[
-        b'0' + c.left as u8,
-        b'0' + c.right as u8,
-        b'0' + c.incoming as u8,
-    ]);
-    let selected = c.selected_slot(witness);
+    let binary = emit_operator(out, c, op, witness);
+    let short = witness || binary;
+    let selected = c.selected_slot(short);
     emit_slot(out, selected == 0);
     emit_slot(out, selected == 1);
-    if !witness {
+    if !short {
         emit_slot(out, selected == 2);
         emit_slot(out, selected == 3);
     }
     out.extend_from_slice(&[b' ', b')']);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert((selected==0)==(!c.result && (witness || !c.outgoing)));
-        assert((selected==1)==(if witness {c.result} else {!c.result && c.outgoing}));
+        assert((selected==0)==(!c.result && (short || !c.outgoing)));
+        assert((selected==1)==(if short {c.result} else {!c.result && c.outgoing}));
         assert(ext_equal(out@,old(out)@+cell(c,op,witness)));
     }
 }
@@ -671,6 +721,10 @@ pub open spec fn mask(x:Operand,y:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Meet=>seq![50u8,49u8],
+        GraphOp::And=>seq![50u8,53u8],
+        GraphOp::Or=>seq![50u8,54u8],
+        GraphOp::Xor=>seq![50u8,55u8],
         GraphOp::Plus=>seq![50u8,50u8],
         GraphOp::Minus=>seq![50u8,52u8],
         GraphOp::Neg=>seq![51u8,50u8],
@@ -803,6 +857,10 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Meet => out.extend_from_slice(&[b'2', b'1']),
+        GraphOp::And => out.extend_from_slice(&[b'2', b'5']),
+        GraphOp::Or => out.extend_from_slice(&[b'2', b'6']),
+        GraphOp::Xor => out.extend_from_slice(&[b'2', b'7']),
         GraphOp::Plus => out.extend_from_slice(&[b'2', b'2']),
         GraphOp::Minus => out.extend_from_slice(&[b'2', b'4']),
         GraphOp::Neg => out.extend_from_slice(&[b'3', b'2']),

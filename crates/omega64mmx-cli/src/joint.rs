@@ -21,6 +21,7 @@ pub enum Failure {
     Proof(&'static str),
     Count,
     Rust(render::ProgramError),
+    Layout(omega64lang_core::business_graph::ViewError),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -29,7 +30,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use omega64mm0_core::{columns as kernel, file, reference, text};
 #[cfg(verus_keep_ghost)]
-use omega64mmx_core::arithmetic_question::{statement_tokens,valid_name,slot,cell,family,board,premise,WITNESS,SOUND};
+use omega64mmx_core::arithmetic_question::{statement_tokens,valid_name,slot,cell,family,logical,cell_digits,board,premise,WITNESS,SOUND};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{bit_at, bound_pair, connected, line, through, Column, Operation, Question};
 
@@ -71,7 +72,7 @@ proof fn column_slots(cs: Seq<Column>, x: u64, y: u64, z: u64, op: Operation, i:
         &&& kernel::links(r)
         &&& kernel::inputs(r,i) == 4*(cs[i].left as int) + 2*(cs[i].right as int) + (cs[i].incoming as int)
         &&& kernel::outputs(r,i) == 2*(cs[i].result as int) + (cs[i].outgoing as int)
-        &&& kernel::equation(r,i)
+        &&& !logical(op) ==> kernel::equation(r,i)
     }),
 {
     let r = word(cs,x,y,z,op);
@@ -88,7 +89,7 @@ pub open spec fn aligned(cs: Seq<Column>, q: Question, i: int) -> bool {
     &&& connected(cs,q.left,q.right,q.result,q.op,i)
     &&& kernel::inputs(r,i) == 4*(cs[i].left as int) + 2*(cs[i].right as int) + (cs[i].incoming as int)
     &&& kernel::outputs(r,i) == 2*(cs[i].result as int) + (cs[i].outgoing as int)
-    &&& kernel::equation(r,i)
+    &&& !logical(q.op) ==> kernel::equation(r,i)
 }
 
 // One boundary vector covers the exact suffix after genesis. Each row uses
@@ -204,9 +205,15 @@ proof fn clean_cell(c: Column, op: Operation, w: bool)
 {
     let a=seq![32u8,40u8,32u8];
     let f=family(op,w);
-    let d=seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    let d=cell_digits(c,op);
     let tail=seq![32u8,41u8];
-    assert forall |i:int| 0<=i<3 implies #[trigger] f[i]!=36 && d[i]!=36 && a[i]!=36 by {
+    assert forall |i:int| 0<=i<f.len() implies #[trigger] f[i]!=36 by {
+        if i==0 {} else if i==1 {} else if i==2 {} else if i==3 {} else {assert(i==4);}
+    }
+    assert forall |i:int| 0<=i<d.len() implies #[trigger] d[i]!=36 by {
+        if i==0 {} else if i==1 {} else {assert(i==2);}
+    }
+    assert forall |i:int| 0<=i<3 implies #[trigger] a[i]!=36 by {
         if i==0 {} else if i==1 {} else {assert(i==2);}
     }
     assert forall |i:int| 0<=i<2 implies #[trigger] tail[i]!=36 by {
@@ -216,7 +223,7 @@ proof fn clean_cell(c: Column, op: Operation, w: bool)
     append_clean(a+f,d);
     let r=c.result;
     let b=c.outgoing;
-    if w {
+    if w || logical(op) {
         clean_slot(!r);
         clean_slot(r);
         append_clean(slot(!r),slot(r));
@@ -451,20 +458,20 @@ proof fn args_at(t:text::Expected,r:kernel::Word,c:Column,i:int,tail:Seq<u8>)
 }
 
 proof fn column_name(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
-    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+    requires !logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<=i<64,cs.len()==64,aligned(cs,q,i),
     ensures ({
         let r=word(cs,q.left,q.right,q.result,q.op);
         let c=cs[i];
         let id=kernel::pair_id(kernel::inputs(r,i),r.sub);
-        t.names@[id].0@==family(q.op,false)
-            +seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8]
+        t.names@[id].0@==family(q.op,false)+cell_digits(c,q.op)
     }),
 {
     let c=cs[i];
     let r=word(cs,q.left,q.right,q.result,q.op);
     let k=kernel::inputs(r,i);
     let d=seq![(48+c.left as int) as u8,(48+c.right as int) as u8,(48+c.incoming as int) as u8];
+    assert(ext_equal(d,cell_digits(c,q.op)));
     reference::selected_name(t,k,r.sub);
     assert(reference::operation_name(k,r.sub)==family(q.op,false)+d);
     let id=kernel::pair_id(k,r.sub);
@@ -472,7 +479,7 @@ proof fn column_name(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
 }
 
 proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
-    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+    requires !logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<=i<64,cs.len()==64,aligned(cs,q,i),
     ensures ({
         let r=word(cs,q.left,q.right,q.result,q.op);
@@ -497,7 +504,7 @@ proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
 }
 
 proof fn whole_board(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
-    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+    requires !logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<=i<=64,cs.len()==64,forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j),
     ensures ({
         let r=word(cs,q.left,q.right,q.result,q.op);
@@ -518,6 +525,102 @@ proof fn whole_board(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
     }
 }
 
+pub open spec fn logic_word(q:Question)->kernel::LogicWord {
+    kernel::LogicWord {
+        base: if q.op==Operation::And {5int} else if q.op==Operation::Or {9int} else {13int},
+        x:q.left,y:q.right,value:q.result,
+    }
+}
+
+proof fn bit_label(x:u64,i:usize)
+    requires i<64,
+    ensures ((x>>i)&1) as int==bit_at(x,i) as int,
+{
+    let a=x>>i;
+    assert((a&1u64)<=1u64) by(bit_vector);
+}
+
+proof fn logic_column_name(t:text::Expected,q:Question,c:Column,i:usize,w:bool)
+    requires logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        i<64,c.left==bit_at(q.left,i),c.right==bit_at(q.right,i),
+    ensures t.names@[kernel::logic_id(logic_word(q).base,q.left,q.right,i)].0@
+        ==family(q.op,w)+cell_digits(c,q.op),
+{
+    bit_label(q.left,i);
+    bit_label(q.right,i);
+    let r=logic_word(q);
+    let id=kernel::logic_id(r.base,r.x,r.y,i);
+    assert(id==r.base+2*(c.left as int)+(c.right as int));
+    reference::selected_logic(t,id);
+    assert((id-5)%4==2*(c.left as int)+(c.right as int));
+    assert(reference::logic_name(id)==family(q.op,w)+cell_digits(c,q.op));
+}
+
+proof fn logic_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int,w:bool)
+    requires logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<64,cs.len()==64,aligned(cs,q,i),
+    ensures ({
+        let r=logic_word(q);
+        seq![32u8]+kernel::logic_cells(t,r,i)
+          ==cell(cs[i],q.op,w)+(seq![32u8]+kernel::logic_cells(t,r,i+1))
+    }),
+{
+    let c=cs[i];
+    let r=logic_word(q);
+    let id=kernel::logic_id(r.base,r.x,r.y,i as usize);
+    logic_column_name(t,q,c,i as usize,w);
+    bit_label(q.result,i as usize);
+    let tail=kernel::logic_cells(t,r,i+1);
+    let p=c.result as int;
+    let head=seq![40u8,32u8]+t.names@[id].0@;
+    let args=slot(!c.result)+slot(c.result);
+    statement_tokens();
+    text::primitive_names(t);
+    assert(ext_equal(seq![32u8]+kernel::logic_args(t,p,tail),args+(seq![32u8,41u8,32u8]+tail)));
+    assert(kernel::logic_cells(t,r,i)==head+seq![32u8]+kernel::logic_args(t,p,tail));
+    assert(ext_equal(kernel::logic_cells(t,r,i),head+(seq![32u8]+kernel::logic_args(t,p,tail))));
+    assert(ext_equal(cell(c,q.op,w),seq![32u8]+head+args+seq![32u8,41u8]));
+    assert(ext_equal(seq![32u8]+kernel::logic_cells(t,r,i),cell(c,q.op,w)+(seq![32u8]+tail)));
+}
+
+proof fn logic_board(t:text::Expected,cs:Seq<Column>,q:Question,i:int,w:bool)
+    requires logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<=64,cs.len()==64,forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j),
+    ensures ({
+        let r=logic_word(q);
+        board(cs,q.op,w,i)+(seq![32u8]+kernel::logic_cells(t,r,i))
+            ==board(cs,q.op,w,64)+seq![32u8,41u8]
+    }),
+    decreases 64-i,
+{
+    let r=logic_word(q);
+    if i==64 {
+        assert(kernel::logic_cells(t,r,i)==seq![41u8]);
+        assert(ext_equal(seq![32u8]+seq![41u8],seq![32u8,41u8]));
+    } else {
+        logic_cell(t,cs,q,i,w);
+        logic_board(t,cs,q,i+1,w);
+        assert(ext_equal(board(cs,q.op,w,i)+(seq![32u8]+kernel::logic_cells(t,r,i)),
+            board(cs,q.op,w,i+1)+(seq![32u8]+kernel::logic_cells(t,r,i+1))));
+    }
+}
+
+proof fn logic_row(t:text::Expected,cs:Seq<Column>,q:Question,k:int,w:bool)
+    requires logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=k<t.rows@.len(),actual(t,k,q,cs,w),cs.len()==64,
+        forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j),
+    ensures kernel::logic_request(t,k,logic_word(q)),
+{
+    let r=logic_word(q);
+    text::primitive_names(t);
+    logic_board(t,cs,q,0,w);
+    let cells=seq![32u8]+kernel::logic_cells(t,r,0);
+    assert(board(cs,q.op,w,0)==Seq::<u8>::empty());
+    assert(ext_equal(board(cs,q.op,w,0)+cells,cells));
+    assert(ext_equal(kernel::call_text(t,2,kernel::logic_cells(t,r,0)),seq![40u8,32u8]+board_name()+cells));
+    assert(ext_equal(t.rows@[k].0@,seq![40u8,32u8]+board_name()+cells));
+}
+
 // Use the actual sound row. Its spelling supplies the request, while the
 // checked proof and this build's reference supply the expansion and tables.
 pub open spec fn arithmetic(t:text::Expected,i:int,q:Question)->bool {
@@ -527,9 +630,15 @@ pub open spec fn arithmetic(t:text::Expected,i:int,q:Question)->bool {
         &&& #[trigger] actual(t,2*i,q,cs,true)
         &&& actual(t,2*i+1,q,cs,false)
         &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
-        &&& kernel::request(t,2*i+1,q.left,q.right,q.op==Operation::Sub,r)
-        &&& kernel::result(r)
-        &&& r==kernel::canonical(q.left,q.right,q.op==Operation::Sub)
+        &&& if logical(q.op) {
+            let l=logic_word(q);
+            &&& kernel::logic_request(t,2*i,l) && kernel::logic_request(t,2*i+1,l)
+            &&& l.value==kernel::logic_value(l.base,l.x,l.y)
+        } else {
+            &&& kernel::request(t,2*i+1,q.left,q.right,q.op==Operation::Sub,r)
+            &&& kernel::result(r)
+            &&& r==kernel::canonical(q.left,q.right,q.op==Operation::Sub)
+        }
     }
 }
 
@@ -546,16 +655,22 @@ proof fn checked_word(t:text::Expected,mmb:Seq<u8>,n:usize,i:int,q:Question)
         &&& kernel::links(word(cs,q.left,q.right,q.result,q.op))
         &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
     };
-    let r=word(cs,q.left,q.right,q.result,q.op);
-    text::primitive_names(t);
-    whole_board(t,cs,q,0);
-    assert(board(cs,q.op,false,0)==Seq::<u8>::empty());
-    let cells=seq![32u8]+kernel::cells_text(t,r,0);
-    assert(ext_equal(board(cs,q.op,false,0)+cells,cells));
-    assert(ext_equal(kernel::board_text(t,r),seq![40u8,32u8]+board_name()+cells));
-    assert(ext_equal(t.rows@[2*i+1].0@,seq![40u8,32u8]+board_name()+cells));
-    assert(kernel::request(t,2*i+1,q.left,q.right,r.sub,r));
-    kernel::from_checked(t.source.0@,mmb,(2*n) as usize,t,2*i+1,q.left,q.right,r.sub,r);
+    if logical(q.op) {
+        logic_row(t,cs,q,2*i,true);
+        logic_row(t,cs,q,2*i+1,false);
+        kernel::logic_from_checked(t.source.0@,mmb,(2*n) as usize,t,2*i+1,logic_word(q));
+    } else {
+        let r=word(cs,q.left,q.right,q.result,q.op);
+        text::primitive_names(t);
+        whole_board(t,cs,q,0);
+        assert(board(cs,q.op,false,0)==Seq::<u8>::empty());
+        let cells=seq![32u8]+kernel::cells_text(t,r,0);
+        assert(ext_equal(board(cs,q.op,false,0)+cells,cells));
+        assert(ext_equal(kernel::board_text(t,r),seq![40u8,32u8]+board_name()+cells));
+        assert(ext_equal(t.rows@[2*i+1].0@,seq![40u8,32u8]+board_name()+cells));
+        assert(kernel::request(t,2*i+1,q.left,q.right,r.sub,r));
+        kernel::from_checked(t.source.0@,mmb,(2*n) as usize,t,2*i+1,q.left,q.right,r.sub,r);
+    }
 }
 
 pub open spec fn exact_rows(t:text::Expected,src:Seq<u8>,n:usize)->bool {
@@ -615,7 +730,10 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 
 // An opcode and two raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
-    &&& node.op == match row.original { GraphOp::Plus=>22u64, GraphOp::Minus=>24u64, GraphOp::Neg=>32u64 }
+    &&& node.op == match row.original {
+        GraphOp::Meet=>21u64, GraphOp::Plus=>22u64, GraphOp::Minus=>24u64,
+        GraphOp::And=>25u64, GraphOp::Or=>26u64, GraphOp::Xor=>27u64, GraphOp::Neg=>32u64,
+    }
     &&& node.refs == mask(row.x,row.y) as u64
     &&& node.x == ordinal(row.x) && node.y == ordinal(row.y) && node.z == 0
 }
@@ -625,6 +743,10 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Meet => graph::io(21,row.left,row.right,0,row.result),
+        GraphOp::And => graph::io(25,row.left,row.right,0,row.result),
+        GraphOp::Or => graph::io(26,row.left,row.right,0,row.result),
+        GraphOp::Xor => graph::io(27,row.left,row.right,0,row.result),
         GraphOp::Plus => graph::io(22,row.left,row.right,0,row.result),
         GraphOp::Minus => graph::io(24,row.left,row.right,0,row.result),
         GraphOp::Neg => graph::io(32,row.right,0,0,row.result),
@@ -673,6 +795,10 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[20]==seq![109u8,101u8,101u8,116u8]
+        &&& names[24]==seq![97u8,110u8,100u8]
+        &&& names[25]==seq![111u8,114u8]
+        &&& names[26]==seq![120u8,111u8,114u8]
         &&& names[21]==seq![112u8,108u8,117u8,115u8]
         &&& names[23]==seq![109u8,105u8,110u8,117u8,115u8]
         &&& names[31]==seq![110u8,101u8,103u8]
@@ -735,7 +861,11 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    graph::arithmetic_meaning(g);
+    if g.op==21 || 25<=g.op<=27 {
+        graph::bitwise_meaning(g);
+    } else {
+        graph::arithmetic_meaning(g);
+    }
 }
 
 pub open spec fn full_trace(stmts:Seq<graph::Statement>,trace:Seq<graph::Observation>,out:Seq<u64>) -> bool {
@@ -790,11 +920,17 @@ proof fn complete_calls(src:Seq<u8>,rows:Seq<Row>,prior:Seq<u64>,nodes:Seq<RawNo
     }
 }
 
+pub open spec fn typed(nodes:Seq<RawNode>) -> bool {
+    exists |views:Seq<omega64lang_core::Layout>| views.len()==nodes.len()
+        && #[trigger] graph::view_prefix(nodes,views)
+}
+
 pub open spec fn translation(program:Seq<u8>,reference:Seq<u8>,prior:Seq<u64>,rows:Seq<Row>,nodes:Seq<RawNode>) -> bool {
     &&& nodes.len()==rows.len()
     &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i])
     &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] applies(rows,nodes,prior,i)
     &&& emitted(program,reference,nodes)
+    &&& typed(nodes)
     &&& exact_execution(nodes,rows,prior)
 }
 
@@ -813,6 +949,9 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
         &&& match g.op {
+            21 | 25 => q.op==Operation::And && q.left==g.x && q.right==g.y,
+            26 => q.op==Operation::Or && q.left==g.x && q.right==g.y,
+            27 => q.op==Operation::Xor && q.left==g.x && q.right==g.y,
             22 => q.op==Operation::Add && q.left==g.x && q.right==g.y,
             24 => q.op==Operation::Sub && q.left==g.x && q.right==g.y,
             32 => q.op==Operation::Sub && q.left==0 && q.right==g.x && g.y==0,
@@ -875,7 +1014,7 @@ proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,refer
 }
 
 proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:usize,nodes:Seq<RawNode>)
-    requires 0<rows.len()==n,nodes.len()==rows.len(),emitted(program,reference,nodes),
+    requires 0<rows.len()==n,nodes.len()==rows.len(),emitted(program,reference,nodes),typed(nodes),
         forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i]),
         exists |prior:Seq<u64>| #[trigger] parsed(src,src.len() as int,prior,rows),
     ensures rust_bound(src,program,reference,n),
@@ -900,7 +1039,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 2ac6b7f6eb2abbf3388e0ef88e78e23bd61c2189baed6067f6bd23d66afef846 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 5c1afe2a7a6b8fea9d38031f46527e6d5b373ff1b08d9cee87a7391fc97f9004 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -908,32 +1047,44 @@ pub fn verify(
         Err(e) => return Err(Failure::Question(e)),
         Ok(rows) => rows,
     };
-    if let Some((program, reference)) = rust {
-        let mut nodes = Vec::<RawNode>::new();
-        let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant i<=rows.len(), nodes.len()==i,
-                forall |j:int| 0<=j<i ==> #[trigger] raw(rows@[j],nodes@[j]),
-            decreases rows.len()-i,
-        ))]
-        while i < rows.len() {
-            let row = &rows[i];
-            let op = match row.original {
-                GraphOp::Plus => 22,
-                GraphOp::Minus => 24,
-                GraphOp::Neg => 32,
-            };
-            let (rx, x) = row.x.raw();
-            let (ry, y) = row.y.raw();
-            let refs = rx as u64 + 2 * ry as u64;
-            nodes.push(RawNode { op, refs, x, y, z: 0 });
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(raw(rows@[i as int],nodes@[i as int]));
-            }
-            i += 1;
+    let mut nodes = Vec::<RawNode>::new();
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i<=rows.len(), nodes.len()==i,
+            forall |j:int| 0<=j<i ==> #[trigger] raw(rows@[j],nodes@[j]),
+        decreases rows.len()-i,
+    ))]
+    while i < rows.len() {
+        let row = &rows[i];
+        let op = match row.original {
+            GraphOp::Meet => 21,
+            GraphOp::And => 25,
+            GraphOp::Or => 26,
+            GraphOp::Xor => 27,
+            GraphOp::Plus => 22,
+            GraphOp::Minus => 24,
+            GraphOp::Neg => 32,
+        };
+        let (rx, x) = row.x.raw();
+        let (ry, y) = row.y.raw();
+        let refs = rx as u64 + 2 * ry as u64;
+        nodes.push(RawNode { op, refs, x, y, z: 0 });
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(raw(rows@[i as int],nodes@[i as int]));
         }
+        i += 1;
+    }
+    let _views = match omega64lang_core::business_graph::graph_views(&nodes) {
+        Ok(views) => views,
+        Err(error) => return Err(Failure::Layout(error)),
+    };
+    if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[20] = &[b'm', b'e', b'e', b't'];
+        names[24] = &[b'a', b'n', b'd'];
+        names[25] = &[b'o', b'r'];
+        names[26] = &[b'x', b'o', b'r'];
         names[21] = &[b'p',b'l',b'u',b's'];
         names[23] = &[b'm',b'i',b'n',b'u',b's'];
         names[31] = &[b'n',b'e',b'g'];
@@ -947,12 +1098,18 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[20],seq![109u8,101u8,101u8,116u8]));
+            assert(ext_equal(table[24],seq![97u8,110u8,100u8]));
+            assert(ext_equal(table[25],seq![111u8,114u8]));
+            assert(ext_equal(table[26],seq![120u8,111u8,114u8]));
             assert(ext_equal(table[21],seq![112u8,108u8,117u8,115u8]));
             assert(ext_equal(table[23],seq![109u8,105u8,110u8,117u8,115u8]));
             assert(ext_equal(table[31],seq![110u8,101u8,103u8]));
             assert(render::sole_entry(reference@,head@.len() as int));
             assert(render::exact_entry(program@.skip(head@.len() as int),nodes@,table));
             assert(emitted(program@,reference@,nodes@));
+            assert(graph::view_prefix(nodes@,_views@));
+            assert(typed(nodes@));
             bind_all(source@,program@,reference@,rows@,rows.len(),nodes@);
         }
     }
@@ -977,6 +1134,8 @@ pub fn verify(
             }
         }
         assert(out.is_ok() ==> {
+            &&& typed(nodes@)
+            &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows@[i],nodes@[i])
             &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
             &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap())
             &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
