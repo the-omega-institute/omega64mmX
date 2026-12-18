@@ -12,6 +12,8 @@ use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::claims;
 #[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{matrix,matrix_bit,matrix_at,matrix_input,matrix_mask};
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{mask,ordinal};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_source::{equal_row,parsed_unique};
@@ -480,6 +482,14 @@ proof fn column_name(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
     assert(t.names@[id].0@==family(q.op,false)+d);
 }
 
+proof fn join_cell(head:Seq<u8>,slots:Seq<u8>,tail:Seq<u8>,body:Seq<u8>,encoded:Seq<u8>)
+    requires body==head+(slots+(seq![32u8,41u8,32u8]+tail)),
+        encoded==seq![32u8]+head+slots+seq![32u8,41u8],
+    ensures seq![32u8]+body==encoded+(seq![32u8]+tail),
+{
+    assert(ext_equal(seq![32u8]+body,encoded+(seq![32u8]+tail)));
+}
+
 proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
     requires !logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<=i<64,cs.len()==64,aligned(cs,q,i),
@@ -501,8 +511,7 @@ proof fn sound_cell(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
     assert(ext_equal(kernel::cells_text(t,r,i),head+(seq![32u8]+kernel::args_text(t,r,i,0,tail))));
     assert(kernel::cells_text(t,r,i)==head+(args(c)+(seq![32u8,41u8,32u8]+tail)));
     assert(ext_equal(cell(c,q.op,false),seq![32u8]+head+args(c)+seq![32u8,41u8]));
-    assert(ext_equal(seq![32u8]+kernel::cells_text(t,r,i),
-        cell(c,q.op,false)+(seq![32u8]+tail)));
+    join_cell(head,args(c),tail,kernel::cells_text(t,r,i),cell(c,q.op,false));
 }
 
 proof fn whole_board(t:text::Expected,cs:Seq<Column>,q:Question,i:int)
@@ -731,8 +740,26 @@ pub proof fn checked_shift(t:text::Expected,k:int,q:Question,left:bool,x:u64,d:u
     }
 }
 
+pub open spec fn matrix_result(q:Question,op:GraphOp,x:u64)->bool {
+    &&& matrix(op) && q.op==Operation::And
+    &&& q.left==matrix_input(op,x) && q.right==matrix_mask(op)
+    &&& forall |i:u64| i<64 ==> ((#[trigger] (q.result>>i))&1==1)==matrix_bit(op,x,i)
+}
+
+pub proof fn checked_matrix(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64)
+    requires arithmetic(t,k,q),matrix(op),q.op==Operation::And,
+        q.left==matrix_input(op,x),q.right==matrix_mask(op),
+    ensures matrix_result(q,op,x),
+{
+    checked_logic(t,k,q);
+    assert forall |i:u64| i<64 implies ((#[trigger] (q.result>>i))&1==1)==matrix_bit(op,x,i) by {
+        matrix_at(op,x,i);
+    }
+}
+
 pub open spec fn row_wiring(r:Row,q:Question)->bool {
     &&& shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
+    &&& matrix(r.original) ==> matrix_result(q,r.original,r.left)
     &&& board_op(r.original) ==> board_result(q,r.original==GraphOp::Plane,r.left,r.right)
 }
 
@@ -761,12 +788,14 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
     assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i]) by {
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
-        if shift(rs[i].original) || board_op(rs[i].original) {
+        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) {
             parsed_row(src,src.len() as int,prior,rs,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
             assert(denotes(s,prior.take(i),rs[i]));
             if shift(rs[i].original) {
                 checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
+            } else if matrix(rs[i].original) {
+                checked_matrix(t,i,qs[i],rs[i].original,rs[i].left);
             } else {
                 checked_board(t,i,qs[i],rs[i].original==GraphOp::Plane,rs[i].left,rs[i].right);
             }
@@ -890,6 +919,9 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and two raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Pinch=>1u64,
+        GraphOp::Coherence=>2u64,
+        GraphOp::Transpose=>3u64,
         GraphOp::Plane=>15u64, GraphOp::No11=>19u64,
         GraphOp::Shl=>28u64, GraphOp::Shr=>29u64,
         GraphOp::Meet=>21u64, GraphOp::Plus=>22u64, GraphOp::Minus=>24u64,
@@ -904,6 +936,9 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Pinch => graph::io(1,row.left,0,0,row.result),
+        GraphOp::Coherence => graph::io(2,row.left,0,0,row.result),
+        GraphOp::Transpose => graph::io(3,row.left,0,0,row.result),
         GraphOp::Plane => graph::io(15,row.left,row.right,0,row.result),
         GraphOp::No11 => graph::io(19,row.left,row.right,0,row.result),
         GraphOp::Shl => graph::io(28,row.left,row.right,0,row.result),
@@ -960,6 +995,9 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
         &&& names.len()==32
+        &&& names[0]==seq![112u8,105u8,110u8,99u8,104u8]
+        &&& names[1]==seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8]
+        &&& names[2]==seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8]
         &&& names[14]==seq![112u8,108u8,97u8,110u8,101u8]
         &&& names[18]==seq![110u8,111u8,49u8,49u8]
         &&& names[27]==seq![115u8,104u8,108u8]
@@ -1030,7 +1068,16 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    if g.op==15 || g.op==19 {
+    if 1<=g.op<=3 {
+        assert(matrix(row.original));
+        assert(row.y==Operand::Literal(0) && node.refs<2);
+        assert(g.out==matrix_input(row.original,g.x) & matrix_mask(row.original));
+        assert forall |j:u64| j<64 implies ((#[trigger] (g.out>>j))&1==1)==
+            matrix_bit(row.original,g.x,j) by {
+            matrix_at(row.original,g.x,j);
+        }
+        graph::matrix_meaning(g);
+    } else if g.op==15 || g.op==19 {
         if g.op==19 { assert(node.refs==0); }
         assert(g.out==selected(g.op==15,g.x,g.y));
         assert forall |j:u64| j<64 implies ((#[trigger] (g.out>>j))&1==1)==member(g.op==15,g.x,g.y,j) by {
@@ -1127,6 +1174,9 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==0
         &&& match g.op {
+            1 => g.y==0 && matrix_result(q,GraphOp::Pinch,g.x),
+            2 => g.y==0 && matrix_result(q,GraphOp::Coherence,g.x),
+            3 => g.y==0 && matrix_result(q,GraphOp::Transpose,g.x),
             15 | 19 => board_result(q,g.op==15,g.x,g.y),
             28 | 29 => shifted(q,g.op==28,g.x,g.y),
             21 | 25 => q.op==Operation::And && q.left==g.x && q.right==g.y,
@@ -1220,7 +1270,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary e700d362e07994fda134321901ffdfa050b4cf2f5022e691ea2b4e97525f140d 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary dd469e92b04eb698f82843814b54afebc1a446c4849646a8a646f575bf329731 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1238,6 +1288,9 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Pinch => 1,
+            GraphOp::Coherence => 2,
+            GraphOp::Transpose => 3,
             GraphOp::Plane => 15,
             GraphOp::No11 => 19,
             GraphOp::Shl => 28,
@@ -1266,6 +1319,9 @@ pub fn verify(
     };
     if let Some((program, reference)) = rust {
         let mut names: [&[u8]; 32] = [&[]; 32];
+        names[0] = &[b'p', b'i', b'n', b'c', b'h'];
+        names[1] = &[b'c', b'o', b'h', b'e', b'r', b'e', b'n', b'c', b'e'];
+        names[2] = &[b't', b'r', b'a', b'n', b's', b'p', b'o', b's', b'e'];
         names[14] = &[b'p', b'l', b'a', b'n', b'e'];
         names[18] = &[b'n', b'o', b'1', b'1'];
         names[27] = &[b's', b'h', b'l'];
@@ -1287,6 +1343,9 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
+            assert(ext_equal(table[0],seq![112u8,105u8,110u8,99u8,104u8]));
+            assert(ext_equal(table[1],seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8]));
+            assert(ext_equal(table[2],seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8]));
             assert(ext_equal(table[14],seq![112u8,108u8,97u8,110u8,101u8]));
             assert(ext_equal(table[18],seq![110u8,111u8,49u8,49u8]));
             assert(ext_equal(table[27],seq![115u8,104u8,108u8]));

@@ -809,3 +809,27 @@ fn both_address_constructions_keep_the_direction_condition() {
         assert_eq!((second[10].result >> i) & 1, u64::from(i / 8 + i % 8 == 7));
     }
 }
+
+#[test]
+fn matrix_positions_and_literal_padding() {
+    use omega64mmx_core::arithmetic_source::parse;
+    for row in 0..8 {
+        for column in 0..8 {
+            let x = 1u64 << (8 * row + column);
+            let y = 1u64 << (8 * column + row);
+            let source = format!("pinch {x} 0 0\ncoherence {x} 0 0\ntranspose {x} 0 0\ntranspose $2 0 0");
+            let rows = parse(source.as_bytes()).unwrap();
+            assert_eq!(rows[0].result, if row == column { x } else { 0 });
+            assert_eq!(rows[1].result, if row == column { 0 } else { x });
+            assert_eq!(rows[2].result, y);
+            assert_eq!(rows[3].result, x);
+            assert_eq!(rows[3].name, b"row3op3ref1x2y0z0");
+        }
+    }
+    for op in ["pinch", "coherence", "transpose"] {
+        for tail in ["1 0", "0 1", "$0 0", "0 $0"] {
+            let src = format!("pinch 0 0 0\n{op} 1 {tail}");
+            assert!(parse(src.as_bytes()).is_err(), "{src}");
+        }
+    }
+}
