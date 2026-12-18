@@ -4,8 +4,7 @@ set -eu
 repo=$(pwd -P)
 kernel=d3a424595574eda50ce776bdfe8d350abb42733c
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
-compiler=94a53a47708b70ddae94f38246951d3612bbc4a2
-bootstrap_kernel=beb259655fe3ecd7259184fc938723ee43d8bd7c
+compiler=3003747dcd4f75d1c64919d5285f39664bef9a6b
 compiler_source=998c43a9f2b93eef202e46912a0fc7c15416ff8547b6f28336fed0542bb39a12
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
@@ -15,8 +14,7 @@ part1.actual part1.mm0 part1.mm1 part1.mmb part1.nodes part1.o64 part1.rs
 part2.actual part2.mm0 part2.mm1 part2.mmb part2.nodes part2.o64 part2.rs
 selector.o64 selector.goal selector.mm0 selector.mm1 selector.mmb selector.actual selector.nodes selector.rs'
 versions() {
-    printf 'kernel %s\ncompiler %s\nreference %s\nbootstrap-kernel %s\n' \
-        "$kernel" "$compiler" "$reference" "$bootstrap_kernel"
+    printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
 }
 
 bundle_versions() {
@@ -252,8 +250,9 @@ prepare_bootstrap() {
     boot_source_digest=$(bootstrap_digest "$handoff/compiler.o64") || return 1
     [ "$boot_source_digest" = "$compiler_source" ] ||
         { bootstrap_error 'B1 source differs from pinned omega64lang compiler'; return 1; }
-    bootstrap_provenance "$boot_source_digest" "$boot_rust_version" < "$handoff/provenance" ||
-        { bootstrap_error 'B1 provenance does not match the bootstrap kernel, source or rustc'; return 1; }
+    canonical_provenance=$(bootstrap_provenance "$boot_source_digest" "$boot_rust_version" < "$handoff/provenance") &&
+        printf '%s\n' "$canonical_provenance" | cmp -s - "$handoff/provenance" ||
+        { bootstrap_error 'B1 provenance does not match source, seed digest or rustc'; return 1; }
     cmp "$handoff/B/compiler" "$handoff/C/compiler" &&
         cmp "$handoff/B/program.rs" "$handoff/C/program.rs" &&
         cmp "$handoff/B/program.nodes" "$handoff/C/program.nodes" ||

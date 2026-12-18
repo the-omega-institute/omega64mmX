@@ -227,22 +227,16 @@ stage_delivery() {
 }
 
 bootstrap_provenance() (
-    kernel_id= tag_id= source_id= seed_id= rust_version=
-    while IFS=' ' read -r key value || [ -n "$key" ]; do
-        case "$key" in
-            kernel) [ -z "$kernel_id" ] && [ -n "$value" ] || return 1; kernel_id=$value ;;
-            tag) [ -z "$tag_id" ] && [ -n "$value" ] || return 1; tag_id=$value ;;
-            source) [ -z "$source_id" ] && [ -n "$value" ] || return 1; source_id=$value ;;
-            seed) [ -z "$seed_id" ] && [ -n "$value" ] || return 1; seed_id=$value ;;
-            rustc) [ -z "$rust_version" ] && [ -n "$value" ] || return 1; rust_version=$value ;;
-            *) return 1 ;;
-        esac
-    done
-    [ "$kernel_id" = "$bootstrap_kernel" ] &&
-        [ "$tag_id" = 285211a729b2eb6c3c6dc62510348105273ae7ab ] &&
-        bootstrap_digest_text "$source_id" && [ "$source_id" = "$1" ] &&
-        bootstrap_digest_text "$seed_id" &&
-        { [ "$rust_version" = "$2" ] || [ "rustc $rust_version" = "$2" ]; }
+    bootstrap_digest_text "$1" || return 1
+    IFS= read -r source_line && [ "$source_line" = "source $1" ] || return 1
+    IFS= read -r seed_line || return 1
+    case "$seed_line" in
+        'seed '*) bootstrap_digest_text "${seed_line#seed }" || return 1 ;;
+        *) return 1 ;;
+    esac
+    IFS= read -r rust_line && [ "$rust_line" = "rustc $2" ] || return 1
+    if IFS= read -r extra || [ -n "$extra" ]; then return 1; fi
+    printf '%s\n' "$source_line" "$seed_line" "$rust_line"
 )
 
 compile_input() (
