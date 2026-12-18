@@ -66,7 +66,7 @@ fn requests(text: &str) -> Result<Vec<Request<'_>>, String> {
     Ok(selected)
 }
 
-// verus-boundary c54c2299377bac571c67f6d213b33d04b271610fd5eaed6c8710de42dacebe20 显示已证解析器的物理行号及拒绝原因。
+// verus-boundary 80f59b3eb6d5b6c9c9dfb7ac74b8db7d6548ad634dad4b31b586f00dbca1e80d 显示已证解析器的物理行号及拒绝原因。
 fn source_error(Error { line, problem }: Error) -> String {
     match problem {
         Problem::Empty => "receiver source has no arithmetic rows".into(),
@@ -77,6 +77,7 @@ fn source_error(Error { line, problem }: Error) -> String {
         Problem::Reference(slot) => format!("invalid receiver reference at operand {slot} on line {line}"),
         Problem::Extra => format!("extra receiver operand on line {line}"),
         Problem::Padding => format!("receiver operand 3 must be literal zero on line {line}"),
+        Problem::CrtDomain => format!("invalid CRT residues on line {line}"),
         Problem::TickDomain => format!("zero tick divisor on line {line}"),
         Problem::DivisionDomain => format!("invalid division operand on line {line}"),
         Problem::CountDomain => format!("invalid count operand or padding on line {line}"),
@@ -318,6 +319,8 @@ fn graph_rejects_out_of_range_references_and_nonzero_padding() {
         ("plus 0x10000000000000000 0 0", "invalid receiver operand 1"),
         ("plus 0 0 0\nneg 1 1 0 extra\n", "neg operand 2 must be literal zero on line 2"),
         ("neg 1 1 bad", "neg operand 2 must be literal zero on line 1"),
+        ("crt 1 3 5", "invalid CRT residues on line 1"),
+        ("crt 1 3 $0", "reference at operand 3 on line 1"),
         ("plus 0 0 1 extra", "operand 3 must be literal zero on line 1"),
         ("plus 0 0 0 0", "extra receiver operand"),
         ("# empty", "no arithmetic rows"),

@@ -268,7 +268,7 @@ target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o6
 Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
 `and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence`, `transpose`,
 `zoom`, `cell`, `conj`, `shadow`, `count`, `eyes`, `shell`, `quot`, `rem`, `div`, `mod`,
-`times` and `tick`.
+`times`, `tick` and `crt`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
@@ -288,11 +288,10 @@ slot and numbers both rows and references from zero.
 Pair graph-mode acceptance with pure verification of the MMB against the
 same MM0 bytes. The verified core preserves the raw operand identity,
 checks earlier-row resolution and computes the wrapping word result.
-For all twenty-seven operations, the third slot must be literal zero. Given that
-slot, the row number and the two remaining operands, `graph_name` writes
-the exact decimal fields and reference mask. Verus proves that equal names
-imply equal row numbers, operations and both original operands, including
-the literal or reference tag.
+Only `crt` uses the third slot in this set. For the other operations the
+third slot must be literal zero. The reference mask has weights 1, 2 and 4.
+Verus proves that equal names from `graph_name` imply equal row numbers,
+operations and all three original operands, including each reference tag.
 
 In graph mode the CLI validates UTF-8 and passes the original source bytes
 to [check_graph](crates/omega64mmx-core/src/arithmetic_source.rs). Verus
@@ -360,6 +359,12 @@ return. The fixed reference is a separate build premise.
 For `times x y 0` (23), the receiver splits `y` into two 32-bit parts
 without moving the high part. It checks the sum of the two partial products
 modulo 2^64. The theorem name and Rust call keep the original operands.
+
+For `crt x y z` (13), each operand is a literal or a previous Word result.
+The residues must satisfy `x < 3`, `y < 4` and `z < 5`. With
+`s = 40*x + 45*y + 36*z`, both theorems check the subtraction
+`s - (s / 60) * 60` using integer division. The result is below 60
+and has the three requested residues. For example, `crt 0 0 1` returns 36.
 
 For `tick x y 0` (14), `y` must be positive. The two addends are one
 and the number of Euclidean divisions left after the first remainder.
@@ -503,14 +508,14 @@ prefix. Runtime extraction, including removal of proof annotations and
 the external print, remains a host assumption.
 
 The receiver parses the source once. For every valid parse, `rust_bound`
-requires the same original opcode, two operand values or reference indices,
-both reference flags and a literal zero third slot. The imported
+requires the same original opcode, all three raw operands or reference indices,
+and all three reference flags. The imported
 `check_program` contract gives byte equality through EOF and unique decoding
 of the canonical calls. A reference to an earlier zero and the literal zero
 remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
-For the twenty-seven supported operations, `exact_execution` derives each row
+For the twenty-eight supported operations, `exact_execution` derives each row
 guard and a full trace from the parsed operands and the corresponding
 arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run

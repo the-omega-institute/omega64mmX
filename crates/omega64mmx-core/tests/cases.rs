@@ -633,12 +633,12 @@ fn declared_pair_name_cannot_add_a_statement() {
 #[test]
 fn identity_preserves_slots_and_reference_mask() {
     use omega64mmx_core::arithmetic_question::{graph_name, GraphOp::*, Operand::*};
-    assert_eq!(graph_name(0, Plus, Literal(0), Literal(u64::MAX)),
+    assert_eq!(graph_name(0, Plus, Literal(0), Literal(u64::MAX), Literal(0)),
         b"row0op22ref0x0y18446744073709551615z0");
-    assert_eq!(graph_name(1, Minus, Literal(0), Prior(0)), b"row1op24ref2x0y0z0");
-    assert_eq!(graph_name(4095, Neg, Prior(0), Literal(0)), b"row4095op32ref1x0y0z0");
-    assert_eq!(graph_name(2, Plus, Prior(0), Prior(1)), b"row2op22ref3x0y1z0");
-    assert_ne!(graph_name(2, Plus, Prior(0), Prior(1)), graph_name(2, Plus, Prior(1), Prior(0)));
+    assert_eq!(graph_name(1, Minus, Literal(0), Prior(0), Literal(0)), b"row1op24ref2x0y0z0");
+    assert_eq!(graph_name(4095, Neg, Prior(0), Literal(0), Literal(0)), b"row4095op32ref1x0y0z0");
+    assert_eq!(graph_name(2, Plus, Prior(0), Prior(1), Literal(0)), b"row2op22ref3x0y1z0");
+    assert_ne!(graph_name(2, Plus, Prior(0), Prior(1), Literal(0)), graph_name(2, Plus, Prior(1), Prior(0), Literal(0)));
 }
 
 #[test]
@@ -932,5 +932,32 @@ fn partial_products_wrap_and_ticks_include_the_last_step() {
     for src in ["tick 7 0 0", "plus 0 0 0\ntick 1 $0 0", "tick 2 1 1",
         "times 1 0 1", "plus 0 0 0\ntimes 1 1 $0", "plus 0 0 0\ntick 1 1 $0"] {
         assert!(parse(src.as_bytes()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn crt_recovers_three_residues_and_retains_every_reference() {
+    use omega64mmx_core::arithmetic_source::parse;
+    assert_eq!(parse(b"crt 0 0 1").unwrap()[0].result, 36);
+    for n in 0..60u64 {
+        let (x, y, z) = (n % 3, n % 4, n % 5);
+        for mask in 0..8 {
+            let arg = |i: u32, v: u64| if mask & (1 << i) != 0 {
+                (format!("${}", i), u64::from(i))
+            } else {
+                (v.to_string(), v)
+            };
+            let (a, u) = arg(0, x);
+            let (b, v) = arg(1, y);
+            let (c, w) = arg(2, z);
+            let src = format!("plus {x} 0 0\nplus {y} 0 0\nplus {z} 0 0\ncrt {a} {b} {c}");
+            let rows = parse(src.as_bytes()).unwrap();
+            assert_eq!(rows[3].result, n);
+            assert_eq!(rows[3].name, format!("row3op13ref{mask}x{u}y{v}z{w}").as_bytes());
+        }
+    }
+    for bad in ["crt 3 0 0", "crt 0 4 0", "crt 0 0 5", "crt 0 0 $0", "crt 0 0",
+                "plus 5 0 0\ncrt 0 0 $0", "plus 0 0 0\nplus 1 2 $0"] {
+        assert!(parse(bad.as_bytes()).is_err(), "{bad}");
     }
 }
