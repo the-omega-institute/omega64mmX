@@ -133,6 +133,122 @@ fn read_operand(s: &[u8]) -> Option<Operand> {
     })
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn instruction_names(names:Seq<Seq<u8>>)->bool {
+    &&& names.len()==33
+    &&& instruction(names[0],GraphOp::Pinch)
+    &&& instruction(names[1],GraphOp::Coherence)
+    &&& instruction(names[2],GraphOp::Transpose)
+    &&& instruction(names[3],GraphOp::Count)
+    &&& instruction(names[4],GraphOp::Zoom)
+    &&& instruction(names[5],GraphOp::Eyes)
+    &&& instruction(names[8],GraphOp::Dot)
+    &&& instruction(names[9],GraphOp::Spin)
+    &&& instruction(names[10],GraphOp::Quot)
+    &&& instruction(names[11],GraphOp::Rem)
+    &&& instruction(names[12],GraphOp::Crt)
+    &&& instruction(names[13],GraphOp::Tick)
+    &&& instruction(names[14],GraphOp::Plane)
+    &&& instruction(names[15],GraphOp::Cell)
+    &&& instruction(names[16],GraphOp::Shell)
+    &&& instruction(names[17],GraphOp::Conj)
+    &&& instruction(names[18],GraphOp::No11)
+    &&& instruction(names[19],GraphOp::Shadow)
+    &&& instruction(names[20],GraphOp::Meet)
+    &&& instruction(names[21],GraphOp::Plus)
+    &&& instruction(names[22],GraphOp::Times)
+    &&& instruction(names[23],GraphOp::Minus)
+    &&& instruction(names[24],GraphOp::And)
+    &&& instruction(names[25],GraphOp::Or)
+    &&& instruction(names[26],GraphOp::Xor)
+    &&& instruction(names[27],GraphOp::Shl)
+    &&& instruction(names[28],GraphOp::Shr)
+    &&& instruction(names[29],GraphOp::Div)
+    &&& instruction(names[30],GraphOp::Mod)
+    &&& instruction(names[31],GraphOp::Neg)
+    &&& instruction(names[32],GraphOp::Mulq)
+}
+
+pub open spec fn name_bytes(names:Seq<&[u8]>)->Seq<Seq<u8>> {
+    Seq::new(names.len(), |i:int| names[i]@)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures instruction_names(name_bytes(out@)),
+))]
+pub fn rust_names() -> [&'static [u8]; 33] {
+    let mut names: [&[u8]; 33] = [&[]; 33];
+    names[0] = &[b'p', b'i', b'n', b'c', b'h'];
+    names[1] = &[b'c', b'o', b'h', b'e', b'r', b'e', b'n', b'c', b'e'];
+    names[2] = &[b't', b'r', b'a', b'n', b's', b'p', b'o', b's', b'e'];
+    names[3] = &[b'c', b'o', b'u', b'n', b't'];
+    names[4] = &[b'z', b'o', b'o', b'm'];
+    names[5] = &[b'e', b'y', b'e', b's'];
+    names[8] = &[b'd', b'o', b't'];
+    names[9] = &[b's', b'p', b'i', b'n'];
+    names[10] = &[b'q', b'u', b'o', b't'];
+    names[11] = &[b'r', b'e', b'm'];
+    names[12] = &[b'c', b'r', b't'];
+    names[13] = &[b't', b'i', b'c', b'k'];
+    names[14] = &[b'p', b'l', b'a', b'n', b'e'];
+    names[15] = &[b'c', b'e', b'l', b'l'];
+    names[16] = &[b's', b'h', b'e', b'l', b'l'];
+    names[17] = &[b'c', b'o', b'n', b'j'];
+    names[18] = &[b'n', b'o', b'1', b'1'];
+    names[19] = &[b's', b'h', b'a', b'd', b'o', b'w'];
+    names[20] = &[b'm', b'e', b'e', b't'];
+    names[21] = &[b'p',b'l',b'u',b's'];
+    names[22] = &[b't', b'i', b'm', b'e', b's'];
+    names[23] = &[b'm',b'i',b'n',b'u',b's'];
+    names[24] = &[b'a', b'n', b'd'];
+    names[25] = &[b'o', b'r'];
+    names[26] = &[b'x', b'o', b'r'];
+    names[27] = &[b's', b'h', b'l'];
+    names[28] = &[b's', b'h', b'r'];
+    names[29] = &[b'd', b'i', b'v'];
+    names[30] = &[b'm', b'o', b'd'];
+    names[31] = &[b'n',b'e',b'g'];
+    names[32] = &[b'm', b'u', b'l', b'q'];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let table=name_bytes(names@);
+        assert(ext_equal(table[0],seq![b'p', b'i', b'n', b'c', b'h']));
+        assert(ext_equal(table[1],seq![b'c', b'o', b'h', b'e', b'r', b'e', b'n', b'c', b'e']));
+        assert(ext_equal(table[2],seq![b't', b'r', b'a', b'n', b's', b'p', b'o', b's', b'e']));
+        assert(ext_equal(table[3],seq![b'c', b'o', b'u', b'n', b't']));
+        assert(ext_equal(table[4],seq![b'z', b'o', b'o', b'm']));
+        assert(ext_equal(table[5],seq![b'e', b'y', b'e', b's']));
+        assert(ext_equal(table[8],seq![b'd', b'o', b't']));
+        assert(ext_equal(table[9],seq![b's', b'p', b'i', b'n']));
+        assert(ext_equal(table[10],seq![b'q', b'u', b'o', b't']));
+        assert(ext_equal(table[11],seq![b'r', b'e', b'm']));
+        assert(ext_equal(table[12],seq![b'c', b'r', b't']));
+        assert(ext_equal(table[13],seq![b't', b'i', b'c', b'k']));
+        assert(ext_equal(table[14],seq![b'p', b'l', b'a', b'n', b'e']));
+        assert(ext_equal(table[15],seq![b'c', b'e', b'l', b'l']));
+        assert(ext_equal(table[16],seq![b's', b'h', b'e', b'l', b'l']));
+        assert(ext_equal(table[17],seq![b'c', b'o', b'n', b'j']));
+        assert(ext_equal(table[18],seq![b'n', b'o', b'1', b'1']));
+        assert(ext_equal(table[19],seq![b's', b'h', b'a', b'd', b'o', b'w']));
+        assert(ext_equal(table[20],seq![b'm', b'e', b'e', b't']));
+        assert(ext_equal(table[21],seq![b'p',b'l',b'u',b's']));
+        assert(ext_equal(table[22],seq![b't', b'i', b'm', b'e', b's']));
+        assert(ext_equal(table[23],seq![b'm',b'i',b'n',b'u',b's']));
+        assert(ext_equal(table[24],seq![b'a', b'n', b'd']));
+        assert(ext_equal(table[25],seq![b'o', b'r']));
+        assert(ext_equal(table[26],seq![b'x', b'o', b'r']));
+        assert(ext_equal(table[27],seq![b's', b'h', b'l']));
+        assert(ext_equal(table[28],seq![b's', b'h', b'r']));
+        assert(ext_equal(table[29],seq![b'd', b'i', b'v']));
+        assert(ext_equal(table[30],seq![b'm', b'o', b'd']));
+        assert(ext_equal(table[31],seq![b'n',b'e',b'g']));
+        assert(ext_equal(table[32],seq![b'm', b'u', b'l', b'q']));
+    }
+    names
+}
+
 pub const LIMIT: usize = 4096;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -150,6 +266,7 @@ pub enum Problem {
     PlaneDomain,
     No11Padding,
     MatrixPadding,
+    ComponentDomain,
     CrtDomain,
     TickDomain,
     DivisionDomain,
@@ -181,6 +298,9 @@ pub struct Row {
 verus! {
 pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
     s==match op {
+        GraphOp::Dot=>seq![100u8,111u8,116u8],
+        GraphOp::Spin=>seq![115u8,112u8,105u8,110u8],
+        GraphOp::Mulq=>seq![109u8,117u8,108u8,113u8],
         GraphOp::Crt=>seq![99u8,114u8,116u8],
         GraphOp::Tick=>seq![116u8,105u8,99u8,107u8],
         GraphOp::Times=>seq![116u8,105u8,109u8,101u8,115u8],
@@ -254,23 +374,10 @@ fn argument(s: &[u8], start: usize, slot: usize, row: usize) -> Result<(Operand,
     Ok((a, end))
 }
 
-#[cfg_attr(verus_keep_ghost,verus_spec(r =>
-    ensures r.is_ok() ==> match r.unwrap() {
-        None=>empty(s@),
-        Some(row)=>denotes(s@,prior@,row),
-    },
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> instruction(b@,r.unwrap()),
 ))]
-fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
-    let (b, i) = next(s, 0);
-    if b.is_empty() {
-        #[cfg(verus_keep_ghost)]
-        proof! {assert(ext_equal(b@,seq![])); assert(empty(s@));}
-        return Ok(None);
-    }
-    let row = prior.len();
-    if row >= LIMIT {
-        return Err(Problem::Limit);
-    }
+fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
     let op = if crate::mismatch(b, &[b'p', b'l', b'u', b's']).is_none() {
         GraphOp::Plus
     } else if crate::mismatch(b, &[b'm', b'i', b'n', b'u', b's']).is_none() {
@@ -289,6 +396,12 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         GraphOp::Shl
     } else if crate::mismatch(b, &[b's', b'h', b'r']).is_none() {
         GraphOp::Shr
+    } else if crate::mismatch(b, &[b'd', b'o', b't']).is_none() {
+        GraphOp::Dot
+    } else if crate::mismatch(b, &[b's', b'p', b'i', b'n']).is_none() {
+        GraphOp::Spin
+    } else if crate::mismatch(b, &[b'm', b'u', b'l', b'q']).is_none() {
+        GraphOp::Mulq
     } else if crate::mismatch(b, &[b'c', b'r', b't']).is_none() {
         GraphOp::Crt
     } else if crate::mismatch(b, &[b't', b'i', b'c', b'k']).is_none() {
@@ -330,41 +443,12 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     } else {
         return Err(Problem::Operation);
     };
-    let (x, j) = argument(s, i, 1, row)?;
-    let (y, k) = argument(s, j, 2, row)?;
-    // Defer a padding diagnostic until the preceding operands have been checked.
-    let ternary = matches!(op, GraphOp::Crt);
-    let (z, end) = if ternary { argument(s, k, 3, row)? } else { (Operand::Literal(0), k) };
-    let Some(v) = evaluate(op, x, y, z, prior) else {
-        return Err(match op {
-            GraphOp::Crt => Problem::CrtDomain,
-            GraphOp::Tick => Problem::TickDomain,
-            GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => Problem::DivisionDomain,
-            GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => Problem::CountDomain,
-            GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow => Problem::FieldDomain,
-            GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose => Problem::MatrixPadding,
-            GraphOp::Plane => Problem::PlaneDomain,
-            GraphOp::No11 => Problem::No11Padding,
-            GraphOp::Shl | GraphOp::Shr => Problem::ShiftDistance,
-            _ => Problem::NegPadding,
-        });
-    };
-    let l = if ternary {
-        end
-    } else {
-        let (padding, l) = argument(s, k, 3, row)?;
-        if !matches!(padding, Operand::Literal(0)) { return Err(Problem::Padding); }
-        l
-    };
-    let (extra, _h) = next(s, l);
-    if !extra.is_empty() {
-        return Err(Problem::Extra);
-    }
-    let name = graph_name(row as u64, op, x, y, z);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(ext_equal(extra@,seq![]));
         match op {
+            GraphOp::Dot=>assert(ext_equal(b@,seq![100u8,111u8,116u8])),
+            GraphOp::Spin=>assert(ext_equal(b@,seq![115u8,112u8,105u8,110u8])),
+            GraphOp::Mulq=>assert(ext_equal(b@,seq![109u8,117u8,108u8,113u8])),
             GraphOp::Crt=>assert(ext_equal(b@,seq![99u8,114u8,116u8])),
             GraphOp::Tick=>assert(ext_equal(b@,seq![116u8,105u8,99u8,107u8])),
             GraphOp::Times=>assert(ext_equal(b@,seq![116u8,105u8,109u8,101u8,115u8])),
@@ -395,6 +479,63 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
             GraphOp::Neg=>assert(ext_equal(b@,seq![110u8,101u8,103u8])),
         }
         assert(instruction(b@,op));
+    }
+    Ok(op)
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(r =>
+    ensures r.is_ok() ==> match r.unwrap() {
+        None=>empty(s@),
+        Some(row)=>denotes(s@,prior@,row),
+    },
+))]
+fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
+    let (b, i) = next(s, 0);
+    if b.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! {assert(ext_equal(b@,seq![])); assert(empty(s@));}
+        return Ok(None);
+    }
+    let row = prior.len();
+    if row >= LIMIT {
+        return Err(Problem::Limit);
+    }
+    let op = read_op(b)?;
+    let (x, j) = argument(s, i, 1, row)?;
+    let (y, k) = argument(s, j, 2, row)?;
+    // Defer a padding diagnostic until the preceding operands have been checked.
+    let ternary = matches!(op, GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq);
+    let (z, end) = if ternary { argument(s, k, 3, row)? } else { (Operand::Literal(0), k) };
+    let Some(v) = evaluate(op, x, y, z, prior) else {
+        return Err(match op {
+            GraphOp::Spin | GraphOp::Mulq => Problem::ComponentDomain,
+            GraphOp::Crt => Problem::CrtDomain,
+            GraphOp::Tick => Problem::TickDomain,
+            GraphOp::Quot | GraphOp::Rem | GraphOp::Div | GraphOp::Mod => Problem::DivisionDomain,
+            GraphOp::Count | GraphOp::Eyes | GraphOp::Shell => Problem::CountDomain,
+            GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow => Problem::FieldDomain,
+            GraphOp::Pinch | GraphOp::Coherence | GraphOp::Transpose => Problem::MatrixPadding,
+            GraphOp::Plane => Problem::PlaneDomain,
+            GraphOp::No11 => Problem::No11Padding,
+            GraphOp::Shl | GraphOp::Shr => Problem::ShiftDistance,
+            _ => Problem::NegPadding,
+        });
+    };
+    let l = if ternary {
+        end
+    } else {
+        let (padding, l) = argument(s, k, 3, row)?;
+        if !matches!(padding, Operand::Literal(0)) { return Err(Problem::Padding); }
+        l
+    };
+    let (extra, _h) = next(s, l);
+    if !extra.is_empty() {
+        return Err(Problem::Extra);
+    }
+    let name = graph_name(row as u64, op, x, y, z);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ext_equal(extra@,seq![]));
         assert(form(s@,op,x,y,z));
     }
     Ok(Some(Row {
@@ -533,6 +674,8 @@ pub open spec fn same_row(r:Row,q:Question)->bool {
         let left=r.original==GraphOp::Shl;
         let d=r.right as u32;
         q.left==routed(left,r.left,d) && q.right==keep(left,d)
+    } else if component(r.original) && r.third<4 {
+        (q.left,q.right)==component_inputs(r.left,r.right,r.third,r.original!=GraphOp::Mulq)
     } else if r.original==GraphOp::Crt && crt_domain(r.left,r.right,r.third) {
         (q.left,q.right)==crt_inputs(r.left,r.right,r.third)
     } else if r.original==GraphOp::Times {
@@ -823,6 +966,13 @@ fn questions(rs: &[Row]) -> Vec<Question<'_>> {
     while i < rs.len() {
         let row = &rs[i];
         let (left, right) = match row.original {
+            GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => {
+                if row.third < 4 {
+                    component_parts(row.left, row.right, row.third, !matches!(row.original, GraphOp::Mulq))
+                } else {
+                    (row.left, row.right)
+                }
+            }
             GraphOp::Crt if row.left < 3 && row.right < 4 && row.third < 5 =>
                 crt_parts(row.left, row.right, row.third),
             GraphOp::Times => product_parts(row.left, row.right),

@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::div_mod::{lemma_add_mod_noop, lemma_div_pos_is_pos, lemma_fundamental_div_mod,
-    lemma_fundamental_div_mod_converse, lemma_mod_bound};
+    lemma_fundamental_div_mod_converse, lemma_mod_bound, lemma_small_mod, lemma_mod_adds};
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::mul::{lemma_mul_is_distributive_add, lemma_mul_nonnegative, lemma_mul_inequality, lemma_mul_is_commutative};
 #[cfg(verus_keep_ghost)]
@@ -187,6 +187,9 @@ pub enum GraphOp {
     Minus,
     Neg,
     Meet,
+    Dot,
+    Spin,
+    Mulq,
     Crt,
     Tick,
     Times,
@@ -697,6 +700,75 @@ pub proof fn selected_at(plane:bool,x:u64,y:u64,i:u64)
     assert((((a&b)>>i)&1==1)==(((a>>i)&1==1) && ((b>>i)&1==1))) by(bit_vector);
 }
 
+pub open spec fn component(op:GraphOp)->bool {
+    op==GraphOp::Dot || op==GraphOp::Spin || op==GraphOp::Mulq
+}
+
+pub open spec fn signed_lane(x:u64,i:u64)->int {
+    let n=((x >> ((16*(3-i)) as u64))%65536) as int;
+    if n>=32768 {n-65536} else {n}
+}
+
+pub open spec fn component_term(x:u64,y:u64,z:u64,conj:bool,i:u64)->int {
+    let j=i^z;
+    let n=signed_lane(x,i)*signed_lane(y,j);
+    let reverse=i!=0 && j!=0 && (i==j || (i==2 && j==1) || (i==3 && j==2) || (i==1 && j==3));
+    if reverse==(conj && i!=0) {n} else {-n}
+}
+
+pub open spec fn half_component(x:u64,y:u64,z:u64,conj:bool,i:u64)->int {
+    component_term(x,y,z,conj,i) + component_term(x,y,z,conj,(i+1) as u64)
+}
+
+pub open spec fn hamilton(x:u64,y:u64,z:u64,conj:bool)->int {
+    half_component(x,y,z,conj,0) + half_component(x,y,z,conj,2)
+}
+
+pub open spec fn component_inputs(x:u64,y:u64,z:u64,conj:bool)->(u64,u64) {
+    (half_component(x,y,z,conj,0) as u64, half_component(x,y,z,conj,2) as u64)
+}
+
+proof fn bound_term(x:u64,y:u64,z:u64,c:bool,i:u64)
+    ensures -1073741824 <= component_term(x,y,z,c,i) <= 1073741824,
+{
+    let a=signed_lane(x,i);
+    let b=signed_lane(y,i^z);
+    assert(-1073741824<=a*b<=1073741824) by(nonlinear_arith)
+        requires -32768<=a<=32767, -32768<=b<=32767;
+}
+
+proof fn encode_half(n:int)
+    requires -4294967296<=n<=4294967296,
+    ensures (n as u64) as int==n%18446744073709551616int,
+        (n as u64) as i64 as int==n,
+{
+    let v=n as i64;
+    assert((v as u64) as i64==v && (v as u64) as i128==
+        if v>=0 {v as i128} else {(v as i128+18446744073709551616i128) as i128}) by(bit_vector);
+    if n>=0 {lemma_small_mod(n as nat,18446744073709551616nat);}
+    else {lemma_fundamental_div_mod_converse(n,18446744073709551616int,-1,n+18446744073709551616int);}
+}
+
+pub proof fn component_columns(x:u64,y:u64,z:u64,c:bool)
+    requires z<4,
+    ensures ({
+        let (a,b)=component_inputs(x,y,z,c);
+        let w=hamilton(x,y,z,c);
+        &&& -4294967296<=w<=4294967296
+        &&& (a+b)%18446744073709551616int == w as u64 as int
+        &&& w as u64 as i64 as int==w
+    }),
+{
+    bound_term(x,y,z,c,0); bound_term(x,y,z,c,1);
+    bound_term(x,y,z,c,2); bound_term(x,y,z,c,3);
+    let a=half_component(x,y,z,c,0);
+    let b=half_component(x,y,z,c,2);
+    encode_half(a);
+    encode_half(b);
+    encode_half(a+b);
+    lemma_mod_adds(a,b,18446744073709551616int);
+}
+
 pub open spec fn crt_domain(x:u64,y:u64,z:u64)->bool {
     x<3 && y<4 && z<5
 }
@@ -723,6 +795,8 @@ pub proof fn crt_columns(x:u64,y:u64,z:u64)
 
 pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64, z: u64) -> int {
     match op {
+        GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq =>
+            hamilton(x,y,z,op!=GraphOp::Mulq) as u64 as int,
         GraphOp::Crt => crt_sum(x,y,z)%60,
         GraphOp::Tick => clock_ticks(x,y) as int,
         GraphOp::Times => (x as int*y as int)%18446744073709551616int,
@@ -748,8 +822,11 @@ pub open spec fn computed(op: GraphOp, operation: Operation, x: u64, y: u64, z: 
 pub open spec fn graph_value(
     op: GraphOp, x: Operand, y: Operand, z: Operand, prior: Seq<u64>,
 ) -> Option<(Operation, u64, u64, u64)> {
-    if op!=GraphOp::Crt && z!=Operand::Literal(0) {None} else {match (operand_value(x, prior), operand_value(y, prior), operand_value(z, prior)) {
+    if op!=GraphOp::Crt && op!=GraphOp::Spin && op!=GraphOp::Mulq && z!=Operand::Literal(0) {None} else {match (operand_value(x, prior), operand_value(y, prior), operand_value(z, prior)) {
         (Some(x_value), Some(y_value), Some(z_value)) => match op {
+            GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => if z_value<4 {
+                Some((Operation::Add,x_value,y_value,z_value))
+            } else {None},
             GraphOp::Crt => if crt_domain(x_value,y_value,z_value) {
                 Some((Operation::Sub,x_value,y_value,z_value))
             } else {None},
@@ -974,6 +1051,46 @@ pub fn field_parts(op: GraphOp, x: u64, y: u64) -> (u64, u64) {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(v =>
+    requires i<4,
+    ensures v as int==signed_lane(x,i), -32768<=v<=32767,
+))]
+fn lane(x: u64, i: u64) -> i64 {
+    let n = (x >> (16 * (3 - i))) % 65536;
+    if n >= 32768 { n as i64 - 65536 } else { n as i64 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(v =>
+    requires z<4, i<4,
+    ensures v as int==component_term(x,y,z,c,i), -1073741824<=v<=1073741824,
+))]
+fn term(x: u64, y: u64, z: u64, c: bool, i: u64) -> i64 {
+    let j = i ^ z;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(j<4) by(bit_vector) requires i<4,z<4,j==i^z; }
+    let a = lane(x, i);
+    let b = lane(y, j);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(-1073741824<=a*b<=1073741824) by(nonlinear_arith)
+            requires -32768<=a<=32767,-32768<=b<=32767;
+    }
+    let n = a * b;
+    let reverse = i != 0 && j != 0 && (i == j || (i == 2 && j == 1)
+        || (i == 3 && j == 2) || (i == 1 && j == 3));
+    if reverse == (c && i != 0) { n } else { -n }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires z<4,
+    ensures out==component_inputs(x,y,z,c),
+))]
+pub fn component_parts(x: u64, y: u64, z: u64, c: bool) -> (u64, u64) {
+    let a = term(x, y, z, c, 0) + term(x, y, z, c, 1);
+    let b = term(x, y, z, c, 2) + term(x, y, z, c, 3);
+    (a as u64, b as u64)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires crt_domain(x,y,z),
     ensures out==crt_inputs(x,y,z),
@@ -985,6 +1102,7 @@ pub fn crt_parts(x: u64, y: u64, z: u64) -> (u64, u64) {
 #[cfg(verus_keep_ghost)]
 verus! {
 spec fn in_domain(op:GraphOp,x:u64,y:u64,z:u64)->bool {
+    &&& component(op) ==> z<4
     &&& op==GraphOp::Crt ==> crt_domain(x,y,z)
     &&& op==GraphOp::Tick ==> y>0
     &&& division_op(op) ==> divides(op,x,y)
@@ -1001,11 +1119,15 @@ spec fn in_domain(op:GraphOp,x:u64,y:u64,z:u64)->bool {
 fn inputs(op: GraphOp, x: Operand, y: Operand, z: Operand, prior: &[u64])
     -> Option<(Operation, u64, u64, u64)>
 {
-    if !matches!(op, GraphOp::Crt) && !matches!(z, Operand::Literal(0)) { return None; }
+    if !matches!(op, GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq) && !matches!(z, Operand::Literal(0)) { return None; }
     let third = resolve(z, prior)?;
     let x_value = resolve(x, prior)?;
     let y_value = resolve(y, prior)?;
     let (operation, left, right) = match op {
+        GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => {
+            if third >= 4 { return None; }
+            (Operation::Add, x_value, y_value)
+        }
         GraphOp::Crt if x_value < 3 && y_value < 4 && third < 5 => (Operation::Sub, x_value, y_value),
         GraphOp::Crt => return None,
         GraphOp::Tick if y_value == 0 => return None,
@@ -1062,11 +1184,25 @@ fn inputs(op: GraphOp, x: Operand, y: Operand, z: Operand, prior: &[u64])
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires z<4,
+    ensures out==hamilton(x,y,z,c) as u64,
+))]
+fn component_word(x: u64, y: u64, z: u64, c: bool) -> u64 {
+    let (a, b) = component_parts(x, y, z, c);
+    #[cfg(verus_keep_ghost)]
+    proof! { component_columns(x,y,z,c); }
+    a.wrapping_add(b)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires in_domain(op,left,right,third),
     ensures out as int == computed(op,operation,left,right,third),
 ))]
 fn compute(op: GraphOp, operation: Operation, left: u64, right: u64, third: u64) -> u64 {
     match op {
+        GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq => {
+            component_word(left, right, third, !matches!(op, GraphOp::Mulq))
+        }
         GraphOp::Crt => {
             let (a, b) = crt_parts(left, right, third);
             #[cfg(verus_keep_ghost)]
@@ -1578,6 +1714,9 @@ pub open spec fn mask(x:Operand,y:Operand,z:Operand)->u8 {
 }
 pub open spec fn opcode(op:GraphOp)->Seq<u8> {
     match op {
+        GraphOp::Dot=>seq![57u8],
+        GraphOp::Spin=>seq![49u8,48u8],
+        GraphOp::Mulq=>seq![51u8,51u8],
         GraphOp::Crt=>seq![49u8,51u8],
         GraphOp::Tick=>seq![49u8,52u8],
         GraphOp::Times=>seq![50u8,51u8],
@@ -1743,6 +1882,9 @@ fn append_values(out: &mut Vec<u8>, x: Operand, y: Operand, z: Operand) {
 fn append_op(out: &mut Vec<u8>, op: GraphOp, x: Operand, y: Operand, z: Operand) {
     out.extend_from_slice(&[b'o', b'p']);
     match op {
+        GraphOp::Dot => out.push(b'9'),
+        GraphOp::Spin => out.extend_from_slice(&[b'1', b'0']),
+        GraphOp::Mulq => out.extend_from_slice(&[b'3', b'3']),
         GraphOp::Crt => out.extend_from_slice(&[b'1', b'3']),
         GraphOp::Tick => out.extend_from_slice(&[b'1', b'4']),
         GraphOp::Times => out.extend_from_slice(&[b'2', b'3']),

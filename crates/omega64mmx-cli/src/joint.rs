@@ -8,9 +8,11 @@ use omega64lang_core::business_graph::{self as graph, rendered};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{graph_value,operand_value,Operand,routed,keep,shift,shift_bit,shift_wiring,shift_result,board_op,member,part,selected,selected_at};
 #[cfg(verus_keep_ghost)]
-use omega64mmx_core::arithmetic_source::{parsed_row,denotes};
+use omega64mmx_core::arithmetic_source::{parsed_row,denotes,instruction_names,name_bytes};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::claims;
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{component,component_term,component_columns,component_inputs,hamilton};
 #[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::{crt_domain,crt_sum,crt_columns,crt_inputs};
 #[cfg(verus_keep_ghost)]
@@ -802,6 +804,22 @@ proof fn same_ticks(x:u64,y:u64)
     if y>0 {same_ticks(y,(x%y) as u64);}
 }
 
+pub open spec fn component_result(q:Question,x:u64,y:u64,z:u64,c:bool)->bool {
+    &&& z<4 && q.op==Operation::Add
+    &&& (q.left,q.right)==component_inputs(x,y,z,c)
+    &&& q.result as i64 as int==hamilton(x,y,z,c)
+    &&& -4294967296<=q.result as i64 as int<=4294967296
+}
+
+pub proof fn checked_component(t:text::Expected,k:int,q:Question,x:u64,y:u64,z:u64,c:bool)
+    requires arithmetic(t,k,q),z<4,q.op==Operation::Add,
+        (q.left,q.right)==component_inputs(x,y,z,c),
+    ensures component_result(q,x,y,z,c),
+{
+    component_columns(x,y,z,c);
+    wrapped_arithmetic(t,k,q);
+}
+
 pub open spec fn reconstructed(q:Question,x:u64,y:u64,z:u64)->bool {
     &&& crt_domain(x,y,z) && q.op==Operation::Sub
     &&& (q.left,q.right)==crt_inputs(x,y,z)
@@ -889,6 +907,7 @@ pub proof fn checked_field(t:text::Expected,k:int,q:Question,op:GraphOp,x:u64,y:
 pub open spec fn row_wiring(r:Row,q:Question)->bool {
     &&& shift(r.original) ==> shifted(q,r.original==GraphOp::Shl,r.left,r.right)
     &&& r.original==GraphOp::Times ==> multiplied(q,r.left,r.right)
+    &&& component(r.original) ==> component_result(q,r.left,r.right,r.third,r.original!=GraphOp::Mulq)
     &&& r.original==GraphOp::Crt ==> reconstructed(q,r.left,r.right,r.third)
     &&& r.original==GraphOp::Tick ==> ticked(q,r.left,r.right)
     &&& division_op(r.original) ==> divided(q,r.original,r.left,r.right)
@@ -924,7 +943,7 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
         if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) || division_op(rs[i].original)
-            || rs[i].original==GraphOp::Crt || rs[i].original==GraphOp::Tick || rs[i].original==GraphOp::Times {
+            || component(rs[i].original) || rs[i].original==GraphOp::Crt || rs[i].original==GraphOp::Tick || rs[i].original==GraphOp::Times {
             parsed_row(src,src.len() as int,prior,rs,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
             assert(denotes(s,prior.take(i),rs[i]));
@@ -932,6 +951,8 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
                 checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
             } else if rs[i].original==GraphOp::Times {
                 checked_product(t,i,qs[i],rs[i].left,rs[i].right);
+            } else if component(rs[i].original) {
+                checked_component(t,i,qs[i],rs[i].left,rs[i].right,rs[i].third,rs[i].original!=GraphOp::Mulq);
             } else if rs[i].original==GraphOp::Crt {
                 checked_crt(t,i,qs[i],rs[i].left,rs[i].right,rs[i].third);
             } else if rs[i].original==GraphOp::Tick {
@@ -1067,6 +1088,9 @@ pub open spec fn joined(genesis: Seq<u8>, source: Seq<u8>, target: Seq<u8>, mmb:
 // An opcode and three raw slots retain distinctions erased by evaluation.
 pub open spec fn raw(row:Row, node:RawNode) -> bool {
     &&& node.op == match row.original {
+        GraphOp::Dot=>9u64,
+        GraphOp::Spin=>10u64,
+        GraphOp::Mulq=>33u64,
         GraphOp::Crt=>13u64,
         GraphOp::Tick=>14u64,
         GraphOp::Times=>23u64,
@@ -1098,6 +1122,9 @@ pub open spec fn raw(row:Row, node:RawNode) -> bool {
 // value is argument x, but it is the right input of the subtraction.
 pub open spec fn event(row:Row) -> graph::Observation {
     match row.original {
+        GraphOp::Dot => graph::io(9,row.left,row.right,row.third,row.result),
+        GraphOp::Spin => graph::io(10,row.left,row.right,row.third,row.result),
+        GraphOp::Mulq => graph::io(33,row.left,row.right,row.third,row.result),
         GraphOp::Crt => graph::io(13,row.left,row.right,row.third,row.result),
         GraphOp::Tick => graph::io(14,row.left,row.right,0,row.result),
         GraphOp::Times => graph::io(23,row.left,row.right,0,row.result),
@@ -1171,35 +1198,7 @@ proof fn call_inputs(row:Row,prev:Seq<u64>,i:int,node:RawNode)
 
 pub open spec fn emitted(program:Seq<u8>,reference:Seq<u8>,nodes:Seq<RawNode>) -> bool {
     exists |names:Seq<Seq<u8>>, split:int| {
-        &&& names.len()==32
-        &&& names[12]==seq![99u8,114u8,116u8]
-        &&& names[13]==seq![116u8,105u8,99u8,107u8]
-        &&& names[22]==seq![116u8,105u8,109u8,101u8,115u8]
-        &&& names[10]==seq![113u8,117u8,111u8,116u8]
-        &&& names[11]==seq![114u8,101u8,109u8]
-        &&& names[29]==seq![100u8,105u8,118u8]
-        &&& names[30]==seq![109u8,111u8,100u8]
-        &&& names[3]==seq![99u8,111u8,117u8,110u8,116u8]
-        &&& names[5]==seq![101u8,121u8,101u8,115u8]
-        &&& names[16]==seq![115u8,104u8,101u8,108u8,108u8]
-        &&& names[4]==seq![122u8,111u8,111u8,109u8]
-        &&& names[15]==seq![99u8,101u8,108u8,108u8]
-        &&& names[17]==seq![99u8,111u8,110u8,106u8]
-        &&& names[19]==seq![115u8,104u8,97u8,100u8,111u8,119u8]
-        &&& names[0]==seq![112u8,105u8,110u8,99u8,104u8]
-        &&& names[1]==seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8]
-        &&& names[2]==seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8]
-        &&& names[14]==seq![112u8,108u8,97u8,110u8,101u8]
-        &&& names[18]==seq![110u8,111u8,49u8,49u8]
-        &&& names[27]==seq![115u8,104u8,108u8]
-        &&& names[28]==seq![115u8,104u8,114u8]
-        &&& names[20]==seq![109u8,101u8,101u8,116u8]
-        &&& names[24]==seq![97u8,110u8,100u8]
-        &&& names[25]==seq![111u8,114u8]
-        &&& names[26]==seq![120u8,111u8,114u8]
-        &&& names[21]==seq![112u8,108u8,117u8,115u8]
-        &&& names[23]==seq![109u8,105u8,110u8,117u8,115u8]
-        &&& names[31]==seq![110u8,101u8,103u8]
+        &&& instruction_names(names)
         &&& #[trigger] render::sole_entry(reference,split)
         &&& split+render::ENTRY@.len()==reference.len()
         &&& #[trigger] render::exact_entry(program.skip(split),nodes,names)
@@ -1234,6 +1233,16 @@ proof fn prior_slot(goals:Seq<graph::Observation>,prior:Seq<u64>,i:int,
     }
 }
 
+proof fn component_call(g:graph::Observation)
+    requires g.op==9 || g.op==10 || g.op==33, g.z<4,
+        g.out as i64 as int==hamilton(g.x,g.y,g.z,g.op!=33),
+    ensures graph::component_contribution(g,0)+graph::component_contribution(g,1)
+        +graph::component_contribution(g,2)+graph::component_contribution(g,3)==g.out as i64 as int,
+{
+    assert forall |i:u64| i<4 implies #[trigger] graph::component_contribution(g,i)==
+        component_term(g.x,g.y,g.z,g.op!=33,i) by {}
+}
+
 proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
     requires nodes.len()==rows.len()==prior.len(), 0<=i<rows.len(),
         raw(rows[i],nodes[i]),applies(rows,nodes,prior,i),
@@ -1254,13 +1263,17 @@ proof fn closed_call(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>,i:int)
     prior_slot(goals,prior,i,node.refs,2,node.z,g.z);
     flags(row.x,row.y,row.z,node.refs);
     assert(node.refs<8);
-    if g.op!=13 {assert(row.z==Operand::Literal(0) && node.refs<4);}
+    if g.op!=10 && g.op!=13 && g.op!=33 {assert(row.z==Operand::Literal(0) && node.refs<4);}
     if g.op==32 {
         assert(row.original==GraphOp::Neg);
         assert(row.y==Operand::Literal(0));
         assert(node.refs<2);
     }
-    if g.op==13 {
+    if g.op==9 || g.op==10 || g.op==33 {
+        component_columns(g.x,g.y,g.z,g.op!=33);
+        component_call(g);
+        graph::component_meaning(g);
+    } else if g.op==13 {
         graph::crt_meaning(g);
     } else if g.op==14 {
         same_ticks(g.x,g.y);
@@ -1387,8 +1400,9 @@ pub open spec fn confirms(t:text::Expected,i:int,row:Row,g:graph::Observation) -
     exists |q:Question| {
         &&& #[trigger] same_row(row,q)
         &&& arithmetic(t,i,q) && g.out==q.result && g.z==row.third
-        &&& g.op!=13 ==> g.z==0
+        &&& g.op!=10 && g.op!=13 && g.op!=33 ==> g.z==0
         &&& match g.op {
+            9 | 10 | 33 => component_result(q,g.x,g.y,g.z,g.op!=33),
             13 => reconstructed(q,g.x,g.y,g.z),
             14 => ticked(q,g.x,g.y),
             23 => multiplied(q,g.x,g.y),
@@ -1464,6 +1478,8 @@ proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,refer
         }) by {
         assert(translation(program,reference,prior,rows,nodes));
         assert(trace==events(rows));
+        assert(exact_parse(t,rows,n));
+        assert(rows.len()==n);
         let qs=choose |qs:Seq<Question>| {
             &&& qs.len()==n
             &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rows[i],qs[i])
@@ -1507,7 +1523,7 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 74a7255a0f4fa4c4531e252a58bb28a80aa86ef1cb5266ea262c463c46447c9c 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+// verus-boundary 02cca2b97d94ee4ce609af12e90ffe2a99726251ccd776c93aa56d5ad02505e2 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1525,6 +1541,9 @@ pub fn verify(
     while i < rows.len() {
         let row = &rows[i];
         let op = match row.original {
+            GraphOp::Dot => 9,
+            GraphOp::Spin => 10,
+            GraphOp::Mulq => 33,
             GraphOp::Crt => 13,
             GraphOp::Tick => 14,
             GraphOp::Times => 23,
@@ -1570,35 +1589,7 @@ pub fn verify(
         Err(error) => return Err(Failure::Layout(error)),
     };
     if let Some((program, reference)) = rust {
-        let mut names: [&[u8]; 32] = [&[]; 32];
-        names[12] = &[b'c', b'r', b't'];
-        names[13] = &[b't', b'i', b'c', b'k'];
-        names[22] = &[b't', b'i', b'm', b'e', b's'];
-        names[10] = &[b'q', b'u', b'o', b't'];
-        names[11] = &[b'r', b'e', b'm'];
-        names[29] = &[b'd', b'i', b'v'];
-        names[30] = &[b'm', b'o', b'd'];
-        names[3] = &[b'c', b'o', b'u', b'n', b't'];
-        names[5] = &[b'e', b'y', b'e', b's'];
-        names[16] = &[b's', b'h', b'e', b'l', b'l'];
-        names[4] = &[b'z', b'o', b'o', b'm'];
-        names[15] = &[b'c', b'e', b'l', b'l'];
-        names[17] = &[b'c', b'o', b'n', b'j'];
-        names[19] = &[b's', b'h', b'a', b'd', b'o', b'w'];
-        names[0] = &[b'p', b'i', b'n', b'c', b'h'];
-        names[1] = &[b'c', b'o', b'h', b'e', b'r', b'e', b'n', b'c', b'e'];
-        names[2] = &[b't', b'r', b'a', b'n', b's', b'p', b'o', b's', b'e'];
-        names[14] = &[b'p', b'l', b'a', b'n', b'e'];
-        names[18] = &[b'n', b'o', b'1', b'1'];
-        names[27] = &[b's', b'h', b'l'];
-        names[28] = &[b's', b'h', b'r'];
-        names[20] = &[b'm', b'e', b'e', b't'];
-        names[24] = &[b'a', b'n', b'd'];
-        names[25] = &[b'o', b'r'];
-        names[26] = &[b'x', b'o', b'r'];
-        names[21] = &[b'p',b'l',b'u',b's'];
-        names[23] = &[b'm',b'i',b'n',b'u',b's'];
-        names[31] = &[b'n',b'e',b'g'];
+        let names = omega64mmx_core::arithmetic_source::rust_names();
         let head = match render::check_program(program, reference, &nodes, &names) {
             Ok(prefix) => prefix,
             Err(error) => return Err(Failure::Rust(error)),
@@ -1609,34 +1600,8 @@ pub fn verify(
         #[cfg(verus_keep_ghost)]
         proof! {
             let table=render::catalogue(names@);
-            assert(ext_equal(table[12],seq![99u8,114u8,116u8]));
-            assert(ext_equal(table[13],seq![116u8,105u8,99u8,107u8]));
-            assert(ext_equal(table[22],seq![116u8,105u8,109u8,101u8,115u8]));
-            assert(ext_equal(table[10],seq![113u8,117u8,111u8,116u8]));
-            assert(ext_equal(table[11],seq![114u8,101u8,109u8]));
-            assert(ext_equal(table[29],seq![100u8,105u8,118u8]));
-            assert(ext_equal(table[30],seq![109u8,111u8,100u8]));
-            assert(ext_equal(table[3],seq![99u8,111u8,117u8,110u8,116u8]));
-            assert(ext_equal(table[5],seq![101u8,121u8,101u8,115u8]));
-            assert(ext_equal(table[16],seq![115u8,104u8,101u8,108u8,108u8]));
-            assert(ext_equal(table[4],seq![122u8,111u8,111u8,109u8]));
-            assert(ext_equal(table[15],seq![99u8,101u8,108u8,108u8]));
-            assert(ext_equal(table[17],seq![99u8,111u8,110u8,106u8]));
-            assert(ext_equal(table[19],seq![115u8,104u8,97u8,100u8,111u8,119u8]));
-            assert(ext_equal(table[0],seq![112u8,105u8,110u8,99u8,104u8]));
-            assert(ext_equal(table[1],seq![99u8,111u8,104u8,101u8,114u8,101u8,110u8,99u8,101u8]));
-            assert(ext_equal(table[2],seq![116u8,114u8,97u8,110u8,115u8,112u8,111u8,115u8,101u8]));
-            assert(ext_equal(table[14],seq![112u8,108u8,97u8,110u8,101u8]));
-            assert(ext_equal(table[18],seq![110u8,111u8,49u8,49u8]));
-            assert(ext_equal(table[27],seq![115u8,104u8,108u8]));
-            assert(ext_equal(table[28],seq![115u8,104u8,114u8]));
-            assert(ext_equal(table[20],seq![109u8,101u8,101u8,116u8]));
-            assert(ext_equal(table[24],seq![97u8,110u8,100u8]));
-            assert(ext_equal(table[25],seq![111u8,114u8]));
-            assert(ext_equal(table[26],seq![120u8,111u8,114u8]));
-            assert(ext_equal(table[21],seq![112u8,108u8,117u8,115u8]));
-            assert(ext_equal(table[23],seq![109u8,105u8,110u8,117u8,115u8]));
-            assert(ext_equal(table[31],seq![110u8,101u8,103u8]));
+            assert(ext_equal(table,name_bytes(names@)));
+            assert(instruction_names(table));
             assert(render::sole_entry(reference@,head@.len() as int));
             assert(render::exact_entry(program@.skip(head@.len() as int),nodes@,table));
             assert(emitted(program@,reference@,nodes@));
