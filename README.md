@@ -24,13 +24,36 @@ For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 After B and C pass, this publishes C. Obtain this checkout and its
 [manifest](spec/replay.sha256) independently. Use `sh replay.sh --tools NEW_BIN`
 to build the pure Rust checker, standard C checker, question and research
-receivers, business auditor and same-build reference test. Keep these six
+receivers, paired receiver, business auditor and same-build reference test. Keep these seven
 executables, genesis and checker.receipt together in a trusted directory.
 Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE` from
 the checkout. Before and after replay the receiver compares local build
 inputs, versions and tool hashes against the receipt. Protect the checkout,
 bundle and tools throughout. Simultaneous replacement of the tools and
 receipt cannot be detected by this comparison alone.
+
+### Candidate proof pairs
+
+For the current compiler use the receiver from the trusted tools directory.
+
+```sh
+omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
+```
+
+[Replay](replay.sh) passes the independently selected source and the same
+target to [the receiver](checks/rows/receive.rs) and checks the proof again
+with MM0-C. Each source row has two named statements. The receiver checks
+the original operands, including reference tags, before checking the Rust
+bytes. It reconstructs intermediate values from the operands and the slots
+in the proof. For example, the final hit test with arguments 2 and 4 can
+have identical MMB bytes. A target swap fails at `Name(5)` and a Rust swap
+fails at `Row(5)`.
+
+The standalone question command below describes the single-operation
+format. It does not cover the compiler's multi-step proofs. The new
+success contract covers accepted inputs. The file adapter, runtime
+extraction, rustc and external execution remain separate obligations.
+The pins here are integration candidates. Adoption and freeze remain open.
 
 ### Evidence mapping
 

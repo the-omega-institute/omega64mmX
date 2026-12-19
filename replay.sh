@@ -2,10 +2,10 @@
 set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
-kernel=d3a424595574eda50ce776bdfe8d350abb42733c
+kernel=c38cf8ae2677f18003d02e28f4652e46972ca7a7
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
-compiler=202a7143f088198e9e75fbf4fa332ad48f4f14be
-compiler_source=998c43a9f2b93eef202e46912a0fc7c15416ff8547b6f28336fed0542bb39a12
+compiler=868841dc74c1e7bcafec92f42b58d45ef54c829c
+compiler_source=4e6b8a9f4ea4754acf02c31c289ba6e4a0bdeb2c9dc1278d8887b80b67ef6ab6
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 bundle_artifacts='program.nodes program.rs program.mm0 program.mm1 program.mmb actual trajectory
@@ -37,7 +37,7 @@ select_bootstrap_compiler() {
 prepare_checkers() {
     mkdir -- "$1"
     cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli \
-        target/release/omega64mmx-question "$business_audit" "$work/genesis-reference" "$1/"
+        target/release/omega64mmx-question "$work/omega64mmx-receive" "$business_audit" "$work/genesis-reference" "$1/"
     cp -- "$work/omega64mm0/spec/genesis.mm0" "$1/"
     checker_record "$1" > "$1/checker.receipt"
 }
@@ -49,7 +49,7 @@ bundle_checksums() (
 
 verify_business() (
     source=$1 base=$2
-    "$tools/omega64mmx-question" --verify-rust "$genesis" "$source" \
+    "$tools/omega64mmx-receive" "$genesis" "$source" \
         "$base.mm0" "$base.mmb" "$base.rs" || return $?
     "$tools/mm0-c" "$base.mmb" < "$base.mm0"
 )
@@ -327,13 +327,7 @@ jq -ser --arg pin "$kernel" '
     | .target.src_path, ([.filenames[] | select(endswith(".rlib"))]
         | if length == 1 then .[0] else error("expected one MM0 rlib") end)
 ' "$work/release.json" > "$work/kernel-artifact"
-{
-    IFS= read -r kernel_source
-    IFS= read -r kernel_library
-} < "$work/kernel-artifact"
-rustc --edition=2021 --test "${kernel_source%/src/lib.rs}/tests/cases.rs" \
-    --extern "omega64mm0_core=$kernel_library" -o "$work/genesis-reference"
-check_genesis_reference "$work/genesis-reference"
+build_receiver "$work"
 bin="$work/omega64mm0/target/release"
 curl -fsSL "https://codeload.github.com/the-omega-institute/mm0/tar.gz/$reference" -o "$work/mm0.tar.gz"
 printf '%s  %s\n' "$digest" "$work/mm0.tar.gz" | sha256sum -c -

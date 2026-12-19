@@ -1,0 +1,196 @@
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#[path="../../crates/omega64mmx-cli/src/joint.rs"] pub mod standard;
+#[path="counts.rs"] pub mod tally;
+use omega64mmx_core::{claims,arithmetic_source::same_row,arithmetic_question::Question};
+#[path="hamilton.rs"] pub mod hj;
+#[path="transition.rs"] pub mod lnequal1;
+#[path="lanes.rs"] pub mod lanejoin;
+#[path="product.rs"] pub mod prod;
+#[path="division.rs"] pub mod div;
+pub mod clock;
+pub mod crt;
+use vstd::prelude::*;
+use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
+use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
+use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
+verus! {
+pub const PREFIX: &[u8;16372] = include_bytes!(env!("OMEGA64_RECEIVER_PREFIX"));
+pub open spec fn named(t:Expected,i:int,r:Row)->bool {
+    &&& 0<=i && 2*i+1<t.labels@.len()
+    &&& t.labels@[2*i].0@==r.name@+seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8]
+    &&& t.labels@[2*i+1].0@==r.name@+seq![95u8,115u8,111u8,117u8,110u8,100u8]
+}
+
+pub proof fn no_rewire(t:Expected,u:Expected,i:int,r:Row,p:Seq<u64>,a:Seq<u8>,
+    s:Row,q:Seq<u64>,b:Seq<u8>)
+    requires canonical_text(t),canonical_text(u),t.source.0@==u.source.0@,
+        denotes(a,p,r),denotes(b,q,s),named(t,i,r),named(u,i,s),
+    ensures r.x==s.x,r.y==s.y,r.z==s.z,r.original==s.original,p.len()==q.len(),
+{
+    same_text(t,u);
+    assert(t.labels@[2*i].0@==u.labels@[2*i].0@);
+    let tail=seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8];
+    assert(r.name@+tail==s.name@+tail);
+    assert((r.name@+tail).len()==r.name@.len()+tail.len());
+    assert((s.name@+tail).len()==s.name@.len()+tail.len());
+    assert((r.name@+tail).len()==(s.name@+tail).len());
+    assert(r.name@.len()==s.name@.len());
+    assert(ext_equal((r.name@+tail).take(r.name@.len() as int),r.name@));
+    assert(ext_equal((s.name@+tail).take(s.name@.len() as int),s.name@));
+    assert(ext_equal(r.name@,s.name@));
+    unique_identity(p.len() as u64,q.len() as u64,r.original,s.original,r.x,r.y,r.z,s.x,s.y,s.z);
+}
+
+fn compare(label:&[u8],name:&[u8],tail:&[u8])->(b:bool)
+    ensures b <==> label@==name@+tail@,
+{
+    if name.len()>label.len() {return false;}
+    let n=name.len();
+    let p=&label[..n];
+    let q=&label[n..];
+    let b=omega64mmx_core::mismatch(p,name).is_none()
+        && omega64mmx_core::mismatch(q,tail).is_none();
+    proof {
+        assert(ext_equal(p@+q@,label@));
+        if b {
+            assert(ext_equal(p@,name@));
+            assert(ext_equal(q@,tail@));
+        }
+        if label@==name@+tail@ {
+            assert(ext_equal(p@,name@));
+            assert(ext_equal(q@,tail@));
+        }
+    }
+    b
+}
+
+pub open spec fn proved(t:Expected,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
+    let r=rs[i];
+    &&& named(t,i,r)
+    &&& r.result==p[i]
+    &&& match r.original {
+        GraphOp::Count|GraphOp::Eyes|GraphOp::Shell=>exists |b:hj::Input| #[trigger] tally::ok_row(t,i,r,p.take(i),&b),
+        GraphOp::Dot|GraphOp::Spin|GraphOp::Mulq=>exists |b:hj::Input| #[trigger] hj::ok_row(t,i,r,p.take(i),&b),
+        GraphOp::Times=>exists |b:prod::Input| #[trigger] prod::ok_row(t,i,r,p.take(i),&b),
+        GraphOp::Div|GraphOp::Mod|GraphOp::Quot|GraphOp::Rem=>exists |b:div::Input| #[trigger] div::ok_row(t,i,r,p.take(i),&b),
+        GraphOp::Step|GraphOp::Hit=>exists |b:lanejoin::Input| #[trigger] lanejoin::ok_row(t,i,r,p.take(i),&b),
+        GraphOp::Crt=>exists |b:crt::Input| #[trigger] crt::ok_row(t,i,r,p.take(i),&b),
+        GraphOp::Tick=>clock::decoded(t,i,r,p.take(i)),
+        _=>standard::ordinary::ordinary(t,i,r),
+    }
+}
+#[derive(Debug)]
+pub enum Rejection {
+    Source,
+    Shape,
+    Proof(&'static str),
+    Name(usize),
+    Slots(usize),
+    Wiring(usize),
+    Program(standard::Failure),
+}
+
+pub fn consume(src:&[u8],t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
+    ensures out.is_ok() ==> canonical_text(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
+        reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
+        standard::rust_bound(src@,program@,PREFIX@,(t.rows.len()/2)) &&
+        (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src@,src@.len() as int,p,rs)
+        && rs.len()==(t.rows.len()/2) && claims::boards(rs)
+        && (forall |k:int,j:int,w:u64| w<64 ==> #[trigger] claims::conclusions(rs,k,j,w))
+        && (forall |h:int| 0<=h<rs.len() ==> #[trigger] proved(t,p,rs,h))),
+{
+    let rs=match parse(src) { Ok(rs)=>rs, Err(_)=>return Err(Rejection::Source) };
+    if t.labels.len()!=2*rs.len() || t.rows.len()!=t.labels.len()
+        || t.names.len()<129 {return Err(Rejection::Shape);}
+    if let Err(e)=reference::check(t,mmb) {return Err(Rejection::Proof(e));}
+    let n=match verify_strict(GENESIS,t.source.0,mmb) {Ok(n)=>n,Err(e)=>return Err(Rejection::Proof(e))};
+    if n!=t.rows.len() {return Err(Rejection::Shape);}
+    let ghost p=choose |p:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,p,rs@);
+    let mut i=0usize;
+    while i<rs.len()
+        invariant i<=rs.len(),rs.len()==(t.rows.len()/2),0<(t.rows.len()/2)<=4096,
+            t.labels.len()==2*rs.len(),t.rows.len()==t.labels.len(),n==t.rows.len(),t.names.len()>=129,
+            canonical_text(t),reference::established(GENESIS@),
+            omega64mm0_core::checked(t.source.0@,mmb@,n),
+            parsed(src@,src@.len() as int,p,rs@),
+            forall |h:int| 0<=h<i ==> #[trigger] proved(t,p,rs@,h),
+        decreases rs.len()-i,
+    {
+        let r=&rs[i];
+        let wit=[b'_',b'w',b'i',b't',b'n',b'e',b's',b's'];
+        let snd=[b'_',b's',b'o',b'u',b'n',b'd'];
+        let first=2*i;
+        if !compare(t.labels[first].0,&r.name,&wit)
+            || !compare(t.labels[first+1].0,&r.name,&snd) {return Err(Rejection::Name(i));}
+        proof {
+            assert(ext_equal(wit@,seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8]));
+            assert(ext_equal(snd@,seq![95u8,115u8,111u8,117u8,110u8,100u8]));
+            assert(named(t,i as int,*r));
+        }
+        proof { parsed_row(src@,src@.len() as int,p,rs@,i as int); }
+        let prior=Ghost(p.take(i as int));
+        let ok=match r.original {
+            GraphOp::Count|GraphOp::Eyes|GraphOp::Shell=>{
+                let b=match tally::decode(t,i,r) {Some(b)=>b,None=>return Err(Rejection::Slots(i))};
+                let ok=tally::check(t,i,r,&b,mmb,n,prior);
+                if ok {assert(tally::ok_row(t,i as int,*r,p.take(i as int),&b));}
+                ok
+            },
+            GraphOp::Dot|GraphOp::Spin|GraphOp::Mulq=>{
+                let b=match hj::decode(t,i,r) {Some(b)=>b,None=>return Err(Rejection::Slots(i))};
+                let ok=hj::check(t,i,r,&b,mmb,n,prior);
+                if ok {assert(hj::ok_row(t,i as int,*r,p.take(i as int),&b));}
+                ok
+            },
+            GraphOp::Times=>{
+                let b=match prod::decode(t,i,r) {Some(b)=>b,None=>return Err(Rejection::Slots(i))};
+                let ok=prod::check(t,i,r,&b,mmb,n,prior);
+                if ok {assert(prod::ok_row(t,i as int,*r,p.take(i as int),&b));}
+                ok
+            },
+            GraphOp::Div|GraphOp::Mod|GraphOp::Quot|GraphOp::Rem=>{
+                let b=match div::decode(t,i,r) {Some(b)=>b,None=>return Err(Rejection::Slots(i))};
+                let ok=div::check(t,i,r,&b,mmb,n,prior);
+                if ok {assert(div::ok_row(t,i as int,*r,p.take(i as int),&b));}
+                ok
+            },
+            GraphOp::Step|GraphOp::Hit=>{
+                let b=match lanejoin::decode(t,i,r) {Some(b)=>b,None=>return Err(Rejection::Slots(i))};
+                let ok=lanejoin::check(t,i,r,&b,mmb,n,prior);
+                if ok {assert(lanejoin::ok_row(t,i as int,*r,p.take(i as int),&b));}
+                ok
+            },
+            GraphOp::Crt=>{
+                let b=match crt::decode(t,i,r) {Some(b)=>b,None=>return Err(Rejection::Slots(i))};
+                let ok=crt::check(t,i,r,&b,mmb,n,prior);
+                if ok {assert(crt::ok_row(t,i as int,*r,p.take(i as int),&b));}
+                ok
+            },
+            GraphOp::Tick=>clock::check_local(t,i,r,mmb,n,prior),
+            _=>standard::ordinary::plain(t,i,r,mmb,n,prior),
+        };
+        if !ok {return Err(Rejection::Wiring(i));}
+        assert(proved(t,p,rs@,i as int));
+        i+=1;
+    }
+    proof {
+        assert forall |h:int| 0<=h<rs.len() implies #[trigger] claims::board_row(rs@,h) by {
+            let row=rs@[h];
+            assert(proved(t,p,rs@,h));
+            match row.original {
+                GraphOp::Count|GraphOp::Eyes|GraphOp::Shell|GraphOp::Dot|GraphOp::Spin|GraphOp::Mulq|GraphOp::Times|GraphOp::Div|GraphOp::Mod|GraphOp::Quot|GraphOp::Rem|GraphOp::Step|GraphOp::Hit|GraphOp::Crt|GraphOp::Tick=>{},
+                _=>{
+                    let q=choose |q:Question| #[trigger] same_row(row,q) && standard::arithmetic(t,h,q) && standard::row_wiring(row,q);
+                    standard::source_board(t,src@,p,rs@,h,q);
+                },
+            }
+        }
+        assert forall |k:int,j:int,w:u64| w<64 implies #[trigger] claims::conclusions(rs@,k,j,w)
+            by {claims::section_38_25(rs@,k,j,w);}
+    }
+    match standard::render_rows(src,&rs,Some((program,PREFIX))) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(Rejection::Program(e)),
+    }
+}
+}

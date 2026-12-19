@@ -19,6 +19,18 @@
 
 编译器和业务程序都由 .o64 生成 Rust。新核验器只对照选定的 MM0 与 MMB。接收方独立重建原题、验证 Rust 字节，再由生产端编译运行并核对输出。引导和语言审计使用语言仓自身的闭合计算检查，冻结的 K5 关系作为数学规格保留，历史对照在独立测试工作区运行。剩余证明与采用义务由 #42 跟踪。
 
+## 候选证明的逐行验收
+
+用可信工具目录里的接收器检查本次编译器生成的程序。
+
+```sh
+omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
+```
+
+[接收器](checks/rows/receive.rs)对每一行检查两条带名定理，核对原始操作数、字面量与前行引用，从证明中的槽和原题重建中间步骤，再核对生成的 Rust 字节。[重放脚本](replay.sh)还将同一份 MM0 与 MMB 交给 C 核验器。例如，末行命中测试的参数 2 和 4 可以产生相同的 MMB。互换目标时应报 `Name(5)`，只换 Rust 时应报 `Row(5)`。
+
+下文的独立原题命令适用于单步格式，不能用于接收多步证明。新合约只保证通过核验的输入。文件读取、运行时提取、rustc 和外部执行仍须分别核验。这里固定的是集成候选，采用和冻结仍在进行。
+
 ## 地址与筛选
 
 按 [§38.24 式 (38.24.1)](https://github.com/the-omega-institute/trureturing-books/blob/2a28ce49200e421bbfefea1506c11244b571390f/books/quantum-geometry/zh/ch38-s24-classical-2cubed-in-quantum-4cubed-and-recursive-nesting.md#L45) 取矩阵行 G、列 P，单轴位为 g、p。矩阵位板按 8G+P 编址。Morton 交织字 w 每位 m=2g+p。域元 β=g+(g⊕p)ω 用 t=2(g⊕p)+g 标号，ω²=ω+1。整字 cell 存成 8(G⊕P)+G。三个地址逐个换算，同一整数在不同布局中通常指向不同的格子。
@@ -51,7 +63,7 @@
 用 `sh replay.sh --bootstrap B1_DELIVERY NEW_DIR` 试跑本地语言交付。新目录保留两代的包、SHA-256 清单、进程记录和 `status`。两代通过且互换包被拒绝时写入试跑回执 `replay.receipt`。标准导出以科研仓固定的语言提交作为版本身份。[B2](https://github.com/the-omega-institute/omega64mmX/issues/7) 记录首次双代交付，[B4](https://github.com/the-omega-institute/omega64mmX/issues/19) 跟踪独立编译器采用。
 引导的 provenance 保留三行，记录编译器源摘要、种子摘要与准确的 rustc 版本。编译器源摘要由接收者固定。
 
-用 `sh replay.sh --export NEW_DIR` 在两代通过后导出 C。接收方独立取得科研提交、[摘要清单](spec/replay.sha256)、原始源码和目标，运行 `sh replay.sh --tools NEW_BIN`。工具目录包含纯 Rust 核验器、标准 C 核验器、原题检查器、科研检查器、语言审计器、同构建参考测试和 genesis。保留本地 checker.receipt，在可信 PATH 最前端加入工具目录，运行 `sh replay.sh --offline BUNDLE`。前后均核对工具摘要和本地输入。接收者须控制源码、构建、工具和记录，检查期间保持工具和包只读。记录和工具若同时被替换，单靠摘要无法认证来源。
+用 `sh replay.sh --export NEW_DIR` 在两代通过后导出 C。接收方独立取得科研提交、[摘要清单](spec/replay.sha256)、原始源码和目标，运行 `sh replay.sh --tools NEW_BIN`。工具目录包含纯 Rust 核验器、标准 C 核验器、原题检查器、科研检查器、逐行接收器、语言审计器、同构建参考测试和 genesis。保留本地 checker.receipt，在可信 PATH 最前端加入工具目录，运行 `sh replay.sh --offline BUNDLE`。前后均核对工具摘要和本地输入。接收者须控制源码、构建、工具和记录，检查期间保持工具和包只读。记录和工具若同时被替换，单靠摘要无法认证来源。
 
 ### 48 件原始证据的去向
 

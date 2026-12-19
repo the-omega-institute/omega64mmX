@@ -1,3 +1,52 @@
+# Use the same pinned sources and export order in verification and delivery.
+build_receiver() (
+    dir=$1
+    artifact() {
+        jq -ser --arg field "$1" --arg name "$2" '
+            [.[] | select(.reason == "compiler-artifact" and
+                .target.name == $name and .target.kind == ["lib"])]
+            | if length == 1 then .[0] else error("expected one built library for \($name)") end
+            | if $field == "source" then .target.src_path else
+                [.filenames[] | select(endswith(".rlib"))]
+                | if length == 1 then .[0] else error("expected one rlib for \($name)") end end
+        ' "$dir/release.json"
+    }
+    kernel=$(artifact source omega64mm0_core)
+    library=$(artifact library omega64mm0_core)
+    language=$(artifact source omega64lang_core)
+    # Link the independent meet proof to the receiver's release artifact.
+    rustc --edition=2021 --test "${kernel%/src/lib.rs}/tests/cases.rs" \
+        --extern "omega64mm0_core=$library" -o "$dir/genesis-reference"
+    check_genesis_reference "$dir/genesis-reference"
+    prove() {
+        .chrono-harness/bin/verus --crate-type=lib --edition=2021 --no-cheating \
+            --no-external-by-default --num-threads 2 --compile "$@"
+    }
+    prove --crate-name omega64mm0_core --export "$dir/kernel.vir" \
+        "$kernel" -o "$dir/libomega64mm0_core.rlib"
+    prove --crate-name omega64lang_core --export "$dir/language.vir" \
+        "$language" -o "$dir/libomega64lang_core.rlib"
+    prove --crate-name omega64mmx_core --export "$dir/receiver.vir" \
+        crates/omega64mmx-core/src/lib.rs -o "$dir/libomega64mmx_core.rlib"
+    rustc --edition=2021 checks/rows/prefix.rs \
+        --extern "omega64lang_core=$(artifact library omega64lang_core)" -o "$dir/prefix"
+    "$dir/prefix" > "$dir/runtime"
+    printf '%s  %s\n' '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434' "$dir/runtime" | sha256sum -c -
+    export OMEGA64_RECEIVER_PREFIX="$dir/runtime"
+    prove --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" \
+        --import "omega64mm0_core=$dir/kernel.vir" \
+        --extern "omega64mmx_core=$dir/libomega64mmx_core.rlib" \
+        --import "omega64mmx_core=$dir/receiver.vir" \
+        --extern "omega64lang_core=$dir/libomega64lang_core.rlib" \
+        --import "omega64lang_core=$dir/language.vir" \
+        -C opt-level=3 checks/rows/receive.rs -o "$dir/libreceive.rlib"
+    verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
+    rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \
+        --extern "receive=$dir/libreceive.rlib" \
+        --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" \
+        checks/rows/main.rs -o "$dir/omega64mmx-receive"
+)
+
 # Record the locally built checkers, independently of the supplied bundle.
 checker_record() (
     versions || exit 1
@@ -7,11 +56,15 @@ checker_record() (
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
         crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs \
+        checks/rows/receive.rs checks/rows/clock.rs checks/rows/division.rs \
+        checks/rows/product.rs checks/rows/hamilton.rs checks/rows/lanes.rs \
+        checks/rows/transition.rs checks/rows/counts.rs checks/rows/crt.rs \
+        checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs \
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         crates/omega64mmx-cli/src/tick.rs \
         tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256 || exit 1
     CDPATH='' cd -P "$1" || exit 1
-    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64-audit genesis-reference; do
+    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
             printf 'invalid local checker %s\n' "$name" >&2
             exit 1
@@ -22,7 +75,7 @@ checker_record() (
         printf '%s\n' 'invalid local genesis.mm0' >&2
         exit 1
     }
-    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64-audit genesis-reference genesis.mm0
+    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64mmx-receive omega64-audit genesis-reference genesis.mm0
 )
 
 check_local_tools() {
