@@ -1713,6 +1713,7 @@ pub fn render_rows(_source: &[u8], rows: &[omega64mmx_core::arithmetic_source::R
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.is_ok() ==> {
         &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
+        &&& 3*126 + 132*out.unwrap() <= 64*mmb.len()
         &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap()) && board_evidence(source@)
         &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
         &&& rust.is_some() && reference::established(genesis@) ==>

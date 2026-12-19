@@ -93,6 +93,7 @@ pub enum Rejection {
 pub fn consume(src:&[u8],t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
     ensures out.is_ok() ==> canonical_text(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
+        3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
         standard::rust_bound(src@,program@,PREFIX@,(t.rows.len()/2)) &&
         (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src@,src@.len() as int,p,rs)
         && rs.len()==(t.rows.len()/2) && claims::boards(rs)
