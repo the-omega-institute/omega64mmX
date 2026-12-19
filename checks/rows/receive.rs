@@ -9,6 +9,8 @@ use omega64mmx_core::{claims,arithmetic_source::same_row,arithmetic_question::Qu
 #[path="division.rs"] pub mod div;
 pub mod clock;
 pub mod crt;
+#[cfg(verus_keep_ghost)]
+pub mod target;
 use vstd::prelude::*;
 use vstd::string::StringSliceAdditionalSpecFns;
 use omega64mm0_core::{GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
@@ -627,6 +629,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         reference::verified_prefix(t,mmb@) && omega64mm0_core::pairing(t.labels@)==Some(None) &&
         t.source.0.len()<=16777216 && 48<=mmb.len()<=33554432 &&
         label_slots(t,(t.rows.len()/2) as nat)<=753666 &&
+        target::determined(source.spec_bytes(),t) &&
         archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
         file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
         3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
@@ -745,6 +748,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
     proof {
         label_budget(src@,t,p,rs@,rs@.len());
         expand_file(src@,t,mmb@,p,rs@);
+        target::bind(src@,t,rs@,p);
     }
     match standard::render_rows(src,&rs,Some((program,PREFIX))) {
         Ok(_) => Ok(()),

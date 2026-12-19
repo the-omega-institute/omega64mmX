@@ -95,7 +95,7 @@ checker_record() (
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
         crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs \
-        checks/rows/receive.rs checks/rows/clock.rs checks/rows/division.rs \
+        checks/rows/receive.rs checks/rows/target.rs checks/rows/clock.rs checks/rows/division.rs \
         checks/rows/product.rs checks/rows/hamilton.rs checks/rows/lanes.rs \
         checks/rows/transition.rs checks/rows/counts.rs checks/rows/crt.rs \
         checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs checks/rows/runtime.prefix \

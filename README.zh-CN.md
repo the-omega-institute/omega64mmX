@@ -33,6 +33,8 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 接收成功时，[`expanded_file`](checks/rows/receive.rs) 给出一份供整张程序图共用的展开定义库。[`expanded_row`](checks/rows/receive.rs) 覆盖 33 种操作，逐行绑定两条定理的结论。这项保证适用于通过接收的文件。编译器能否在资源预算内为每个合法源程序生成这种文件仍需证明。
 
+[`target::resolve`](checks/rows/target.rs) 从合法操作数和前行结果构造预期列及活动槽，无需提供证明文件或预设答案。`consume` 成功后给出 `target::determined`。对同一源码字节的任意完整解析，目标均由固定创世规格和逐行排列的两条具名定理组成，见证在前，正确性结论在后。每份规范布局的前 129 个符号同名。将同一原文的两次接收结果交给 `target::unique_file`，可得两份 MM0 文件逐字节相同。MMB 的证明字节可以不同。
+
 对 `pinch`、`coherence`、`transpose`，可将一次 `consume` 成功给出的程序图和展开定义库交给 [`matrix_row`](checks/rows/receive.rs)。两条定理正文共用这份定义库。[`matrix_column`](checks/rows/ordinary.rs) 逐位给出输入位置、掩码、选中的 `meet` 定义及结果。按矩阵布局，`pinch` 保留第 9 位，清除第 3 位。翻转输入第 3 位仍会改变应选的定义。转置的输出第 j 位取自输入第 `8*(j%8)+j/8` 位。
 
 [`routed_row`](checks/rows/receive.rs) 对左右移位、`plane`、`no11`、`zoom`、`cell`、`conj`、`shadow`、`meet`、`and`、`or`、`xor` 使用同一份库，给出输入范围、解析后的操作数和两条已核验的定理。[`routed_column`](checks/rows/ordinary.rs) 给出门的两个输入及选中的定义。右移一位时，输出第 63 位为零，输入第 0 位仍决定选哪个门。`no11` 排除地址 12，因为第 2 位和第 3 位的两个 1 跨组相邻。

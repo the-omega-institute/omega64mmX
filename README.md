@@ -65,6 +65,15 @@ rows in that graph. [`expanded_row`](checks/rows/receive.rs) covers the
 guarantee about accepted files. It leaves open whether the compiler can
 produce such a file for every valid source within its resource budget.
 
+[`target::resolve`](checks/rows/target.rs) constructs the expected columns
+and active slots from valid operands and prior results. It takes no proof
+file or proposed answer. On success, `consume` gives `target::determined`.
+For any complete parse of these source bytes, the target consists of the
+fixed genesis followed by the named witness and sound statements in order.
+The first 129 names have the same spelling in every canonical layout.
+Use `target::unique_file` with two successful calls on the same source to
+obtain byte equality of the MM0 files. MMB proof bytes may differ.
+
 For `pinch`, `coherence` and `transpose`, use [`matrix_row`](checks/rows/receive.rs)
 with the graph and expanded definitions from one successful `consume`.
 Both theorem bodies use the same definitions. For every output bit,

@@ -942,6 +942,35 @@
       }
     },
     {
+      "path": "checks/rows/target.rs",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:rust-proof-policy-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
+    },
+    {
       "path": "checks/rows/clock.rs",
       "owner": "omega-core",
       "surface": "product",
