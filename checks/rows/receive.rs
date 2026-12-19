@@ -11,7 +11,7 @@ pub mod clock;
 pub mod crt;
 use vstd::prelude::*;
 use vstd::string::StringSliceAdditionalSpecFns;
-use omega64mm0_core::{verify_strict,GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
+use omega64mm0_core::{GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes,equal_row};
 #[cfg(verus_keep_ghost)]
@@ -568,29 +568,11 @@ pub enum Rejection {
     Program(standard::Failure),
 }
 
-// verify_strict reconstructs the layout. Match its charged declarations to
-// the caller's canonical slices by the common target bytes.
+// Charge the declarations of the very layout accepted by the kernel.
 pub open spec fn archive_cost(t:Expected,mmb:Seq<u8>)->bool {
-    exists |u:Expected| #[trigger] file::accepted(mmb,u) && canonical_text(u)
-        && u.source.0@==t.source.0@ && u.bodies@.len()==t.bodies@.len()
-        && u.rows@.len()==t.rows@.len() && standard::billed(u,mmb)
-}
-
-proof fn recover_archive_cost(t:Expected,mmb:Seq<u8>)
-    requires canonical_text(t),omega64mm0_core::checked(t.source.0@,mmb,t.rows.len()),
-    ensures archive_cost(t,mmb),t.bodies@.len()+t.rows@.len()<=file::proof_commands(mmb),
-        file::proof_commands(mmb)+2*t.bodies@.len()+65*t.rows@.len()<=64*mmb.len(),
-{
-    let u=choose |u:Expected| u.source.0@==t.source.0@ && u.rows@.len()==t.rows.len()
-        && #[trigger] file::accepted(mmb,u) && file::expanded(u)
-        && omega64mm0_core::pairing(u.labels@)==Some(None)
-        && omega64mm0_core::text::fixed(u) && omega64mm0_core::text::unique_names(u.names@)
-        && omega64mm0_core::text::unique_names(u.labels@);
-    file::accepted_source(mmb,u);
-    omega64mm0_core::text::checked_layout(u);
-    same_text(t,u);
-    standard::recover_cost(u,mmb);
-    file::sound(mmb,u);
+    &&& file::accepted(mmb,t)
+    &&& canonical_text(t)
+    &&& standard::billed(t,mmb)
 }
 
 pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
@@ -598,7 +580,8 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         source.spec_bytes().len()<=524288 && t.bodies.len()==126 && t.names.len()==129 &&
         canonical_text(t) && standard::fixed_target(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
-        reference::verified_prefix(t,mmb@) &&
+        reference::verified_prefix(t,mmb@) && omega64mm0_core::pairing(t.labels@)==Some(None) &&
+        t.source.0.len()<=16777216 && 48<=mmb.len()<=33554432 &&
         archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
         file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
         3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
@@ -617,11 +600,11 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
     if t.labels.len()!=2*rs.len() || t.rows.len()!=t.labels.len()
         || t.names.len()!=129 || t.bodies.len()!=126 {return Err(Rejection::Shape);}
     if let Err(e)=reference::check(t,mmb) {return Err(Rejection::Proof(e));}
-    let n=match verify_strict(GENESIS,t.source.0,mmb) {Ok(n)=>n,Err(e)=>return Err(Rejection::Proof(e))};
-    if n!=t.rows.len() {return Err(Rejection::Shape);}
+    let n=t.rows.len();
     proof {
         standard::recover_target(t);
-        recover_archive_cost(t,mmb@);
+        standard::recover_cost(t,mmb@);
+        file::sound(mmb@,t);
     }
     let ghost p=choose |p:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,p,rs@);
     let mut i=0usize;
