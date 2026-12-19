@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
-use omega64mm0_core::columns::division::{uses,index,visits,shape,local,entries,bits,bit_id,choice,lanes::{Path,stage,size,wiring,outcome,last,pair,flag_slot,lane,low,head_bits,from_pair}};
+use omega64mm0_core::columns::division::{uses,index,visits,shape,local,entries,bits,bit_id,choice,lanes::{Path,stage,size,wiring,outcome,last,pair,flag_slot,lane,low,head_bits,from_pair,build,table,bodies}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
@@ -363,6 +363,8 @@ fn both(t:Expected,i:usize,b:&Input,x:u64,y:u64,z:u64)->(ok:Option<()>)
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     let v=path(b,r.left,r.right,r.third);
     &&& pair(t,i,slots(b),v,b.value)
+    &&& v==build(r.left,r.right,r.third,b.hit) && slots(b)==table(v)
+    &&& bodies(t,i,r.left,r.right,r.third,b.hit)
     &&& r.original==(if b.hit {GraphOp::Hit} else {GraphOp::Step})
     &&& operand_value(r.x,p)==Some(r.left) && operand_value(r.y,p)==Some(r.right)
     &&& operand_value(r.z,p)==Some(r.third)

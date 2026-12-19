@@ -58,6 +58,13 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For `step` and `hit`, [the receiver](checks/rows/lanes.rs) binds both
+conclusions, all 20 slots and the full path to the three resolved inputs
+and operation. A miss takes 27 words. A hit takes 39, including six
+increments and six range checks. With inputs 511, 1 and 1024 the
+second lane misses, so the first lane never increments. Changing 1024
+to zero makes both operations fail on overflow.
+
 For `count`, `eyes` and `shell`, [the receiver](checks/rows/counts.rs)
 binds both conclusions, the 20 table slots and every counter update
 to the original input. For example, `eyes 1` and `eyes 2` both return 29
