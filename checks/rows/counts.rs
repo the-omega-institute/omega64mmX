@@ -6,6 +6,8 @@ use omega64mm0_core::columns::division::{visits,shape,bits,bit_id,choice,counts:
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,operand_value,count_value,count_word};
 use omega64mmx_core::arithmetic_source::{Row,denotes};
 use crate::hj::{Input,slots,line,check_line,bit,start,two,triple,sound_scan};
+#[cfg(verus_keep_ghost)]
+use omega64mm0_core::{columns as kernel,conversion::Definition,file};
 verus! {
 pub open spec fn path(b:&Input,x:u64)->Path {
     Path{x,op:b.op as u64,words:Seq::new(b.words@.len(),|k:int|line(&b.words@[k],b.sub@[k]))}
@@ -264,6 +266,67 @@ pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
         && v.words[k].flags[64]==0 && v.words[k].value==
           tally(v.op,r.left,k+1)+(if v.op==6 {29-k}else{0int})
 }
+// The first sixteen slots name add/sub pairs. The last four name union
+// definitions used by eyes. Unvisited slots must remain empty.
+pub open spec fn sound_id(j:int)->int {
+    if j<16 {113+j} else {9+j-16}
+}
+
+pub open spec fn expanded_count(t:Expected,d:Seq<Definition>,i:int,p:Path,s:Seq<int>,z:u64)->bool {
+    &&& pair(t,i,s,p,z) && bodies(t,i,p.op,p.x)
+    &&& p==build(p.op,p.x) && s==table(p) && domain(p.op,p.x)
+    &&& z==tally(p.op,p.x,size(p.op))
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& forall |j:int| 0<=j<20 ==> (#[trigger] s[j]>=0 <==> touched(p,j))
+    &&& forall |j:int| 0<=j<20 && s[j]>=0 ==>
+        #[trigger] kernel::head(d,sound_id(j))==Some(s[j] as usize)
+        && file::definition_at(t,d,sound_id(j)-3)
+    &&& forall |k:int| 0<=k<size(p.op) ==> kernel::result(#[trigger] p.words[k])
+        && p.words[k].flags[64]==0 && p.words[k].value==balance(p.op,p.x,k+1)
+        && kernel::links(p.words[k])
+        && (forall |j:int| 0<=j<64 ==> #[trigger] kernel::encoded(p.words[k],j))
+    &&& forall |j:int| 0<=j<64 ==>
+        #[trigger] kernel::head(d,bit_id(last(p),j))==Some(digit(z as int,j) as usize)
+        && file::definition_at(t,d,bit_id(last(p),j)-3)
+}
+
+pub proof fn count_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,p:Path,s:Seq<int>,z:u64)
+    requires reference::established(GENESIS@),canonical_text(t),kernel::fixed_library(t,d),
+        file::accepted(m,t),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),pair(t,i,s,p,z),
+    ensures expanded_count(t,d,i,p,s,z),
+{
+    from_pair(t.source.0@,m,t.rows.len(),t,i,s,p,z);
+    assert(file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1));
+    assert forall |j:int| 0<=j<20 implies (#[trigger] s[j]>=0 <==> touched(p,j)) by {
+        assert(s[j]==table(p)[j]);
+    }
+    assert forall |j:int| 0<=j<20 && s[j]>=0 implies
+        #[trigger] kernel::head(d,sound_id(j))==Some(s[j] as usize)
+        && file::definition_at(t,d,sound_id(j)-3) by {
+        assert(s[j]==table(p)[j]);
+        assert(s[j]==kernel::division::construct::entry(j));
+        if j<16 { assert((sound_id(j)-113)%8==j%8); }
+        else { assert(reference::logic_wire(sound_id(j))==s[j]); }
+        assert(file::definition_at(t,d,sound_id(j)-3));
+    }
+    assert forall |k:int| 0<=k<size(p.op) implies kernel::result(#[trigger] p.words[k])
+        && p.words[k].flags[64]==0 && p.words[k].value==balance(p.op,p.x,k+1)
+        && kernel::links(p.words[k])
+        && (forall |j:int| 0<=j<64 ==> #[trigger] kernel::encoded(p.words[k],j)) by {
+        assert(p.words[k]==build(p.op,p.x).words[k]);
+        kernel::all_inputs(balance(p.op,p.x,k) as u64,amount(p.op,p.x,k) as u64,p.op==6);
+    }
+    let w=p.words[size(p.op)-1];
+    assert(kernel::result(w));
+    assert(w.value==z);
+    assert forall |j:int| 0<=j<64 implies
+        #[trigger] kernel::head(d,bit_id(last(p),j))==Some(digit(z as int,j) as usize)
+        && file::definition_at(t,d,bit_id(last(p),j)-3) by {
+        assert(kernel::encoded(w,j));
+        assert(file::definition_at(t,d,bit_id(last(p),j)-3));
+    }
+}
+
 pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),t.names.len()>=129,canonical_text(t),
         reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),

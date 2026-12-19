@@ -100,6 +100,10 @@ For `count`, `eyes` and `shell`, [the receiver](checks/rows/counts.rs)
 binds both conclusions, the 20 table slots and every counter update
 to the original input. For example, `eyes 1` and `eyes 2` both return 29
 but use different slots for their first pair of bits.
+After `consume` succeeds, [`count_row`](checks/rows/receive.rs) uses the
+same expanded library to identify every active slot and all 64 witness
+bits. The proof also gives the 65 flags for each counter update and
+excludes entries for unused slots.
 
 For `div`, `mod`, `quot` and `rem`, [the receiver](checks/rows/division.rs)
 binds both MM0 conclusions, 20 slots and the division history to the

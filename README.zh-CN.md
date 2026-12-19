@@ -41,7 +41,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 对于 `step` 和 `hit`，[接收器](checks/rows/lanes.rs) 把两条结论、20 个槽位和完整路径绑定到解析出的三个输入及原运算。未命中走 27 个运算字，命中走 39 个，多出六次递增及六次范围检查。输入 511、1、1024 时第二槽不足，第一槽不递增。把 1024 改成零后，两种操作均因溢出失败。
 
-对于 `count`、`eyes`、`shell`，[接收器](checks/rows/counts.rs) 把两条结论、20 个槽位和每一步计数绑定到原始输入。例如 `eyes 1` 与 `eyes 2` 都得到 29，但第一对输入位使用不同槽位。
+对于 `count`、`eyes`、`shell`，[接收器](checks/rows/counts.rs) 把两条结论、20 个槽位和每一步计数绑定到原始输入。例如 `eyes 1` 与 `eyes 2` 都得到 29，但第一对输入位使用不同槽位。 在 `consume` 成功后，[`count_row`](checks/rows/receive.rs) 用同一份展开库给出所有活动槽和 64 个见证位对应的定义，同时给出每次更新的 65 个进借位标志，排除未使用槽上的额外条目。
 
 对于 `div`、`mod`、`quot`、`rem`，[接收器](checks/rows/division.rs) 把两条 MM0 结论、20 个槽位和完整除法轨迹绑定到解析后的操作数及原运算。仅正余数除法检查被除数非零并先减一，仅余数使用末尾调整字。输入 64 和 8 时，`div` 和 `mod` 得到 8 和 0，`quot` 和 `rem` 得到 7 和 8。
 

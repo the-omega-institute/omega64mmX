@@ -99,6 +99,27 @@ pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool
     &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
 }
 
+pub proof fn count_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),
+        omega64mmx_core::arithmetic_question::count_op(rs[i].original),
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        file::accepted(m,t),kernel::fixed_library(t,d),
+    ensures ({
+        let r=rs[i];
+        &&& named(t,i,r) && r.result==p[i]
+        &&& r.y==Operand::Literal(0) && r.z==Operand::Literal(0)
+        &&& operand_value(r.x,p.take(i))==Some(r.left)
+        &&& exists |b:hj::Input| #[trigger] tally::ok_row(t,i,r,p.take(i),&b)
+            && tally::expanded_count(t,d,i,tally::path(&b,r.left),hj::slots(&b),r.result)
+    }),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:hj::Input| #[trigger] tally::ok_row(t,i,r,p.take(i),&b);
+    tally::count_from_checked(t,m,d,i,tally::path(&b,r.left),hj::slots(&b),b.value);
+}
+
 pub proof fn routed_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
     p:Seq<u64>,rs:Seq<Row>,i:int)
     requires represents(src,t,p,rs),0<=i<rs.len(),standard::ordinary::routed_op(rs[i].original),
