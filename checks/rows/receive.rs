@@ -175,6 +175,34 @@ pub proof fn matrix_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
     standard::ordinary::derive_matrix(t,m,d,i,r);
 }
 
+// Preserve both source tags. Neg resolves its first source slot to the
+// right operand of subtraction, with literal zero on the left.
+pub open spec fn additive_row(t:Expected,d:Seq<Definition>,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
+    let r=rs[i];
+    let v=operand_value(r.x,p.take(i));
+    &&& named(t,i,r) && r.result==p[i] && r.z==Operand::Literal(0)
+    &&& if r.original==GraphOp::Neg {
+        r.left==0 && v==Some(r.right) && r.y==Operand::Literal(0)
+    } else {
+        v==Some(r.left) && operand_value(r.y,p.take(i))==Some(r.right)
+    }
+    &&& standard::ordinary::additive_pair(t,d,i,r)
+}
+
+pub proof fn additive_from_source(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),standard::ordinary::additive(rs[i].original),
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::fixed_library(t,d),
+    ensures additive_row(t,d,p,rs,i),
+{
+    parsed_row(src,src.len() as int,p,rs,i);
+    let r=rs[i];
+    let line=choose |line:Seq<u8>| #[trigger] denotes(line,p.take(i),r);
+    assert(proved(t,p,rs,i));
+    standard::ordinary::derive_additive(t,m,d,i,r,p.take(i));
+}
+
 // Equal resolved inputs fix the bodies. Equal labels also require
 // the same position and raw operands, even across different targets.
 pub proof fn compare_ticks(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,i:int,

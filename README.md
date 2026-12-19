@@ -74,6 +74,12 @@ inputs and the selected definition. For a right shift by one, output
 bit 63 is zero but input bit 0 still selects the gate. For `no11`,
 address 12 fails because bits 2 and 3 are adjacent across the two groups.
 
+For `plus`, `minus` and `neg`, [`additive_row`](checks/rows/receive.rs)
+binds the source operands to the two statements. For example, `neg $0 0 0`
+subtracts the result of row 0 from zero. [`additive_column`](checks/rows/ordinary.rs)
+identifies the definitions selected for each result bit and outgoing carry
+or borrow. The 65 flags include the initial zero and the final carry or borrow.
+
 For `times`, [the receiver](checks/rows/product.rs) recovers both
 conclusions, the exact 16 slots, all carries and the bits read at
 each of the 2,080 positions from the two resolved operands. Slots

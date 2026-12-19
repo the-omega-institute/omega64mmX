@@ -433,6 +433,96 @@ pub proof fn derive_matrix(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,r:Row)
     }
 }
 
+// The witness checks a sum bit. The sound column also checks the outgoing flag.
+pub open spec fn additive(op:GraphOp)->bool {
+    matches!(op,GraphOp::Plus|GraphOp::Minus|GraphOp::Neg)
+}
+
+pub open spec fn additive_word(r:Row)->kernel::Word {
+    let (op,x,y)=route(r.original,r.left,r.right);
+    kernel::canonical(x,y,op==Operation::Sub)
+}
+
+pub open spec fn additive_column(t:Expected,d:Seq<Definition>,w:kernel::Word,j:int)->bool {
+    let input=kernel::inputs(w,j);
+    let sound=kernel::pair_id(input,w.sub);
+    let sum=89+input;
+    let flag=kernel::flag_id(input,w.sub);
+    &&& kernel::encoded(w,j)
+    &&& t.names@[sound].0@==reference::operation_name(input,w.sub)
+    &&& file::definition_at(t,d,sound-3) && d[sound-3].vars==4
+    &&& file::definition_at(t,d,sum-3) && d[sum-3].vars==2
+    &&& file::definition_at(t,d,flag-3) && d[flag-3].vars==2
+    &&& kernel::head(d,sound)==Some(kernel::outputs(w,j) as usize)
+    &&& kernel::head(d,sum)==Some(kernel::digit(w.value as int,j) as usize)
+    &&& kernel::head(d,flag)==Some(w.flags[j+1] as usize)
+}
+
+pub open spec fn additive_sound(t:Expected,d:Seq<Definition>,k:int,w:kernel::Word)->bool {
+    &&& kernel::request(t,k,w.left,w.right,w.sub,w)
+    &&& file::conclusion(t,d,k)
+    &&& kernel::result(w) && w==kernel::canonical(w.left,w.right,w.sub)
+    &&& w.flags.len()==65 && w.flags[0]==0
+    &&& forall |j:int| 0<=j<64 ==> #[trigger] additive_column(t,d,w,j)
+}
+
+// Sound supplies the complete result and flags from an untrusted proposed word.
+pub proof fn additive_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,k:int,w:kernel::Word)
+    requires kernel::fixed_library(t,d),text::canonical_text(t),
+        reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::request(t,k,w.left,w.right,w.sub,w),
+    ensures additive_sound(t,d,k,w),
+{
+    kernel::from_checked(t.source.0@,m,t.rows.len(),t,k,w.left,w.right,w.sub,w);
+    kernel::all_inputs(w.left,w.right,w.sub);
+    assert(file::conclusion(t,d,k));
+    assert forall |j:int| 0<=j<64 implies #[trigger] additive_column(t,d,w,j) by {
+        assert(kernel::encoded(w,j));
+        let input=kernel::inputs(w,j);
+        let sound=kernel::pair_id(input,w.sub);
+        let sum=89+input;
+        let flag=kernel::flag_id(input,w.sub);
+        reference::selected_name(t,input,w.sub);
+        assert(file::definition_at(t,d,sound-3));
+        assert(file::definition_at(t,d,sum-3));
+        assert(file::definition_at(t,d,flag-3));
+        assert(kernel::expected_slot(sound)==kernel::outputs(w,j));
+        assert(kernel::expected_slot(sum)==kernel::digit(w.value as int,j));
+        assert(kernel::expected_slot(flag)==w.flags[j+1]);
+    }
+}
+
+pub open spec fn additive_pair(t:Expected,d:Seq<Definition>,i:int,r:Row)->bool {
+    let w=additive_word(r);
+    &&& bodies(t,i,r.original,r.left,r.right)
+    &&& file::conclusion(t,d,2*i)
+    &&& additive_sound(t,d,2*i+1,w) && r.result==w.value
+}
+
+pub proof fn derive_additive(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,r:Row,p:Seq<u64>)
+    requires ordinary(t,i,r),additive(r.original),0<=i,2*i+1<t.rows.len(),
+        graph_value(r.original,r.x,r.y,r.z,p)==Some((r.op,r.left,r.right,r.third)),
+        kernel::fixed_library(t,d),text::canonical_text(t),
+        reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+    ensures additive_pair(t,d,i,r),
+{
+    let q=choose |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q);
+    resolve(r,p,q);
+    assert(!logical(q.op));
+    let cs=choose |cs:Seq<Column>| {
+        let w=word(cs,q.left,q.right,q.result,q.op);
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& kernel::request(t,2*i+1,q.left,q.right,q.op==Operation::Sub,w)
+        &&& w==kernel::canonical(q.left,q.right,q.op==Operation::Sub)
+    };
+    let w=word(cs,q.left,q.right,q.result,q.op);
+    assert(w==additive_word(r));
+    additive_from_checked(t,m,d,2*i+1,w);
+    assert(file::conclusion(t,d,2*i));
+}
+
 pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),n==t.rows.len(),n%2==0,text::canonical_text(t),fixed_target(t),
         reference::established(omega64mm0_core::GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),

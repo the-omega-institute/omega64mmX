@@ -35,6 +35,8 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 [`routed_row`](checks/rows/receive.rs) 对左右移位、`plane`、`no11`、`zoom`、`cell`、`conj`、`shadow`、`meet`、`and`、`or`、`xor` 使用同一份库，给出输入范围、解析后的操作数和两条已核验的定理。[`routed_column`](checks/rows/ordinary.rs) 给出门的两个输入及选中的定义。右移一位时，输出第 63 位为零，输入第 0 位仍决定选哪个门。`no11` 排除地址 12，因为第 2 位和第 3 位的两个 1 跨组相邻。
 
+对于 `plus`、`minus`、`neg`，[`additive_row`](checks/rows/receive.rs) 将源码中的操作数绑定到两条定理。例如 `neg $0 0 0` 从零减去第 0 行的结果。[`additive_column`](checks/rows/ordinary.rs) 给出每列结果位与进借位所选的定义。65 个标志中，下标 0 是初始零，下标 64 是末列产生的进位或借位。
+
 对于 `times`，[接收器](checks/rows/product.rs) 从两个输入恢复两条结论、16 个槽、所有进位和 2,080 个位置实际读取的位。槽 1、3、9、11 必为空。第 k 级只读取小计的低 64−k 位，修改最后一个小计不影响任何已核对的位置。
 
 [CRT 接收器](checks/rows/crt.rs) 从三个余数恢复 14 个运算字。[有符号分量接收器](checks/rows/hamilton.rs) 从两个输入、分量和共轭选择恢复 `dot`、`spin`、`mulq` 的 132 个运算字。两者都核对 20 个槽和两条结论正文。点积与左共轭乘积的第零分量可以每一步都相同，仍须按原始操作和引用核对两个题名及 Rust 调用。
