@@ -82,9 +82,127 @@ fn agrees(body:&[u8],cs:&[Column],op:Operation,w:bool)->(ok:bool)
     assert(ext_equal(out@,seq![40u8,32u8]+formula(cs@,op,w)+seq![32u8,41u8]));
     true
 }
+pub open spec fn direct(op:GraphOp)->bool {
+    matches!(op, GraphOp::And|GraphOp::Meet|GraphOp::Or|GraphOp::Xor|
+        GraphOp::Plus|GraphOp::Minus|GraphOp::Neg)
+        || shift(op) || field_op(op) || matrix(op) || board_op(op)
+}
+
+// Route resolved operands, including the zero on the left of neg.
+// This is only used by the ordinary arm of the receiver.
+pub open spec fn route(op:GraphOp,x:u64,y:u64)->(Operation,u64,u64) {
+    if shift(op) {
+        let left=op==GraphOp::Shl;
+        (Operation::And,routed(left,x,y as u32),keep(left,y as u32))
+    } else if field_op(op) {
+        let (a,b)=field_inputs(op,x,y);
+        (field_kind(op),a,b)
+    } else if matrix(op) {
+        (Operation::And,matrix_input(op,x),matrix_mask(op))
+    } else if board_op(op) {
+        let plane=op==GraphOp::Plane;
+        (Operation::And,part(plane,x,y,true,64),part(plane,x,y,false,64))
+    } else {
+        match op {
+            GraphOp::Plus=>(Operation::Add,x,y),
+            GraphOp::Minus=>(Operation::Sub,x,y),
+            GraphOp::Neg=>(Operation::Sub,0,y),
+            GraphOp::Xor=>(Operation::Xor,x,y),
+            GraphOp::Or=>(Operation::Or,x,y),
+            _=>(Operation::And,x,y),
+        }
+    }
+}
+
+pub open spec fn answer(op:Operation,x:u64,y:u64)->u64 {
+    match op {
+        Operation::And=>x & y,Operation::Or=>x | y,Operation::Xor=>x ^ y,
+        _=>kernel::canonical(x,y,op==Operation::Sub).value,
+    }
+}
+
+pub open spec fn chain(op:Operation,x:u64,y:u64)->Seq<Column> {
+    let flags=kernel::canonical(x,y,op==Operation::Sub).flags;
+    Seq::new(64,|j:int| Column {
+        left:bit_at(x,j as usize),right:bit_at(y,j as usize),
+        incoming:!logical(op) && flags[j]==1,
+        result:bit_at(answer(op,x,y),j as usize),
+        outgoing:!logical(op) && flags[j+1]==1,
+    })
+}
+
+pub open spec fn bodies(t:Expected,i:int,op:GraphOp,x:u64,y:u64)->bool {
+    let (kind,a,b)=route(op,x,y);
+    let cs=chain(kind,a,b);
+    &&& direct(op)
+    &&& 0<=i && 2*i+1<t.rows.len()
+    &&& t.rows@[2*i].0@==seq![40u8,32u8]+formula(cs,kind,true)+seq![32u8,41u8]
+    &&& t.rows@[2*i+1].0@==seq![40u8,32u8]+formula(cs,kind,false)+seq![32u8,41u8]
+}
+
+proof fn exact_chain(cs:Seq<Column>,op:Operation,x:u64,y:u64)
+    requires cs.len()==64,
+        forall |j:int| 0<=j<64 ==> #[trigger] connected(cs,x,y,answer(op,x,y),op,j),
+        !logical(op) ==> word(cs,x,y,answer(op,x,y),op)==kernel::canonical(x,y,op==Operation::Sub),
+    ensures cs==chain(op,x,y),
+{
+    let result=answer(op,x,y);
+    let w=word(cs,x,y,result,op);
+    let expected=chain(op,x,y);
+    assert forall |j:int| 0<=j<64 implies #[trigger] cs[j]==expected[j] by {
+        assert(connected(cs,x,y,result,op,j));
+        if logical(op) {
+            assert(!cs[j].outgoing);
+            if j>0 {
+                assert(connected(cs,x,y,result,op,j-1));
+                assert(!cs[j-1].outgoing);
+            }
+        } else {
+            assert(w.flags[j]==cs[j].incoming as int);
+            assert(w.flags[j+1]==cs[j].outgoing as int);
+        }
+    }
+    assert(ext_equal(cs,expected));
+}
+
+proof fn canonical_pair(t:Expected,i:int,q:Question)
+    requires arithmetic(t,i,q),0<=i,2*i+1<t.rows.len(),
+    ensures q.result==answer(q.op,q.left,q.right),
+        actual(t,2*i,q,chain(q.op,q.left,q.right),true),
+        actual(t,2*i+1,q,chain(q.op,q.left,q.right),false),
+{
+    let cs=choose |cs:Seq<Column>| {
+        &&& cs.len()==64
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& actual(t,2*i+1,q,cs,false)
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+        &&& !logical(q.op) ==> word(cs,q.left,q.right,q.result,q.op)
+            ==kernel::canonical(q.left,q.right,q.op==Operation::Sub)
+    };
+    if logical(q.op) {checked_logic(t,i,q);}
+    assert(q.result==answer(q.op,q.left,q.right));
+    assert forall |j:int| 0<=j<64 implies
+        #[trigger] connected(cs,q.left,q.right,q.result,q.op,j) by {assert(aligned(cs,q,j));}
+    exact_chain(cs,q.op,q.left,q.right);
+}
+
+proof fn resolve(r:Row,p:Seq<u64>,q:Question)
+    requires same_row(r,q),graph_value(r.original,r.x,r.y,r.z,p)==Some((r.op,r.left,r.right,r.third)),
+        direct(r.original),
+    ensures route(r.original,r.left,r.right)==(q.op,q.left,q.right),
+{
+    match r.original {
+        GraphOp::Zoom|GraphOp::Cell|GraphOp::Conj|GraphOp::Shadow=>{},
+        GraphOp::Plane|GraphOp::No11=>{},
+        GraphOp::Pinch|GraphOp::Coherence|GraphOp::Transpose=>{},
+        GraphOp::Shl|GraphOp::Shr=>{},
+        _=>{},
+    }
+}
+
 pub open spec fn ordinary(t:Expected,i:int,r:Row)->bool {
-    &&& !(transition(r.original) || component(r.original) || r.original==GraphOp::Crt ||
-          r.original==GraphOp::Tick || r.original==GraphOp::Times || count_op(r.original) || division_op(r.original))
+    &&& bodies(t,i,r.original,r.left,r.right)
+    &&& ({let (op,x,y)=route(r.original,r.left,r.right); r.result==answer(op,x,y)})
     &&& exists |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q)
 }
 pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
@@ -140,6 +258,8 @@ pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u6
             checked_field(t,i as int,q,r.original,r.left,r.right);
         }
         assert(row_wiring(r,q));
+        resolve(r,p,q);
+        canonical_pair(t,i as int,q);
     }
     true
 }
