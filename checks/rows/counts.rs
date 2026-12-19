@@ -252,6 +252,8 @@ pub proof fn equality(op:GraphOp,x:u64,tag:u64)
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     let v=path(b,r.left);
     &&& pair(t,i,slots(b),v,b.value)
+    &&& v==build(v.op,r.left) && slots(b)==table(v)
+    &&& bodies(t,i,v.op,r.left)
     &&& match r.original {
         GraphOp::Count=>b.op==4,GraphOp::Eyes=>b.op==6,GraphOp::Shell=>b.op==17,_=>false
     }

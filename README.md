@@ -58,6 +58,11 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For `count`, `eyes` and `shell`, [the receiver](checks/rows/counts.rs)
+binds both conclusions, the 20 table slots and every counter update
+to the original input. For example, `eyes 1` and `eyes 2` both return 29
+but use different slots for their first pair of bits.
+
 For `div`, `mod`, `quot` and `rem`, [the receiver](checks/rows/division.rs)
 binds both MM0 conclusions, 20 slots and the division history to the
 resolved operands and the selected operation. Only positive division
