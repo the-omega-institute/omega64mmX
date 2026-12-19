@@ -1,5 +1,5 @@
 # Use the same pinned sources and export order in verification and delivery.
-build_receiver() (
+prepare_imports() (
     dir=$1
     artifact() {
         jq -ser --arg field "$1" --arg name "$2" '
@@ -32,14 +32,32 @@ build_receiver() (
         --extern "omega64lang_core=$(artifact library omega64lang_core)" -o "$dir/prefix"
     "$dir/prefix" > "$dir/runtime"
     printf '%s  %s\n' '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434' "$dir/runtime" | sha256sum -c -
-    export OMEGA64_RECEIVER_PREFIX="$dir/runtime"
-    prove --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" \
+    cmp "$dir/runtime" checks/rows/runtime.prefix
+    sha256sum "$dir/kernel.vir" "$dir/libomega64mm0_core.rlib" \
+        "$dir/language.vir" "$dir/libomega64lang_core.rlib" \
+        "$dir/receiver.vir" "$dir/libomega64mmx_core.rlib"
+)
+
+# Keep the host's compiler arguments and the original report intact.
+verify_rows() (
+    dir=$1
+    shift
+    set -- "$@" --edition=2021 --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" \
         --import "omega64mm0_core=$dir/kernel.vir" \
         --extern "omega64mmx_core=$dir/libomega64mmx_core.rlib" \
         --import "omega64mmx_core=$dir/receiver.vir" \
         --extern "omega64lang_core=$dir/libomega64lang_core.rlib" \
         --import "omega64lang_core=$dir/language.vir" \
-        -C opt-level=3 checks/rows/receive.rs -o "$dir/libreceive.rlib"
+        -C opt-level=3
+    printf 'receiver Verus argument <%s>\n' "$@" >&2
+    .chrono-harness/bin/verus "$@"
+)
+
+build_receiver() (
+    dir=$1
+    prepare_imports "$dir"
+    verify_rows "$dir" --crate-type=lib --no-cheating --no-external-by-default \
+        --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib"
     verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
     rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \
         --extern "receive=$dir/libreceive.rlib" \
@@ -59,7 +77,7 @@ checker_record() (
         checks/rows/receive.rs checks/rows/clock.rs checks/rows/division.rs \
         checks/rows/product.rs checks/rows/hamilton.rs checks/rows/lanes.rs \
         checks/rows/transition.rs checks/rows/counts.rs checks/rows/crt.rs \
-        checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs \
+        checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs checks/rows/runtime.prefix \
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         crates/omega64mmx-cli/src/tick.rs \
         tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256 || exit 1

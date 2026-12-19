@@ -780,6 +780,46 @@
       ]
     },
     {
+      "path": "checks/verus.sh",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:rust-proof-policy-tests"
+        }
+      ]
+    },
+    {
+      "path": "checks/rows/runtime.prefix",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "crates/omega64mmx-core/Cargo.toml",
       "owner": "omega-core",
       "surface": "product",
@@ -861,7 +901,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/receive.rs",
@@ -881,7 +930,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/clock.rs",
@@ -901,7 +959,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/division.rs",
@@ -921,7 +988,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/product.rs",
@@ -941,7 +1017,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/hamilton.rs",
@@ -961,7 +1046,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/lanes.rs",
@@ -981,7 +1075,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/transition.rs",
@@ -1001,7 +1104,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/counts.rs",
@@ -1021,7 +1133,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/crt.rs",
@@ -1041,7 +1162,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/ordinary.rs",
@@ -1061,7 +1191,16 @@
           "kind": "runtime-input",
           "to": "project:omega-core"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "checks/rows/receive.rs",
+            "operation": "verify.omega-rows"
+          }
+        ]
+      }
     },
     {
       "path": "checks/rows/main.rs",
@@ -1753,6 +1892,7 @@
     "test:omega-certificate": {
       "operations": [
         "verify.omega-core",
+        "verify.omega-rows",
         "validate.omega-proof"
       ],
       "timeout_seconds": 600,

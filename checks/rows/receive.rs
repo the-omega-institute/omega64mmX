@@ -14,7 +14,7 @@ use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
-pub const PREFIX: &[u8;16372] = include_bytes!(env!("OMEGA64_RECEIVER_PREFIX"));
+pub const PREFIX: &[u8;16372] = include_bytes!("runtime.prefix");
 pub open spec fn named(t:Expected,i:int,r:Row)->bool {
     &&& 0<=i && 2*i+1<t.labels@.len()
     &&& t.labels@[2*i].0@==r.name@+seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8]

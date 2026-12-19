@@ -1,0 +1,862 @@
+#![allow(unused_mut,unused_variables,unused_assignments,dead_code)]
+fn not(mut r0:u64,)->u64{
+let s0=r0;
+let s1=0u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+s0}
+fn between(mut r0:u64,mut r1:u64,mut r2:u64,)->u64{
+let s0=r0;
+let s1=r1;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+let s0=not(s0,);
+let s1=r2;
+let s2=r0;
+let a=s1;let b=s2;let s1=if a<b {1u64}else{0u64};
+let s1=not(s1,);
+let a=s0;let b=s1;let s0=a&b;
+s0}
+fn m_swap(mut r0:u64,mut r1:u64,mut r2:u64,)->u64{
+let mut r3=0u64;
+let s0=r0;
+let s1=r0;
+let s2=r1;
+let a=s1;let b=s2;let s1=if b<64 {a>>(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a^b;
+let s1=r2;
+let a=s0;let b=s1;let s0=a&b;
+r3=s0;
+let s0=r0;
+let s1=r3;
+let a=s0;let b=s1;let s0=a^b;
+let s1=r3;
+let s2=r1;
+let a=s1;let b=s2;let s1=if b<64 {a<<(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a^b;
+s0}
+fn m_transpose(mut r0:u64,)->u64{
+let s0=r0;
+let s1=7u64;
+let s2=47851476196393130u64;
+let s0=m_swap(s0,s1,s2,);
+let s1=14u64;
+let s2=225176545447116u64;
+let s0=m_swap(s0,s1,s2,);
+let s1=28u64;
+let s2=4042322160u64;
+let s0=m_swap(s0,s1,s2,);
+s0}
+fn m_count(mut r0:u64,)->u64{
+let mut r1=0u64;
+loop{
+let s0=r0;
+let s0=not(s0,);
+if s0!=0{
+break;
+}
+let s0=r0;
+let s1=r0;
+let s2=1u64;
+let a=s1;let b=s2;let s1=a.wrapping_sub(b);
+let a=s0;let b=s1;let s0=a&b;
+r0=s0;
+let s0=r1;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+r1=s0;
+}
+let s0=r1;
+s0}
+fn m_eyes(mut r0:u64,)->u64{
+let s0=30u64;
+let s1=r0;
+let s2=r0;
+let s3=1u64;
+let a=s2;let b=s3;let s2=if b<64 {a>>(b as u32)}else{0};
+let a=s1;let b=s2;let s1=a|b;
+let s2=384307168202282325u64;
+let a=s1;let b=s2;let s1=a&b;
+let s1=m_count(s1,);
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+s0}
+fn m_board(mut r0:u64,mut r1:u64,mut r2:u64,)->u64{
+let mut r3=0u64;
+let mut r4=0u64;
+let mut r5=0u64;
+loop{
+let s0=r4;
+let s1=64u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+break;
+}
+let s0=r0;
+let s1=19u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r4;
+let s1=r4;
+let s2=1u64;
+let a=s1;let b=s2;let s1=if b<64 {a<<(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a&b;
+let s0=not(s0,);
+r5=s0;
+}else{
+let s0=r1;
+let s1=r4;
+let a=s0;let b=s1;let s0=a&b;
+let s1=r2;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+r5=s0;
+}
+let s0=r3;
+let s1=r5;
+let s2=r4;
+let a=s1;let b=s2;let s1=if b<64 {a<<(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a|b;
+r3=s0;
+let s0=r4;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+r4=s0;
+}
+let s0=r3;
+s0}
+fn m_transition(mut r0:u64,mut r1:u64,mut r2:u64,mut r3:u64,)->u64{
+let mut r4=0u64;
+let mut r5=0u64;
+let s0=r1;
+let s1=577024252550054400u64;
+let a=s0;let b=s1;let s0=a&b;
+let s1=r2;
+let s2=r3;
+let a=s1;let b=s2;let s1=a|b;
+let s2=17870846821652759040u64;
+let a=s1;let b=s2;let s1=a&b;
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=0u64;
+return s0;
+}
+let s0=r1;
+let s1=577024252550054400u64;
+let a=s0;let b=s1;let s0=a|b;
+let s1=r3;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+r4=s0;
+let s0=r4;
+let s1=577024252550054400u64;
+let a=s0;let b=s1;let s0=a&b;
+let s1=577024252550054400u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+let s0=not(s0,);
+if s0!=0{
+let s0=r0;
+let s1=0u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=1u64;
+return s0;
+}
+let s0=r0;
+let s1=7u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+return s0;
+}
+let s0=0u64;
+return s0;
+}
+let s0=r4;
+let s1=17869719821159497215u64;
+let a=s0;let b=s1;let s0=a&b;
+let s1=r2;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+r5=s0;
+let s0=r5;
+let s1=577024252550054400u64;
+let a=s0;let b=s1;let s0=a&b;
+if s0!=0{
+let s0=0u64;
+return s0;
+}
+let s0=r0;
+let s1=7u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r5;
+return s0;
+}
+let s0=1u64;
+s0}
+fn m_signed_lane(mut r0:u64,mut r1:u64,)->u64{
+let mut r2=0u64;
+let s0=r0;
+let s1=3u64;
+let s2=r1;
+let a=s1;let b=s2;let s1=a.wrapping_sub(b);
+let s2=16u64;
+let a=s1;let b=s2;let s1=a.wrapping_mul(b);
+let a=s0;let b=s1;let s0=if b<64 {a>>(b as u32)}else{0};
+let s1=65535u64;
+let a=s0;let b=s1;let s0=a&b;
+r2=s0;
+let s0=r2;
+let s1=32768u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+if s0!=0{
+let s0=r2;
+return s0;
+}
+let s0=r2;
+let s1=65536u64;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+s0}
+fn m_component(mut r0:u64,mut r1:u64,mut r2:u64,mut r3:u64,)->u64{
+let mut r4=0u64;
+let mut r5=0u64;
+let mut r6=0u64;
+let mut r7=0u64;
+let mut r8=0u64;
+loop{
+let s0=r4;
+let s1=4u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+break;
+}
+let s0=r4;
+let s1=r2;
+let a=s0;let b=s1;let s0=a^b;
+r5=s0;
+let s0=r0;
+let s1=r4;
+let s0=m_signed_lane(s0,s1,);
+let s1=r1;
+let s2=r5;
+let s1=m_signed_lane(s1,s2,);
+let a=s0;let b=s1;let s0=a.wrapping_mul(b);
+r6=s0;
+let s0=r4;
+let s0=not(s0,);
+let s0=not(s0,);
+let s1=r5;
+let s1=not(s1,);
+let s1=not(s1,);
+let a=s0;let b=s1;let s0=a&b;
+let s1=r5;
+let s2=r4;
+let s3=3u64;
+let a=s2;let b=s3;let s2=a%b;
+let s3=1u64;
+let a=s2;let b=s3;let s2=a.wrapping_add(b);
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let s1=not(s1,);
+let a=s0;let b=s1;let s0=a&b;
+r7=s0;
+let s0=r7;
+let s1=r3;
+let s2=r4;
+let s2=not(s2,);
+let s2=not(s2,);
+let a=s1;let b=s2;let s1=a&b;
+let a=s0;let b=s1;let s0=a^b;
+if s0!=0{
+let s0=r8;
+let s1=r6;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+r8=s0;
+}else{
+let s0=r8;
+let s1=r6;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+r8=s0;
+}
+let s0=r4;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+r4=s0;
+}
+let s0=r8;
+s0}
+fn m_divisions(mut r0:u64,mut r1:u64,)->u64{
+let mut r2=0u64;
+let mut r3=0u64;
+loop{
+let s0=r1;
+let s0=not(s0,);
+if s0!=0{
+break;
+}
+let s0=r0;
+let s1=r1;
+let a=s0;let b=s1;let s0=a%b;
+r3=s0;
+let s0=r1;
+r0=s0;
+let s0=r3;
+r1=s0;
+let s0=r2;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+r2=s0;
+}
+let s0=r2;
+s0}
+fn m_arity(mut r0:u64,)->u64{
+let s0=r0;
+let s1=19u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=0u64;
+return s0;
+}
+let s0=r0;
+let s1=1u64;
+let s2=4u64;
+let s0=between(s0,s1,s2,);
+let s1=r0;
+let s2=6u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+let s1=r0;
+let s2=17u64;
+let s3=18u64;
+let s1=between(s1,s2,s3,);
+let a=s0;let b=s1;let s0=a|b;
+let s1=r0;
+let s2=20u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+let s1=r0;
+let s2=32u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=1u64;
+return s0;
+}
+let s0=r0;
+let s1=7u64;
+let s2=8u64;
+let s0=between(s0,s1,s2,);
+let s1=r0;
+let s2=10u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+let s1=r0;
+let s2=13u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+let s1=r0;
+let s2=33u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=3u64;
+return s0;
+}
+let s0=2u64;
+s0}
+fn m_valid(mut r0:u64,mut r1:u64,mut r2:u64,mut r3:u64,)->u64{
+let mut r4=0u64;
+let s0=r0;
+let s1=1u64;
+let s2=33u64;
+let s0=between(s0,s1,s2,);
+let s0=not(s0,);
+if s0!=0{
+let s0=0u64;
+return s0;
+}
+let s0=r0;
+let s0=m_arity(s0,);
+r4=s0;
+let s0=r4;
+let s1=3u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+let s1=r3;
+let s1=not(s1,);
+let s1=not(s1,);
+let a=s0;let b=s1;let s0=a&b;
+let s1=r4;
+let s2=2u64;
+let a=s1;let b=s2;let s1=if a<b {1u64}else{0u64};
+let s2=r2;
+let s2=not(s2,);
+let s2=not(s2,);
+let a=s1;let b=s2;let s1=a&b;
+let a=s0;let b=s1;let s0=a|b;
+let s1=r4;
+let s2=0u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let s2=r1;
+let s2=not(s2,);
+let s2=not(s2,);
+let a=s1;let b=s2;let s1=a&b;
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=0u64;
+return s0;
+}
+let s0=r0;
+let s1=7u64;
+let s2=8u64;
+let s0=between(s0,s1,s2,);
+if s0!=0{
+let s0=0u64;
+let s1=r1;
+let s2=r2;
+let s3=r3;
+let s0=m_transition(s0,s1,s2,s3,);
+return s0;
+}
+let s0=r0;
+let s1=5u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+let s1=r0;
+let s2=28u64;
+let s3=29u64;
+let s1=between(s1,s2,s3,);
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=r2;
+let s1=64u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+return s0;
+}
+let s0=r0;
+let s1=10u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+let s1=r0;
+let s2=33u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=r3;
+let s1=4u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+return s0;
+}
+let s0=r0;
+let s1=11u64;
+let s2=12u64;
+let s0=between(s0,s1,s2,);
+if s0!=0{
+let s0=r1;
+let s0=not(s0,);
+let s0=not(s0,);
+let s1=r2;
+let s1=not(s1,);
+let s1=not(s1,);
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=13u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=3u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+let s1=r2;
+let s2=4u64;
+let a=s1;let b=s2;let s1=if a<b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a&b;
+let s1=r3;
+let s2=5u64;
+let a=s1;let b=s2;let s1=if a<b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=14u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+let s1=r0;
+let s2=30u64;
+let s3=31u64;
+let s1=between(s1,s2,s3,);
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=r2;
+let s0=not(s0,);
+let s0=not(s0,);
+return s0;
+}
+let s0=r0;
+let s1=15u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=64u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+let s1=r2;
+let s2=64u64;
+let a=s1;let b=s2;let s1=if a<b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a&b;
+let s1=r1;
+let s2=r2;
+let a=s1;let b=s2;let s1=a&b;
+let s2=r2;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=16u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=8u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+let s1=r2;
+let s2=8u64;
+let a=s1;let b=s2;let s1=if a<b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=17u64;
+let s2=18u64;
+let s0=between(s0,s1,s2,);
+if s0!=0{
+let s0=r1;
+let s1=64u64;
+let a=s0;let b=s1;let s0=if a<b {1u64}else{0u64};
+return s0;
+}
+let s0=1u64;
+s0}
+fn m_eval(mut r0:u64,mut r1:u64,mut r2:u64,mut r3:u64,)->u64{
+let s0=r0;
+let s1=7u64;
+let s2=8u64;
+let s0=between(s0,s1,s2,);
+if s0!=0{
+let s0=r0;
+let s1=r1;
+let s2=r2;
+let s3=r3;
+let s0=m_transition(s0,s1,s2,s3,);
+return s0;
+}
+let s0=r0;
+let s1=r1;
+let s2=r2;
+let s3=r3;
+let s0=m_valid(s0,s1,s2,s3,);
+let s0=not(s0,);
+if s0!=0{
+let s0=0u64;
+return s0;
+}
+let s0=r0;
+let s1=1u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=9241421688590303745u64;
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=2u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=9205322385119247870u64;
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=3u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s0=m_transpose(s0,);
+return s0;
+}
+let s0=r0;
+let s1=4u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s0=m_count(s0,);
+return s0;
+}
+let s0=r0;
+let s1=5u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=17293822569102704640u64;
+let a=s0;let b=s1;let s0=a&b;
+let s1=9223372036854775808u64;
+let a=s0;let b=s1;let s0=a^b;
+let s1=r1;
+let s2=18014398509481983u64;
+let a=s1;let b=s2;let s1=a&b;
+let s2=6u64;
+let a=s1;let b=s2;let s1=if b<64 {a<<(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a|b;
+let s1=r2;
+let a=s0;let b=s1;let s0=a|b;
+return s0;
+}
+let s0=r0;
+let s1=6u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s0=m_eyes(s0,);
+return s0;
+}
+let s0=r0;
+let s1=9u64;
+let s2=10u64;
+let s0=between(s0,s1,s2,);
+let s1=r0;
+let s2=33u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let s2=r3;
+let s3=r0;
+let s4=33u64;
+let a=s3;let b=s4;let s3=if a==b {1u64}else{0u64};
+let s3=not(s3,);
+let s0=m_component(s0,s1,s2,s3,);
+return s0;
+}
+let s0=r0;
+let s1=11u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+let s1=r2;
+let a=s0;let b=s1;let s0=a/b;
+return s0;
+}
+let s0=r0;
+let s1=12u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+let s1=r2;
+let a=s0;let b=s1;let s0=a%b;
+let s1=1u64;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+return s0;
+}
+let s0=r0;
+let s1=13u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=40u64;
+let a=s0;let b=s1;let s0=a.wrapping_mul(b);
+let s1=r2;
+let s2=45u64;
+let a=s1;let b=s2;let s1=a.wrapping_mul(b);
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+let s1=r3;
+let s2=36u64;
+let a=s1;let b=s2;let s1=a.wrapping_mul(b);
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+let s1=60u64;
+let a=s0;let b=s1;let s0=a%b;
+return s0;
+}
+let s0=r0;
+let s1=14u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let s0=m_divisions(s0,s1,);
+return s0;
+}
+let s0=r0;
+let s1=15u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+let s1=r0;
+let s2=19u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=r0;
+let s1=r1;
+let s2=r2;
+let s0=m_board(s0,s1,s2,);
+return s0;
+}
+let s0=r0;
+let s1=16u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r1;
+let s2=r2;
+let a=s1;let b=s2;let s1=a^b;
+let s2=3u64;
+let a=s1;let b=s2;let s1=if b<64 {a<<(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a|b;
+return s0;
+}
+let s0=r0;
+let s1=17u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=3u64;
+let a=s0;let b=s1;let s0=if b<64 {a>>(b as u32)}else{0};
+let s0=m_count(s0,);
+return s0;
+}
+let s0=r0;
+let s1=18u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r1;
+let s2=3u64;
+let a=s1;let b=s2;let s1=if b<64 {a>>(b as u32)}else{0};
+let a=s0;let b=s1;let s0=a^b;
+return s0;
+}
+let s0=r0;
+let s1=20u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=1024819115206086200u64;
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=21u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+let s1=r0;
+let s2=25u64;
+let a=s1;let b=s2;let s1=if a==b {1u64}else{0u64};
+let a=s0;let b=s1;let s0=a|b;
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a&b;
+return s0;
+}
+let s0=r0;
+let s1=22u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a.wrapping_add(b);
+return s0;
+}
+let s0=r0;
+let s1=23u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a.wrapping_mul(b);
+return s0;
+}
+let s0=r0;
+let s1=24u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+return s0;
+}
+let s0=r0;
+let s1=26u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a|b;
+return s0;
+}
+let s0=r0;
+let s1=27u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a^b;
+return s0;
+}
+let s0=r0;
+let s1=28u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=if b<64 {a<<(b as u32)}else{0};
+return s0;
+}
+let s0=r0;
+let s1=29u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=if b<64 {a>>(b as u32)}else{0};
+return s0;
+}
+let s0=r0;
+let s1=30u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a/b;
+return s0;
+}
+let s0=r0;
+let s1=31u64;
+let a=s0;let b=s1;let s0=if a==b {1u64}else{0u64};
+if s0!=0{
+let s0=r1;
+let s1=r2;
+let a=s0;let b=s1;let s0=a%b;
+return s0;
+}
+let s0=0u64;
+let s1=r1;
+let a=s0;let b=s1;let s0=a.wrapping_sub(b);
+s0}
+fn m_row(label:&str,mut r0:u64,mut r1:u64,mut r2:u64,mut r3:u64,mut r4:u64,)->u64{
+let mut r5=0u64;
+let s0=r1;
+let s1=r2;
+let s2=r3;
+let s3=r4;
+let s0=m_valid(s0,s1,s2,s3,);
+let s1=r0;
+let a=s0;let b=s1;assert!(a!=0,"row {b} {label}");
+let s0=r1;
+let s1=r2;
+let s2=r3;
+let s3=r4;
+let s0=m_eval(s0,s1,s2,s3,);
+r5=s0;
+let s0=r2;
+let s1=r3;
+let s2=r4;
+let s3=r5;
+let a=s0;let b=s1;let c=s2;let d=s3;println!("{label} {a} {b} {c} {d}");
+let s0=r5;
+s0}
+fn main(){

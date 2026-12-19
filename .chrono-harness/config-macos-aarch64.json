@@ -459,7 +459,7 @@
     },
     {
       "id": "verus",
-      "program": ".chrono-harness/bin/verus",
+      "program": "./checks/verus.sh",
       "resolution": "PATH-once",
       "version_argv": [
         "--version"
