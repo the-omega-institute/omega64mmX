@@ -366,6 +366,91 @@ fn both(t:Expected,i:usize,b:&Input,x:u64,y:u64)->(ok:Option<()>)
 }
 
 
+// The last trial uses the old remainder. Only shorter prefixes can
+// substitute MAX for a doubled divisor that is too wide for a word.
+pub open spec fn trial_input(x:u64,y:u64,i:usize)->u64 {
+    if i==0 { (((x>>1)%y)<<1) | (x&1) }
+    else { (x>>i) % (if y>>63==1 {u64::MAX} else {y<<1}) }
+}
+
+pub open spec fn trial_slot(w:Run,i:usize,j:usize)->bool {
+    let t=w.sub[i as int];
+    let a=trial_input(w.n,w.y,i);
+    let b=w.y;
+    let z=t.value;
+    let c=(a ^ b ^ z);
+    &&& t.left==a && t.right==b && t.sub && t.flags.len()==65
+    &&& z as int==(a as int-b as int)%18446744073709551616int
+    &&& t.flags[j as int]==((c>>j)&1) as int
+    &&& index(t,j as int)==8+4*(((a>>j)&1) as int)+2*(((b>>j)&1) as int)+(((c>>j)&1) as int)
+}
+
+proof fn trial_value(w:Run,i:usize)
+    requires omega64mm0_core::columns::division::trials(w),i<64,
+    ensures w.sub[i as int].left==trial_input(w.n,w.y,i),
+{
+    use omega64mm0_core::columns::division::trial;
+    let x=w.n;
+    let y=w.y;
+    let a=w.sub[i as int].left;
+    assert(trial(w,i as int));
+    shift_high(x,i);
+    if i==0 {
+        assert(trial(w,1));
+        shift_high(x,1);
+        let r=(x>>1)%y;
+        assert(w.r[1]==r);
+        assert(a==2*r+(x&1));
+        assert(a==((r<<1)|(x&1))) by(bit_vector) requires a==2*r+(x&1);
+    } else {
+        assert((y>>63==1)==(y>=9223372036854775808u64)) by(bit_vector);
+        if y>>63!=1 {
+            assert((y<<1)==2*y) by(bit_vector) requires y<9223372036854775808u64;
+        }
+    }
+}
+
+pub proof fn slot_from_trial(w:Run,i:usize,j:usize)
+    requires omega64mm0_core::columns::division::trials(w),i<64,j<64,
+    ensures trial_slot(w,i,j),
+{
+    let t=w.sub[i as int];
+    let a=t.left;
+    let b=t.right;
+    let z=t.value;
+    let k=j as int;
+    assert(omega64mm0_core::columns::division::trial(w,i as int));
+    trial_value(w,i);
+    assert(omega64mm0_core::columns::equation(t,k));
+    assert(0<=t.flags[k]<2);
+    shift_high(a,j);
+    shift_high(b,j);
+    shift_high(z,j);
+    let c=a^b^z;
+    assert(((c>>j)&1)==(((a>>j)&1)^((b>>j)&1)^((z>>j)&1))) by(bit_vector)
+        requires c==a^b^z;
+    let u=(a>>j)&1;
+    let v=(b>>j)&1;
+    let d=(z>>j)&1;
+    assert(u<=1 && v<=1 && d<=1);
+    assert(((u^v^d) as int)==(u+v+d)%2) by(bit_vector)
+        requires u<=1,v<=1,d<=1;
+    assert(((c>>j)&1) as int==t.flags[k]);
+}
+
+pub open spec fn word_trials(w:Run)->bool {
+    forall |i:usize,j:usize| i<64 && j<64 ==> #[trigger] trial_slot(w,i,j)
+}
+
+pub proof fn all_slots(w:Run)
+    requires omega64mm0_core::columns::division::trials(w),
+    ensures word_trials(w),
+{
+    assert forall |i:usize,j:usize| i<64 && j<64 implies #[trigger] trial_slot(w,i,j) by {
+        slot_from_trial(w,i,j);
+    }
+}
+
 proof fn equal_clock(x:u64,y:u64)
     ensures ticks(x,y)==clock_ticks(x,y),
     decreases y,
@@ -379,6 +464,7 @@ pub open spec fn exact(r:Row,p:Seq<u64>,b:Input)->bool {
     &&& r.right>0 && b.value==clock_ticks(r.left,r.right) && b.value==ticks(r.left,r.right)
     &&& 1<=b.value<=92 && b.value==b.rounds.len() && r.result==b.value
     &&& forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] transition(c,k)
+    &&& forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] word_trials(c.rounds[k])
 }
 
 
@@ -398,6 +484,11 @@ pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost
         proof {
             equal_clock(r.left,r.right);
             from_clock(t.source.0@,mmb@,n,t,i as int,slots(b),path(b,r.left,r.right),b.value);
+            let c=path(b,r.left,r.right);
+            assert forall |k:int| 0<=k<c.rounds.len() implies #[trigger] word_trials(c.rounds[k]) by {
+                assert(transition(c,k));
+                all_slots(c.rounds[k]);
+            }
             assert(exact(*r,p,*b));
         }
         true

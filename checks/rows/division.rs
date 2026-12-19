@@ -323,6 +323,7 @@ pub open spec fn exact(r:Row,p:Seq<u64>,b:Input)->bool {
     &&& operand_value(r.x,p)==Some(r.left) && operand_value(r.y,p)==Some(r.right)
     &&& b.positive==positive(r.original) && b.quotient==quotient_op(r.original)
     &&& b.value as int==division_value(r.original,r.left,r.right)
+    &&& crate::clock::word_trials(path(&b,r.left,r.right).work)
     &&& r.result==b.value
 }
 
@@ -344,6 +345,7 @@ pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost
         if both(t,i,b,r.left,r.right).is_none(){return false;}
         proof {
             from_pair(t.source.0@,mmb@,n,t,i as int,slots(b),path(b,r.left,r.right),b.value);
+            crate::clock::all_slots(path(b,r.left,r.right).work);
             assert(exact(*r,p,*b));
         }
         true
