@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
-use omega64mm0_core::columns::division::{uses,index,visits,shape,local,entries,bits,bit_id,choice,hamilton::{Path,component,raw,lane,round,accumulate,negative,wiring,last,pair,from_pair}};
+use omega64mm0_core::columns::division::{uses,index,visits,shape,local,entries,bits,bit_id,choice,construct::word_table,hamilton::{build,bodies,Path,component,raw,lane,round,accumulate,negative,wiring,last,pair,from_pair}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
@@ -345,6 +345,9 @@ fn both(t:Expected,i:usize,b:&Input,x:u64,y:u64,z:u64)->(ok:Option<()>)
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     let v=path(b,r.left,r.right,r.third);
     &&& pair(t,i,slots(b),v,b.value)
+    &&& v==build(r.left,r.right,r.third,r.original!=GraphOp::Mulq)
+    &&& slots(b)==word_table(v.words)
+    &&& bodies(t,i,r.left,r.right,r.third,r.original!=GraphOp::Mulq)
     &&& match r.original {
         GraphOp::Dot=> b.op==9 && r.third==0 && r.z==Operand::Literal(0),
         GraphOp::Spin=>b.op==10,

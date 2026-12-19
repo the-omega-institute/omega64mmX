@@ -58,6 +58,14 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+The [CRT receiver](checks/rows/crt.rs) binds all 14 words to the three
+residues. The [signed component receiver](checks/rows/hamilton.rs)
+binds the 132 words of `dot`, `spin` and `mulq` to both inputs, component
+and conjugation choice. Both checks recover the 20 slots and both
+conclusion bodies. A dot product and component zero of a left-conjugated
+product can agree on every word. The operation and original references
+still have to match the two theorem names and the Rust call.
+
 For `step` and `hit`, [the receiver](checks/rows/lanes.rs) binds both
 conclusions, all 20 slots and the full path to the three resolved inputs
 and operation. A miss takes 27 words. A hit takes 39, including six

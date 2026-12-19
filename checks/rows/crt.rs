@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
-use omega64mm0_core::columns::division::{uses,index,visits,shape,local,entries,bits,bit_id,choice,crt_wire,crt_pair,crt_last,from_crt,crt_unique,residues};
+use omega64mm0_core::columns::division::{uses,index,visits,shape,local,entries,bits,bit_id,choice,crt::{build,bodies},construct::word_table,crt_wire,crt_pair,crt_last,from_crt,crt_unique,residues};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
@@ -295,6 +295,8 @@ pub open spec fn exact(r:Row,p:Seq<u64>,b:Input)->bool {
 
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     &&& crt_pair(t,i,slots(b),path(b),r.left,r.right,r.third,b.value)
+    &&& path(b)==build(r.left,r.right,r.third) && slots(b)==word_table(path(b))
+    &&& bodies(t,i,r.left,r.right,r.third)
     &&& exact(r,p,*b)
     &&& b.value==r.result
 }
