@@ -12,7 +12,7 @@ path = "src/bin/omega64mmx-question.rs"
 [dependencies]
 omega64mmx-core = { path = "../omega64mmx-core" }
 omega64mm0-core = { git = "https://github.com/the-omega-institute/omega64mm0.git", rev = "ed09a280726da255962d90f42e3102ef09e5caf9" }
-omega64lang-core = { git = "https://github.com/the-omega-institute/omega64lang.git", rev = "aaa4a7f4782937403d04a4ee59805dad13052d4f" }
+omega64lang-core = { git = "https://github.com/the-omega-institute/omega64lang.git", rev = "41587bffcc9b95961f4f819628e3972a81132b55" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
