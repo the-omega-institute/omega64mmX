@@ -180,7 +180,7 @@ proof fn recover_archive_cost(t:Expected,mmb:Seq<u8>)
 pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
     ensures out.is_ok() ==> vstd::utf8::valid_utf8(source.spec_bytes()) &&
         source.spec_bytes().len()<=524288 && t.bodies.len()==126 && t.names.len()==129 &&
-        canonical_text(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
+        canonical_text(t) && standard::fixed_target(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
         archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
         file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
@@ -199,13 +199,16 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
     if let Err(e)=reference::check(t,mmb) {return Err(Rejection::Proof(e));}
     let n=match verify_strict(GENESIS,t.source.0,mmb) {Ok(n)=>n,Err(e)=>return Err(Rejection::Proof(e))};
     if n!=t.rows.len() {return Err(Rejection::Shape);}
-    proof { recover_archive_cost(t,mmb@); }
+    proof {
+        standard::recover_target(t);
+        recover_archive_cost(t,mmb@);
+    }
     let ghost p=choose |p:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,p,rs@);
     let mut i=0usize;
     while i<rs.len()
         invariant i<=rs.len(),rs.len()==(t.rows.len()/2),0<(t.rows.len()/2)<=4096,
             t.labels.len()==2*rs.len(),t.rows.len()==t.labels.len(),n==t.rows.len(),t.names.len()>=129,
-            canonical_text(t),reference::established(GENESIS@),
+            canonical_text(t),standard::fixed_target(t),reference::established(GENESIS@),
             omega64mm0_core::checked(t.source.0@,mmb@,n),
             parsed(src@,src@.len() as int,p,rs@),
             forall |h:int| 0<=h<i ==> #[trigger] proved(t,p,rs@,h),

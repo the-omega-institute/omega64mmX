@@ -88,7 +88,7 @@ pub open spec fn ordinary(t:Expected,i:int,r:Row)->bool {
     &&& exists |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q)
 }
 pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
-    requires 2*i+1<t.rows.len(),n==t.rows.len(),n%2==0,text::canonical_text(t),
+    requires 2*i+1<t.rows.len(),n==t.rows.len(),n%2==0,text::canonical_text(t),fixed_target(t),
         reference::established(omega64mm0_core::GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),
         crate::named(t,i as int,*row),exists |a:Seq<u8>| #[trigger] denotes(a,p,*row),
     ensures ok ==> ordinary(t,i as int,*row),

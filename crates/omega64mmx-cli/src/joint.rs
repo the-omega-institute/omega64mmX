@@ -320,6 +320,7 @@ proof fn line_format(q: Question, cs: Seq<Column>, w: bool)
 }
 
 pub open spec fn actual(t: text::Expected, k: int, q: Question, cs: Seq<Column>, w: bool) -> bool {
+    &&& t.hyp.0@==seq![40u8,32u8]+(board_name()+premise(64))+seq![32u8,41u8]
     &&& t.labels@[k].0@==label(q,w)
     &&& t.rows@[k].0@==seq![40u8,32u8]+formula(cs,q.op,w)+seq![32u8,41u8]
 }
@@ -403,7 +404,36 @@ pub open spec fn restored(t: text::Expected, rs: Seq<Row>, n: usize) -> bool {
     }
 }
 
+// Both protocols must account for every byte after genesis, with the
+// same literal premise independently spelled by the receiver.
+pub open spec fn fixed_target(t:text::Expected)->bool {
+    &&& t.bodies@.len()==126 && t.labels@.len()==t.rows@.len()
+    &&& t.source.0@==omega64mm0_core::GENESIS@+text::theorems(t,0)
+    &&& t.hyp.0@==seq![40u8,32u8]+(board_name()+premise(64))+seq![32u8,41u8]
+}
+
+proof fn literal_slots(n:int)
+    requires 0<=n,
+    ensures text::literal_board(n)==board_name()+premise(n),
+    decreases n,
+{
+    if n>0 {
+        literal_slots(n-1);
+        statement_tokens();
+    }
+    assert(ext_equal(text::literal_board(n),board_name()+premise(n)));
+}
+
+pub proof fn recover_target(t:text::Expected)
+    requires text::canonical_text(t),t.bodies@.len()==126,
+    ensures fixed_target(t),
+{
+    text::fixed_theorems(t);
+    literal_slots(64);
+}
+
 pub open spec fn received(t: text::Expected, src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize) -> bool {
+    &&& fixed_target(t)
     &&& t.source.0@==target && t.rows@.len()==2*n && t.bodies@.len()==126
     &&& file::accepted(mmb,t) && file::expanded(t) && text::canonical_text(t)
     &&& text::remaining(t,2*n,Seq::empty())
@@ -411,7 +441,7 @@ pub open spec fn received(t: text::Expected, src: Seq<u8>, target: Seq<u8>, mmb:
         ==> restored(t,rs,n)
 }
 
-// Include all declarations, even when an archive supplies extra definitions.
+// Count the three primitives, every definition and all theorem pairs.
 pub open spec fn billed(t:text::Expected,mmb:Seq<u8>)->bool {
     &&& t.names@.len()==3+t.bodies@.len()
     &&& t.bodies@.len()+t.rows@.len()<=file::proof_commands(mmb)
@@ -487,6 +517,7 @@ proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
         implies restored(t,rs,n) by {
         restore_parse(t,rs,n);
     }
+    recover_target(t);
     assert(received(t,src,target,mmb,n));
     recover_cost(t,mmb);
 }
@@ -1429,6 +1460,13 @@ pub open spec fn exact_execution(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>
         #[trigger] full_trace(stmts,trace,out) ==> trace==goals && out==prior
 }
 
+proof fn complete_observations(stmts:Seq<graph::Statement>,goals:Seq<graph::Observation>,prior:Seq<u64>)
+    requires graph::observations(stmts,prior,goals),
+    ensures full_trace(stmts,goals,prior),
+{
+    assert(graph::run_prefix(stmts,goals,prior,stmts.len() as int));
+}
+
 proof fn complete_calls(src:Seq<u8>,rows:Seq<Row>,prior:Seq<u64>,nodes:Seq<RawNode>)
     requires parsed(src,src.len() as int,prior,rows),0<rows.len()==nodes.len(),
         forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i]),
@@ -1451,7 +1489,7 @@ proof fn complete_calls(src:Seq<u8>,rows:Seq<Row>,prior:Seq<u64>,nodes:Seq<RawNo
     graph::checked_trace(nodes,stmts,goals);
     assert(ext_equal(prior,Seq::new(goals.len(),|i:int| goals[i].out)));
     assert(graph::observations(stmts,prior,goals));
-    assert(full_trace(stmts,goals,prior));
+    complete_observations(stmts,goals,prior);
     assert forall |trace:Seq<graph::Observation>,out:Seq<u64>|
         #[trigger] full_trace(stmts,trace,out) implies trace==goals && out==prior by {
         graph::graph_equivalence(nodes,stmts,goals,trace,out);
