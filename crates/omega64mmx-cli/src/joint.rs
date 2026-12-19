@@ -1598,6 +1598,29 @@ proof fn event_operands(row:Row,s:Seq<u8>,prior:Seq<u64>)
     assert(graph_value(row.original,row.x,row.y,row.z,prior)==Some((row.op,row.left,row.right,row.third)));
 }
 
+proof fn confirm_special(t:text::Expected,i:int,row:Row,q:Question)
+    requires same_row(row,q),arithmetic(t,i,q),row_wiring(row,q),
+        !transition(row.original) && row.original!=GraphOp::Crt &&
+            row.original!=GraphOp::Spin && row.original!=GraphOp::Mulq ==> row.third==0,
+        !matches!(row.original,GraphOp::Plus|GraphOp::Minus|GraphOp::Neg|GraphOp::Or|
+            GraphOp::Xor|GraphOp::Meet|GraphOp::And),
+    ensures confirms(t,i,row,event(row)),
+{
+    match row.original {
+        GraphOp::Step | GraphOp::Hit | GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq |
+        GraphOp::Crt => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Tick | GraphOp::Times | GraphOp::Quot | GraphOp::Rem | GraphOp::Div |
+        GraphOp::Mod => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell | GraphOp::Pinch |
+        GraphOp::Coherence | GraphOp::Transpose => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow |
+        GraphOp::Plane | GraphOp::No11 | GraphOp::Shl | GraphOp::Shr => {
+            assert(confirms(t,i,row,event(row)));
+        },
+        _=>{},
+    }
+}
+
 proof fn confirm_row(t:text::Expected,i:int,row:Row,q:Question,s:Seq<u8>,prior:Seq<u64>)
     requires denotes(s,prior,row),same_row(row,q),arithmetic(t,i,q),row_wiring(row,q),
     ensures confirms(t,i,row,event(row)),
@@ -1609,16 +1632,7 @@ proof fn confirm_row(t:text::Expected,i:int,row:Row,q:Question,s:Seq<u8>,prior:S
             assert(q.left==row.left && q.right==row.right);
             assert(confirms(t,i,row,event(row)));
         },
-        GraphOp::Step | GraphOp::Hit | GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq |
-        GraphOp::Crt => { assert(confirms(t,i,row,event(row))); },
-        GraphOp::Tick | GraphOp::Times | GraphOp::Quot | GraphOp::Rem | GraphOp::Div |
-        GraphOp::Mod => { assert(confirms(t,i,row,event(row))); },
-        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell | GraphOp::Pinch |
-        GraphOp::Coherence | GraphOp::Transpose => { assert(confirms(t,i,row,event(row))); },
-        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow |
-        GraphOp::Plane | GraphOp::No11 | GraphOp::Shl | GraphOp::Shr => {
-            assert(confirms(t,i,row,event(row)));
-        },
+        _ => confirm_special(t,i,row,q),
     }
 }
 

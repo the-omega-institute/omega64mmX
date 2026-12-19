@@ -205,6 +205,25 @@ pub open spec fn ordinary(t:Expected,i:int,r:Row)->bool {
     &&& ({let (op,x,y)=route(r.original,r.left,r.right); r.result==answer(op,x,y)})
     &&& exists |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q)
 }
+proof fn wired_pair(t:Expected,i:int,r:Row,p:Seq<u64>,q:Question)
+    requires 0<=i,2*i+1<t.rows.len(),direct(r.original),same_row(r,q),arithmetic(t,i,q),
+        graph_value(r.original,r.x,r.y,r.z,p)==Some((r.op,r.left,r.right,r.third)),
+    ensures ordinary(t,i,r),
+{
+    if shift(r.original) {
+        checked_shift(t,i,q,r.original==GraphOp::Shl,r.left,r.right);
+    } else if board_op(r.original) {
+        checked_board(t,i,q,r.original==GraphOp::Plane,r.left,r.right);
+    } else if matrix(r.original) {
+        checked_matrix(t,i,q,r.original,r.left);
+    } else if field_op(r.original) {
+        checked_field(t,i,q,r.original,r.left,r.right);
+    }
+    assert(row_wiring(r,q));
+    resolve(r,p,q);
+    canonical_pair(t,i,q);
+}
+
 pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),n==t.rows.len(),n%2==0,text::canonical_text(t),fixed_target(t),
         reference::established(omega64mm0_core::GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),
@@ -248,18 +267,7 @@ pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u6
         let s=choose |a:Seq<u8>| #[trigger] denotes(a,p,r);
         assert(denotes(s,p,r));
         assert(same_row(r,q));
-        if shift(r.original) {
-            checked_shift(t,i as int,q,r.original==GraphOp::Shl,r.left,r.right);
-        } else if board_op(r.original) {
-            checked_board(t,i as int,q,r.original==GraphOp::Plane,r.left,r.right);
-        } else if matrix(r.original) {
-            checked_matrix(t,i as int,q,r.original,r.left);
-        } else if field_op(r.original) {
-            checked_field(t,i as int,q,r.original,r.left,r.right);
-        }
-        assert(row_wiring(r,q));
-        resolve(r,p,q);
-        canonical_pair(t,i as int,q);
+        wired_pair(t,i as int,r,p,q);
     }
     true
 }
