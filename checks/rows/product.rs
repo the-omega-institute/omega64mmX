@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
-use omega64mm0_core::columns::inline_product::{Wiring,pair,from_pair};
+use omega64mm0_core::columns::inline_product::{Wiring,pair,from_pair,bodies,build,active,table};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
@@ -243,6 +243,9 @@ fn both(t:Expected,i:usize,b:&Input,x:u64,y:u64)->(ok:Option<()>)
 
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     &&& pair(t,i,slots(b),path(b,r.left,r.right),b.value)
+    &&& active(path(b,r.left,r.right),build(r.left,r.right))
+    &&& slots(b)==table(build(r.left,r.right)) && bodies(t,i,r.left,r.right)
+    &&& slots(b)[1]== -1 && slots(b)[3]== -1 && slots(b)[9]== -1 && slots(b)[11]== -1
     &&& exact(r,p,r.left,r.right,b.value)
     &&& b.value==r.result
 }

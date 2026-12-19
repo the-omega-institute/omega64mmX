@@ -58,6 +58,13 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For `times`, [the receiver](checks/rows/product.rs) recovers both
+conclusions, the exact 16 slots, all carries and the bits read at
+each of the 2,080 positions from the two resolved operands. Slots
+1, 3, 9 and 11 are always empty. Stage k reads only the low 64-k
+bits of its subtotal. The final subtotal can change without affecting
+any checked position.
+
 The [CRT receiver](checks/rows/crt.rs) binds all 14 words to the three
 residues. The [signed component receiver](checks/rows/hamilton.rs)
 binds the 132 words of `dot`, `spin` and `mulq` to both inputs, component
