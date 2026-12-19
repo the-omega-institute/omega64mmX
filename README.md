@@ -182,10 +182,14 @@ Production checks 729 legal planes, 60 CRT triples, 2,016 Euclidean pairs
 and all 64 cell and shadow inputs. Each of six additional batches uses one
 active lane, x in 0..511 inclusive, and add and need in {0,1}. Overflow,
 a guard bit and a miss in another lane are checked separately. Other packed
-words have no exhaustive claim. The count 86,528/262,144 in the independent
-history test assumes three equally weighted six-bit indices. An address
-in two three-bit blocks changes under Morton interleaving (56 maps to 42,
-42 maps to 38).
+words have no exhaustive claim. The selector checks row 39, including
+the literal operands of `minus 512 343 0`. For three independent uniform
+six-bit indices, group histories by the first index below eight. This
+gives 8×64×64 + 56×8×64 + 56×56×8 = 86,528 of 262,144, equal to the
+row result times 512. An independent test enumerates all triples.
+Morton interleaving sends the two-block address 56 to 42 and 42 to 38.
+Thus row 59 at the interleaved address selects the original 56, while
+row 74 at the original address selects the one that interleaves to 38.
 
 The `--finite-check` exit codes distinguish verified evidence (0), invalid
 evidence (1), usage errors (2), an empty required singleton (3), missing

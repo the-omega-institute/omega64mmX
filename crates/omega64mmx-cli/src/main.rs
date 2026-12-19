@@ -236,6 +236,9 @@ mod selector_tests {
             "meet 4398048608256 4294967295 0 2097152",
         );
         assert!(selector_inputs(&reversed, &changed).is_err());
+        let wrong_total = goal.replace("minus 512 343 0 169", "minus 512 343 0 170");
+        assert_ne!(goal, wrong_total);
+        assert!(super::claims::verify(&src, &wrong_total).is_err());
         let weak = goal.replace("4398046511104\n", "5497558138880\n");
         assert_eq!(
             super::claims::verify(&src, &weak).unwrap_err(),
@@ -317,6 +320,7 @@ mod selector_tests {
         assert!(!book(SRC.as_bytes(), true) && !book(src.as_bytes(), false));
         assert!(!book(src.lines().take(97).collect::<Vec<_>>().join("\n").as_bytes(), true));
         for (line, changed, node) in [
+            ("minus 512 343 0", "minus 513 344 0", 39),
             ("plane 42 42 0", "plane 40 40 0", 41),
             ("count $43 0 0", "count $42 0 0", 44),
             ("count $43 0 0", "count 7932808202039 0 0", 44),

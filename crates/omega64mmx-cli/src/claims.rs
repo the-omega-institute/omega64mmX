@@ -80,6 +80,12 @@ pub(super) fn verify(source: &str, target: &str) -> Result<(), String> {
     if !omega64mmx_core::claims::book_source(source.as_bytes(), true) {
         return Err("section 38.25 selector graph mismatch".into());
     }
+    // Three independent six-bit indices, split by the first one below eight.
+    let histories = 8 * 64 * 64 + 56 * 8 * 64 + 56 * 56 * 8;
+    let history_goal = format!("minus 512 343 0 {}", histories / 512);
+    if goals.get(39) != Some(&history_goal.as_str()) {
+        return Err("node 39 unequal history count or operands".into());
+    }
     let mut expected = [0u64; 7];
     for w in 0u64..64 {
         let digits = [w % 4, w / 4 % 4, w / 16];

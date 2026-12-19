@@ -237,6 +237,7 @@ use crate::{arithmetic_question::member, arithmetic_source::{parsed,parsed_uniqu
 verus! {
 pub open spec fn selected(p:Seq<Row>,extended:bool)->bool {
     &&& p.len()==(if extended {98int} else {75int})
+    &&& literal(p[39],GraphOp::Minus,512,343) && p[39].z==Operand::Literal(0)
     &&& shifted_graph(p,40)
     &&& literal(p[41],GraphOp::Plane,42,42)
     &&& p[44].original==GraphOp::Count && prior(p[44].x,43) && p[44].y==Operand::Literal(0)
@@ -276,7 +277,18 @@ proof fn no11_word(p:Seq<Row>,i:int)
     exact(p,i,7932808202039);
 }
 
+// Keep the coordinates of row-major 8G+P and interleave each pair g_k,p_k.
+pub open spec fn morton(w:u64)->u64 {
+    (w&1) | ((w&2)<<1) | ((w&4)<<2) | ((w&8)>>2) | ((w&16)>>1) | (w&32)
+}
+
 pub open spec fn book_words(p:Seq<Row>,extended:bool,w:u64)->bool {
+    // Count equally weighted triples by their first index below eight.
+    &&& p[39].left==8*8*8 && p[39].right==7*7*7
+    &&& p[39].result*512==8*64*64 + 56*8*64 + 56*56*8
+    &&& p[39].result*512==86528 && p[39].result*512+56*56*56==64*64*64
+    &&& morton(w)<64 && morton(56)==42 && morton(42)==38
+    &&& at(p,59,morton(w))==(w==56) && at(p,74,w)==(morton(w)==38)
     &&& p[43].result==p[71].result && p[44].left==p[43].result && p[44].result==21
     &&& vstd::bits::nat_count_ones(p[71].result as nat)==21
     &&& at(p,71,w)==(w & (w>>1)==0) && at(p,71,42) && (at(p,71,w) ==> w<=42)
@@ -291,6 +303,9 @@ pub proof fn book_from_boards(src:Seq<u8>,values:Seq<u64>,p:Seq<Row>,extended:bo
     requires parsed(src,src.len() as int,values,p),boards(p),selected(p,extended),w<64,
     ensures book_words(p,extended,w),
 {
+    parsed_row(src,src.len() as int,values,p,39);
+    let h=choose |s:Seq<u8>| #[trigger] denotes(s,values.take(39),p[39]);
+    assert(p[39].left==512 && p[39].right==343 && p[39].result==169);
     no11_word(p,43);
     no11_word(p,71);
     no11(p,71,w);
@@ -306,6 +321,10 @@ pub proof fn book_from_boards(src:Seq<u8>,values:Seq<u64>,p:Seq<Row>,extended:bo
     assert(p[44].result==21);
     section_38_25(p,40,73,w);
     section_38_25(p,49,73,w);
+    assert(morton(w)<64 && (morton(w)==42)==(w==56) && (morton(w)==38)==(w==42))
+        by(bit_vector) requires w<64;
+    assert(morton(56)==42 && morton(42)==38) by(compute);
+    section_38_25(p,49,73,morton(w));
     section_38_25(p,60,73,w);
     if extended {section_38_25(p,60,79,w);}
 }
@@ -346,7 +365,8 @@ fn exact_pair(r: &Row, union: bool, a: u64, b: u64) -> bool {
 fn book_graph(p: &[Row], extended: bool) -> bool {
     use Operand::{Literal, Prior};
     if p.len() != (if extended { 98 } else { 75 }) { return false; }
-    if !exact_plane(&p[40], 21, 0) || !exact_plane(&p[41], 42, 42)
+    if !matches!(p[39].original, GraphOp::Minus) || !slots(&p[39], Literal(512), Literal(343))
+        || !exact_plane(&p[40], 21, 0) || !exact_plane(&p[41], 42, 42)
         || !exact_pair(&p[42], false, 40, 41)
         || !matches!(p[43].original, GraphOp::No11) || !slots(&p[43], Literal(0), Literal(0))
         || !matches!(p[44].original, GraphOp::Count) || !slots(&p[44], Prior(43), Literal(0))
