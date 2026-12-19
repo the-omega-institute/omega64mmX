@@ -14,6 +14,10 @@ use vstd::string::StringSliceAdditionalSpecFns;
 use omega64mm0_core::{verify_strict,GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes,equal_row};
+#[cfg(verus_keep_ghost)]
+use omega64mm0_core::{columns as kernel,conversion::Definition};
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::matrix;
 verus! {
 pub const PREFIX: &[u8;16372] = include_bytes!("runtime.prefix");
 pub open spec fn named(t:Expected,i:int,r:Row)->bool {
@@ -93,6 +97,36 @@ pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool
     &&& parsed(src,src.len() as int,p,rs)
     &&& 2*rs.len()==t.rows@.len()
     &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
+}
+
+// Apply this to any matrix row and the one expanded library returned for
+// the whole file. The raw operand remains available even for masked bits.
+pub proof fn matrix_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),matrix(rs[i].original),
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        file::accepted(m,t),kernel::fixed_library(t,d),
+    ensures ({
+        let r=rs[i];
+        &&& named(t,i,r) && r.result==p[i]
+        &&& r.y==Operand::Literal(0) && r.z==Operand::Literal(0)
+        &&& operand_value(r.x,p.take(i))==Some(r.left)
+        &&& match r.x {
+            Operand::Literal(x)=>r.left==x,
+            Operand::Prior(k)=>k<i && r.left==p[k as int],
+        }
+        &&& standard::ordinary::matrix_pair(t,d,i,r)
+    }),
+{
+    parsed_row(src,src.len() as int,p,rs,i);
+    let r=rs[i];
+    let line=choose |line:Seq<u8>| #[trigger] denotes(line,p.take(i),r);
+    assert(omega64mmx_core::arithmetic_source::form(line,r.original,r.x,r.y,r.z));
+    if let Operand::Prior(k)=r.x {
+        assert(p.take(i)[k as int]==p[k as int]);
+    }
+    assert(proved(t,p,rs,i));
+    standard::ordinary::derive_matrix(t,m,d,i,r);
 }
 
 // Equal resolved inputs fix the bodies. Equal labels also require
@@ -224,6 +258,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         source.spec_bytes().len()<=524288 && t.bodies.len()==126 && t.names.len()==129 &&
         canonical_text(t) && standard::fixed_target(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
+        reference::verified_prefix(t,mmb@) &&
         archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
         file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
         3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
@@ -254,6 +289,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
             t.labels.len()==2*rs.len(),t.rows.len()==t.labels.len(),n==t.rows.len(),t.names.len()>=129,
             canonical_text(t),standard::fixed_target(t),reference::established(GENESIS@),
             omega64mm0_core::checked(t.source.0@,mmb@,n),
+            reference::verified_prefix(t,mmb@),
             parsed(src@,src@.len() as int,p,rs@),
             forall |h:int| 0<=h<i ==> #[trigger] proved(t,p,rs@,h),
         decreases rs.len()-i,

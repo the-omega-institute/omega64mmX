@@ -58,6 +58,14 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For `pinch`, `coherence` and `transpose`, use [`matrix_row`](checks/rows/receive.rs)
+with the graph and expanded definitions from one successful `consume`.
+Both theorem bodies use the same definitions. For every output bit,
+[`matrix_column`](checks/rows/ordinary.rs) identifies the input bit, mask,
+selected `meet` definition and result. In the matrix layout `pinch` keeps
+bit 9 and clears bit 3. Flipping input bit 3 still changes the required
+definition. Transpose reads bit `8*(j%8)+j/8` for output bit `j`.
+
 For `times`, [the receiver](checks/rows/product.rs) recovers both
 conclusions, the exact 16 slots, all carries and the bits read at
 each of the 2,080 positions from the two resolved operands. Slots

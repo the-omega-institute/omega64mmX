@@ -31,6 +31,8 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 接收器要求整份源码都是合法的 UTF-8，包括注释。目标只允许创世规格的 126 个定义，定理对之前不得追加定义。每次 `consume` 成功都给出满足 `represents` 的程序图。对两份逐字节相同的 MM0 目标，`same_target` 证明这两张图的操作、字面量或引用、解析后的操作数、结果和有序观测逐行相同。源码可以使用不同的空格、数字写法或注释。仅凭 MMB 相同无法判定原题相同。
 
+对 `pinch`、`coherence`、`transpose`，可将一次 `consume` 成功给出的程序图和展开定义库交给 [`matrix_row`](checks/rows/receive.rs)。两条定理正文共用这份定义库。[`matrix_column`](checks/rows/ordinary.rs) 逐位给出输入位置、掩码、选中的 `meet` 定义及结果。按矩阵布局，`pinch` 保留第 9 位，清除第 3 位。翻转输入第 3 位仍会改变应选的定义。转置的输出第 j 位取自输入第 `8*(j%8)+j/8` 位。
+
 对于 `times`，[接收器](checks/rows/product.rs) 从两个输入恢复两条结论、16 个槽、所有进位和 2,080 个位置实际读取的位。槽 1、3、9、11 必为空。第 k 级只读取小计的低 64−k 位，修改最后一个小计不影响任何已核对的位置。
 
 [CRT 接收器](checks/rows/crt.rs) 从三个余数恢复 14 个运算字。[有符号分量接收器](checks/rows/hamilton.rs) 从两个输入、分量和共轭选择恢复 `dot`、`spin`、`mulq` 的 132 个运算字。两者都核对 20 个槽和两条结论正文。点积与左共轭乘积的第零分量可以每一步都相同，仍须按原始操作和引用核对两个题名及 Rust 调用。

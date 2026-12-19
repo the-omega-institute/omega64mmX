@@ -1,6 +1,8 @@
 use super::*;
 use omega64mmx_core::arithmetic_question::{columns,field_parts,matrix_parts,board_parts,OK,BAD};
 use omega64mm0_core::text::Expected;
+#[cfg(verus_keep_ghost)]
+use omega64mm0_core::conversion::Definition;
 #[cfg_attr(verus_keep_ghost, verus_spec(binary =>
     ensures binary == logical(op),
         final(out)@ == old(out)@ + family(op,witness) + cell_digits(c,op),
@@ -222,6 +224,89 @@ proof fn wired_pair(t:Expected,i:int,r:Row,p:Seq<u64>,q:Question)
     assert(row_wiring(r,q));
     resolve(r,p,q);
     canonical_pair(t,i,q);
+}
+
+// The input of a meet gate matters even when the mask clears its output.
+pub open spec fn matrix_column(t:Expected,d:Seq<Definition>,op:GraphOp,x:u64,z:u64,j:u64)->bool {
+    let source=if op==GraphOp::Transpose {(8*(j%8)+j/8) as u64} else {j};
+    let input=(x>>source)&1==1;
+    let keep=match op {
+        GraphOp::Pinch=>j/8==j%8,
+        GraphOp::Coherence=>j/8!=j%8,
+        _=>true,
+    };
+    let id=kernel::logic_id(5,matrix_input(op,x),matrix_mask(op),j as usize);
+    &&& source<64
+    &&& ((matrix_input(op,x)>>j)&1==1)==input
+    &&& ((matrix_mask(op)>>j)&1==1)==keep
+    &&& id==5+2*(input as int)+(keep as int)
+    &&& t.names@[id].0@==reference::logic_name(id)
+    &&& file::definition_at(t,d,id-3)
+    &&& kernel::head(d,id)==Some((input && keep) as usize)
+    &&& ((z>>j)&1==1)==(input && keep)
+}
+
+pub open spec fn matrix_word(op:GraphOp,x:u64,z:u64)->kernel::LogicWord {
+    kernel::LogicWord{base:5,x:matrix_input(op,x),y:matrix_mask(op),value:z}
+}
+
+pub open spec fn matrix_pair(t:Expected,d:Seq<Definition>,i:int,r:Row)->bool {
+    let w=matrix_word(r.original,r.left,r.result);
+    &&& kernel::logic_request(t,2*i,w) && kernel::logic_request(t,2*i+1,w)
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& forall |j:u64| j<64 ==> #[trigger] matrix_column(t,d,r.original,r.left,r.result,j)
+}
+
+// The expected result is derived from the checked statement, with no
+// assumption that the candidate word already has the requested bits.
+pub proof fn matrix_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,k:int,
+    op:GraphOp,x:u64,z:u64,j:u64)
+    requires matrix(op),j<64,kernel::fixed_library(t,d),file::accepted(m,t),
+        text::canonical_text(t),reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::logic_request(t,k,matrix_word(op,x,z)),
+    ensures matrix_column(t,d,op,x,z,j),file::conclusion(t,d,k),
+{
+    let w=matrix_word(op,x,z);
+    kernel::logic_from_checked(t.source.0@,m,t.rows.len(),t,k,w);
+    let a=w.x;
+    let b=w.y;
+    if op==GraphOp::Transpose {
+        matrix_at(op,x,j);
+        assert(a & u64::MAX==a && (u64::MAX>>j)&1==1) by(bit_vector) requires j<64;
+        assert(j%8<8 && j/8<8);
+    } else if op==GraphOp::Pinch {
+        assert(((0x8040201008040201u64>>j)&1==1)==(j/8==j%8)) by(bit_vector) requires j<64;
+    } else {
+        assert(((0x7fbfdfeff7fbfdfeu64>>j)&1==1)==(j/8!=j%8)) by(bit_vector) requires j<64;
+    }
+    assert((a>>j)&1<=1 && (b>>j)&1<=1) by(bit_vector);
+    assert(((z>>j)&1==1)==(((a>>j)&1==1) && ((b>>j)&1==1))) by(bit_vector) requires z==a & b;
+    kernel::logic_entry(t,m,d,5,a,b,j as usize);
+    assert(file::definition_at(t,d,kernel::logic_id(5,a,b,j as usize)-3));
+    assert(file::conclusion(t,d,k));
+}
+
+pub proof fn derive_matrix(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,r:Row)
+    requires ordinary(t,i,r),matrix(r.original),0<=i,2*i+1<t.rows.len(),
+        kernel::fixed_library(t,d),file::accepted(m,t),text::canonical_text(t),
+        reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+    ensures matrix_pair(t,d,i,r),
+{
+    let q=choose |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q);
+    assert(q.op==Operation::And);
+    let cs=choose |cs:Seq<Column>| {
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& kernel::logic_request(t,2*i,logic_word(q))
+        &&& kernel::logic_request(t,2*i+1,logic_word(q))
+    };
+    assert(logic_word(q)==matrix_word(r.original,r.left,r.result));
+    assert(file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1));
+    assert forall |j:u64| j<64 implies #[trigger] matrix_column(t,d,r.original,r.left,r.result,j) by {
+        matrix_from_checked(t,m,d,2*i,r.original,r.left,r.result,j);
+        matrix_from_checked(t,m,d,2*i+1,r.original,r.left,r.result,j);
+    }
 }
 
 pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
