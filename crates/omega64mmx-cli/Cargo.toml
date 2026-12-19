@@ -11,7 +11,7 @@ path = "src/bin/omega64mmx-question.rs"
 
 [dependencies]
 omega64mmx-core = { path = "../omega64mmx-core" }
-omega64mm0-core = { git = "https://github.com/the-omega-institute/omega64mm0.git", rev = "cca5796ea54022766da7fc4bd6bd33b8e8d21736" }
+omega64mm0-core = { git = "https://github.com/the-omega-institute/omega64mm0.git", rev = "111024a0c2a91f0525b8ee07c8ca05393866a917" }
 omega64lang-core = { git = "https://github.com/the-omega-institute/omega64lang.git", rev = "868841dc74c1e7bcafec92f42b58d45ef54c829c" }
 
 [lints.rust]

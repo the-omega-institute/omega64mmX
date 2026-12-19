@@ -411,6 +411,37 @@ pub open spec fn received(t: text::Expected, src: Seq<u8>, target: Seq<u8>, mmb:
         ==> restored(t,rs,n)
 }
 
+// Include all declarations, even when an archive supplies extra definitions.
+pub open spec fn billed(t:text::Expected,mmb:Seq<u8>)->bool {
+    &&& t.names@.len()==3+t.bodies@.len()
+    &&& t.bodies@.len()+t.rows@.len()<=file::proof_commands(mmb)
+    &&& exists |c:Seq<usize>,left:usize| #[trigger] file::recorded(mmb,t,c)
+        && #[trigger] file::settled(mmb,t,left)
+        && c.len()==t.names@.len()+t.rows@.len()
+        && file::total_cost(c)+left==64*mmb.len()
+        && file::debit(c,64*mmb.len())==Some(left as nat)
+        && file::proof_commands(mmb)+2*t.bodies@.len()+65*t.rows@.len()<=file::total_cost(c)
+}
+
+pub proof fn recover_cost(t:text::Expected,mmb:Seq<u8>)
+    requires file::accepted(mmb,t),
+    ensures billed(t,mmb),
+{
+    file::sound(mmb,t);
+    let left=choose |left:usize| #[trigger] file::settled(mmb,t,left);
+    file::account(mmb,t,left);
+    let c=choose |c:Seq<usize>| #[trigger] file::recorded(mmb,t,c)
+        && c.len()==t.names@.len()+t.rows@.len()
+        && file::total_cost(c)+left==64*mmb.len() && file::debit(c,64*mmb.len())==Some(left as nat);
+    file::inspect_expansion(t);
+    let d=choose |d:Seq<omega64mm0_core::conversion::Definition>| #[trigger] file::complete_library(t,d);
+    assert(file::proof_commands(mmb)+2*t.bodies@.len()+65*t.rows@.len()<=file::total_cost(c));
+}
+
+pub open spec fn accounted(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)->bool {
+    exists |t:text::Expected| #[trigger] received(t,src,target,mmb,n) && billed(t,mmb)
+}
+
 proof fn restore_parse(t: text::Expected, rs: Seq<Row>, n: usize)
     requires text::canonical_text(t), t.rows@.len()==2*n, 0<n<=4096,
         t.source.0@.len()<=16777216, covered(omega64mm0_core::GENESIS@,t.source.0@,rs,n),
@@ -437,6 +468,7 @@ proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
         all_rows(omega64mm0_core::GENESIS@,src,target,n),
         omega64mm0_core::checked(target,mmb,(2*n) as usize),
     ensures exists |t:text::Expected| #[trigger] received(t,src,target,mmb,n),
+        accounted(src,target,mmb,n),
 {
     let t=choose |t:text::Expected| t.source.0@==target && t.rows@.len()==(2*n) as usize
         && #[trigger] file::accepted(mmb,t) && file::expanded(t)
@@ -456,6 +488,7 @@ proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
         restore_parse(t,rs,n);
     }
     assert(received(t,src,target,mmb,n));
+    recover_cost(t,mmb);
 }
 
 spec fn args(c:Column)->Seq<u8> {
@@ -1538,7 +1571,16 @@ proof fn confirm_row(t:text::Expected,i:int,row:Row,q:Question,s:Seq<u8>,prior:S
             assert(q.left==row.left && q.right==row.right);
             assert(confirms(t,i,row,event(row)));
         },
-        _ => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Step | GraphOp::Hit | GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq |
+        GraphOp::Crt => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Tick | GraphOp::Times | GraphOp::Quot | GraphOp::Rem | GraphOp::Div |
+        GraphOp::Mod => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell | GraphOp::Pinch |
+        GraphOp::Coherence | GraphOp::Transpose => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow |
+        GraphOp::Plane | GraphOp::No11 | GraphOp::Shl | GraphOp::Shr => {
+            assert(confirms(t,i,row,event(row)));
+        },
     }
 }
 
@@ -1713,6 +1755,9 @@ pub fn render_rows(_source: &[u8], rows: &[omega64mmx_core::arithmetic_source::R
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.is_ok() ==> {
         &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
+        &&& accounted(source@,target@,mmb@,out.unwrap())
+        &&& 126+2*out.unwrap()<=file::proof_commands(mmb@)
+        &&& file::proof_commands(mmb@)+252+130*out.unwrap()<=64*mmb.len()
         &&& 3*126 + 132*out.unwrap() <= 64*mmb.len()
         &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap()) && board_evidence(source@)
         &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())

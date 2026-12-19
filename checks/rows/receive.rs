@@ -10,7 +10,7 @@ use omega64mmx_core::{claims,arithmetic_source::same_row,arithmetic_question::Qu
 pub mod clock;
 pub mod crt;
 use vstd::prelude::*;
-use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
+use omega64mm0_core::{verify_strict,GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
@@ -90,9 +90,36 @@ pub enum Rejection {
     Program(standard::Failure),
 }
 
+// verify_strict reconstructs the layout. Match its charged declarations to
+// the caller's canonical slices by the common target bytes.
+pub open spec fn archive_cost(t:Expected,mmb:Seq<u8>)->bool {
+    exists |u:Expected| #[trigger] file::accepted(mmb,u) && canonical_text(u)
+        && u.source.0@==t.source.0@ && u.bodies@.len()==t.bodies@.len()
+        && u.rows@.len()==t.rows@.len() && standard::billed(u,mmb)
+}
+
+proof fn recover_archive_cost(t:Expected,mmb:Seq<u8>)
+    requires canonical_text(t),omega64mm0_core::checked(t.source.0@,mmb,t.rows.len()),
+    ensures archive_cost(t,mmb),t.bodies@.len()+t.rows@.len()<=file::proof_commands(mmb),
+        file::proof_commands(mmb)+2*t.bodies@.len()+65*t.rows@.len()<=64*mmb.len(),
+{
+    let u=choose |u:Expected| u.source.0@==t.source.0@ && u.rows@.len()==t.rows.len()
+        && #[trigger] file::accepted(mmb,u) && file::expanded(u)
+        && omega64mm0_core::pairing(u.labels@)==Some(None)
+        && omega64mm0_core::text::fixed(u) && omega64mm0_core::text::unique_names(u.names@)
+        && omega64mm0_core::text::unique_names(u.labels@);
+    file::accepted_source(mmb,u);
+    omega64mm0_core::text::checked_layout(u);
+    same_text(t,u);
+    standard::recover_cost(u,mmb);
+    file::sound(mmb,u);
+}
+
 pub fn consume(src:&[u8],t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
     ensures out.is_ok() ==> canonical_text(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
+        archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
+        file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
         3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
         standard::rust_bound(src@,program@,PREFIX@,(t.rows.len()/2)) &&
         (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src@,src@.len() as int,p,rs)
@@ -106,6 +133,7 @@ pub fn consume(src:&[u8],t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rej
     if let Err(e)=reference::check(t,mmb) {return Err(Rejection::Proof(e));}
     let n=match verify_strict(GENESIS,t.source.0,mmb) {Ok(n)=>n,Err(e)=>return Err(Rejection::Proof(e))};
     if n!=t.rows.len() {return Err(Rejection::Shape);}
+    proof { recover_archive_cost(t,mmb@); }
     let ghost p=choose |p:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,p,rs@);
     let mut i=0usize;
     while i<rs.len()
