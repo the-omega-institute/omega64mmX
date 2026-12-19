@@ -22,6 +22,20 @@ pub open spec fn named(t:Expected,i:int,r:Row)->bool {
     &&& t.labels@[2*i+1].0@==r.name@+seq![95u8,115u8,111u8,117u8,110u8,100u8]
 }
 
+proof fn same_stem(r:Row,p:Seq<u64>,a:Seq<u8>,s:Row,q:Seq<u64>,b:Seq<u8>,tail:Seq<u8>)
+    requires denotes(a,p,r),denotes(b,q,s),r.name@+tail==s.name@+tail,
+    ensures r.x==s.x,r.y==s.y,r.z==s.z,r.original==s.original,p.len()==q.len(),
+{
+    assert((r.name@+tail).len()==r.name@.len()+tail.len());
+    assert((s.name@+tail).len()==s.name@.len()+tail.len());
+    assert((r.name@+tail).len()==(s.name@+tail).len());
+    assert(r.name@.len()==s.name@.len());
+    assert(ext_equal((r.name@+tail).take(r.name@.len() as int),r.name@));
+    assert(ext_equal((s.name@+tail).take(s.name@.len() as int),s.name@));
+    assert(ext_equal(r.name@,s.name@));
+    unique_identity(p.len() as u64,q.len() as u64,r.original,s.original,r.x,r.y,r.z,s.x,s.y,s.z);
+}
+
 pub proof fn no_rewire(t:Expected,u:Expected,i:int,r:Row,p:Seq<u64>,a:Seq<u8>,
     s:Row,q:Seq<u64>,b:Seq<u8>)
     requires canonical_text(t),canonical_text(u),t.source.0@==u.source.0@,
@@ -31,15 +45,7 @@ pub proof fn no_rewire(t:Expected,u:Expected,i:int,r:Row,p:Seq<u64>,a:Seq<u8>,
     same_text(t,u);
     assert(t.labels@[2*i].0@==u.labels@[2*i].0@);
     let tail=seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8];
-    assert(r.name@+tail==s.name@+tail);
-    assert((r.name@+tail).len()==r.name@.len()+tail.len());
-    assert((s.name@+tail).len()==s.name@.len()+tail.len());
-    assert((r.name@+tail).len()==(s.name@+tail).len());
-    assert(r.name@.len()==s.name@.len());
-    assert(ext_equal((r.name@+tail).take(r.name@.len() as int),r.name@));
-    assert(ext_equal((s.name@+tail).take(s.name@.len() as int),s.name@));
-    assert(ext_equal(r.name@,s.name@));
-    unique_identity(p.len() as u64,q.len() as u64,r.original,s.original,r.x,r.y,r.z,s.x,s.y,s.z);
+    same_stem(r,p,a,s,q,b,tail);
 }
 
 fn compare(label:&[u8],name:&[u8],tail:&[u8])->(b:bool)
@@ -87,6 +93,42 @@ pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool
     &&& parsed(src,src.len() as int,p,rs)
     &&& 2*rs.len()==t.rows@.len()
     &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
+}
+
+// Equal resolved inputs fix the bodies. Equal labels also require
+// the same position and raw operands, even across different targets.
+pub proof fn compare_ticks(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,i:int,
+    other:Seq<u8>,u:Expected,n:Seq<u8>,q:Seq<u64>,ss:Seq<Row>,j:int)
+    requires reference::established(GENESIS@),
+        represents(src,t,p,rs),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        represents(other,u,q,ss),omega64mm0_core::checked(u.source.0@,n,u.rows.len()),
+        0<=i<rs.len(),0<=j<ss.len(),
+        rs[i].original==GraphOp::Tick,ss[j].original==GraphOp::Tick,
+        rs[i].left==ss[j].left,rs[i].right==ss[j].right,
+    ensures p[i]==q[j],t.rows@[2*i].0@==u.rows@[2*j].0@,
+        t.rows@[2*i+1].0@==u.rows@[2*j+1].0@,
+        (t.labels@[2*i].0@==u.labels@[2*j].0@) <==> (i==j && equal_row(rs[i],ss[j])),
+        (t.labels@[2*i+1].0@==u.labels@[2*j+1].0@) <==> (i==j && equal_row(rs[i],ss[j])),
+{
+    let a=rs[i];
+    let b=ss[j];
+    assert(proved(t,p,rs,i));
+    assert(proved(u,q,ss,j));
+    let h=choose |h:clock::Input| #[trigger] clock::ok_row(t,i,a,p.take(i),&h);
+    let k=choose |k:clock::Input| #[trigger] clock::ok_row(u,j,b,q.take(j),&k);
+    omega64mm0_core::columns::division::clock::identical(
+        t,m,t.rows.len(),i,clock::slots(&h),clock::path(&h,a.left,a.right),h.value,
+        u,n,u.rows.len(),j,clock::slots(&k),clock::path(&k,b.left,b.right),k.value);
+    parsed_row(src,src.len() as int,p,rs,i);
+    parsed_row(other,other.len() as int,q,ss,j);
+    let x=choose |x:Seq<u8>| #[trigger] denotes(x,p.take(i),a);
+    let y=choose |y:Seq<u8>| #[trigger] denotes(y,q.take(j),b);
+    if t.labels@[2*i].0@==u.labels@[2*j].0@ {
+        same_stem(a,p.take(i),x,b,q.take(j),y,seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8]);
+    }
+    if t.labels@[2*i+1].0@==u.labels@[2*j+1].0@ {
+        same_stem(a,p.take(i),x,b,q.take(j),y,seq![95u8,115u8,111u8,117u8,110u8,100u8]);
+    }
 }
 
 proof fn same_input(r:Row,s:Row,p:Seq<u64>,a:Seq<u8>,b:Seq<u8>)

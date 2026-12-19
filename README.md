@@ -58,6 +58,14 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For any two accepted `tick` rows with equal resolved inputs,
+[`compare_ticks`](checks/rows/receive.rs) proves equal results and
+byte-identical witness and sound conclusions. Either corresponding label
+matches exactly when the row index and original operands also match.
+For example, if rows 0 and 1 both produce 55, replacing `tick $0 34 0`
+with `tick $1 34 0` keeps both bodies and changes both names. The receiver
+rejects the new target when given the original source.
+
 The standalone question command below describes the single-operation
 format. It does not cover the compiler's multi-step proofs. The new
 success contract covers accepted inputs. The file adapter, runtime
