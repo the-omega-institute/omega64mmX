@@ -614,6 +614,8 @@ pub enum Rejection {
 pub open spec fn archive_cost(t:Expected,mmb:Seq<u8>)->bool {
     &&& file::accepted(mmb,t)
     &&& canonical_text(t)
+    &&& t.hyp.0@.len()==201
+    &&& omega64mm0_core::text::payload(t,0)+21*t.bodies.len()+216*t.rows.len()<=t.source.0.len()
     &&& standard::billed(t,mmb)
 }
 
@@ -647,6 +649,8 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
     proof {
         standard::recover_target(t);
         standard::recover_cost(t,mmb@);
+        file::accepted_source(mmb@,t);
+        omega64mm0_core::text::source_bytes(t);
         file::sound(mmb@,t);
     }
     let ghost p=choose |p:Seq<u64>| #[trigger] parsed(src@,src@.len() as int,p,rs@);
