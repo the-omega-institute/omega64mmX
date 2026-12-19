@@ -13,6 +13,7 @@ pub mod claims;
 /// Return the first differing byte, including missing or trailing data.
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures r.is_none() <==> (a.len()==b.len() && forall |k:int| 0<=k<a.len() ==> a@[k]==b@[k]),
+        r.is_none() <==> a@==b@,
         r.is_some() ==> r.unwrap()<=a.len() && r.unwrap()<=b.len(),
         r.is_some() && r.unwrap()<a.len() && r.unwrap()<b.len()
             ==> a@[r.unwrap() as int]!=b@[r.unwrap() as int],
@@ -32,6 +33,8 @@ pub fn mismatch(a: &[u8], b: &[u8]) -> Option<usize> {
         i += 1;
     }
     if a.len() == b.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(ext_equal(a@,b@)); }
         None
     } else {
         Some(i)

@@ -15,7 +15,7 @@ use vstd::prelude::*;
 use vstd::string::StringSliceAdditionalSpecFns;
 use omega64mm0_core::{GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
-use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes,equal_row};
+use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes,equal_row,admissible};
 #[cfg(verus_keep_ghost)]
 use omega64mm0_core::{columns as kernel,conversion::Definition};
 #[cfg(verus_keep_ghost)]
@@ -622,7 +622,9 @@ pub open spec fn archive_cost(t:Expected,mmb:Seq<u8>)->bool {
 }
 
 pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
-    ensures out.is_ok() ==> vstd::utf8::valid_utf8(source.spec_bytes()) &&
+    ensures
+        matches!(out,Err(Rejection::Source)) <==> !admissible(source.spec_bytes()),
+        out.is_ok() ==> vstd::utf8::valid_utf8(source.spec_bytes()) &&
         source.spec_bytes().len()<=524288 && t.bodies.len()==126 && t.names.len()==129 &&
         canonical_text(t) && standard::fixed_target(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
@@ -664,7 +666,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
             canonical_text(t),standard::fixed_target(t),reference::established(GENESIS@),
             omega64mm0_core::checked(t.source.0@,mmb@,n),
             reference::verified_prefix(t,mmb@),
-            parsed(src@,src@.len() as int,p,rs@),
+            parsed(src@,src@.len() as int,p,rs@),admissible(source.spec_bytes()),
             forall |h:int| 0<=h<i ==> #[trigger] proved(t,p,rs@,h),
         decreases rs.len()-i,
     {

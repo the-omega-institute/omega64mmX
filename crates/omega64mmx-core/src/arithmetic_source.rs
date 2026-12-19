@@ -10,6 +10,7 @@ verus! {
 pub open spec fn space(c:u8)->bool { c==32 || c==9 || c==12 || c==13 }
 pub open spec fn word(c:u8)->bool { !space(c) && c!=35 }
 
+#[verifier::opaque]
 pub open spec fn token(s:Seq<u8>,start:int,b:Seq<u8>,end:int)->bool {
     let i=end-b.len();
     &&& 0<=start<=i<=end<=s.len()
@@ -42,6 +43,24 @@ pub open spec fn operand(s:Seq<u8>,arg:Operand)->bool {
     &&& 0<=n<=u64::MAX
     &&& arg==if reference {Operand::Prior(n as u64)} else {Operand::Literal(n as u64)}
 }
+
+proof fn number_prefix_bound(s:Seq<u8>, start:int, prefix:int, end:int, base:int)
+    requires
+        0<=start<=prefix<=end<=s.len(),
+        base>=1,
+        number(s,start,prefix,base)>=0,
+        forall |i:int| prefix<=i<end ==> digit(#[trigger] s[i])>=0,
+    ensures number(s,start,prefix,base)<=number(s,start,end,base),
+    decreases end-prefix,
+{
+    if prefix<end {
+        number_prefix_bound(s,start,prefix,end-1,base);
+        let previous=number(s,start,end-1,base);
+        assert(digit(s[end-1])>=0);
+        assert(previous<=previous*base) by(nonlinear_arith)
+            requires previous>=0,base>=1;
+    }
+}
 }
 
 #[cfg_attr(verus_keep_ghost,verus_spec(r => ensures r==space(c)))]
@@ -73,7 +92,7 @@ fn next(s: &[u8], start: usize) -> (&[u8], usize) {
     let (_, tail) = s.split_at(i);
     let (bytes, _) = tail.split_at(end - i);
     #[cfg(verus_keep_ghost)]
-    proof! {assert(ext_equal(bytes@,s@.subrange(i as int,end as int)));}
+    proof! {reveal(token); assert(ext_equal(bytes@,s@.subrange(i as int,end as int)));}
     (bytes, end)
 }
 
@@ -92,6 +111,7 @@ fn decode(c: u8) -> u64 {
 
 #[cfg_attr(verus_keep_ghost,verus_spec(r =>
     ensures r.is_some() ==> operand(s@,r.unwrap()),
+        forall |a:Operand| #[trigger] operand(s@,a) ==> r==Some(a),
 ))]
 fn read_operand(s: &[u8]) -> Option<Operand> {
     if s.len() == 0 {
@@ -110,18 +130,48 @@ fn read_operand(s: &[u8]) -> Option<Operand> {
         return None;
     }
     let base = if hex { 16u64 } else { 10u64 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall |a:Operand| #[trigger] operand(s@,a) implies
+            number(s@,start as int,s.len() as int,base as int)<=u64::MAX
+            && forall |k:int| start<=k<s.len() ==> 0<=digit(#[trigger] s@[k])<base by {};
+    }
     let mut n = 0u64;
     let mut j = start;
     #[cfg_attr(verus_keep_ghost,verus_spec(
         invariant start<=j<=s.len(),base==10||base==16,
             n as int==number(s@,start as int,j as int,base as int),
             forall |k:int| start<=k<j ==> 0<=digit(#[trigger] s@[k])<base,
+            forall |a:Operand| #[trigger] operand(s@,a) ==>
+                number(s@,start as int,s.len() as int,base as int)<=u64::MAX
+                && (forall |k:int| start<=k<s.len() ==> 0<=digit(#[trigger] s@[k])<base),
         decreases s.len()-j,
     ))]
     while j < s.len() {
         let d = decode(s[j]);
         if d >= base {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall |a:Operand| #[trigger] operand(s@,a) implies false by {
+                    assert(0<=digit(s@[j as int])<base);
+                }
+            }
             return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let prefix=number(s@,start as int,j as int+1,base as int);
+            assert(prefix==n as int*base as int+d as int);
+            if exists |a:Operand| operand(s@,a) {
+                let a=choose |a:Operand| operand(s@,a);
+                assert(number(s@,start as int,s.len() as int,base as int)<=u64::MAX) by {
+                    assert(operand(s@,a));
+                }
+                assert(prefix>=0) by(nonlinear_arith)
+                    requires prefix==n as int*base as int+d as int;
+                number_prefix_bound(s@,start as int,j as int+1,s.len() as int,base as int);
+                assert(prefix<=u64::MAX);
+            }
         }
         n = n.checked_mul(base)?.checked_add(d)?;
         j += 1;
@@ -343,6 +393,13 @@ pub open spec fn instruction(s:Seq<u8>,op:GraphOp)->bool {
 pub open spec fn field(s:Seq<u8>,i:int,j:int,a:Operand)->bool {
     exists |b:Seq<u8>| #[trigger] token(s,i,b,j) && operand(b,a)
 }
+proof fn instruction_unique(s:Seq<u8>,p:GraphOp,q:GraphOp)
+    requires instruction(s,p),instruction(s,q),
+    ensures p==q,
+{
+    assert(s.len()>0);
+    let (a,b)=(s[0],s.last());
+}
 pub open spec fn form(s:Seq<u8>,op:GraphOp,x:Operand,y:Operand,z:Operand)->bool {
     exists |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int| {
         &&& #[trigger] token(s,0,b,i) && instruction(b,op)
@@ -361,15 +418,48 @@ pub open spec fn denotes(s:Seq<u8>,prior:Seq<u64>,r:Row)->bool {
 pub open spec fn empty(s:Seq<u8>)->bool {
     exists |h:int| #[trigger] token(s,0,seq![],h)
 }
+
+// Extract the fields of a legal line at the scanner's actual first token.
+proof fn line_fields(s:Seq<u8>,prior:Seq<u64>,r:Row,b:Seq<u8>,i:int)
+    requires denotes(s,prior,r),token(s,0,b,i),
+    ensures
+        b.len()>0, instruction(b,r.original),prior.len()<4096,
+        operand_value(r.x,prior).is_some(),operand_value(r.y,prior).is_some(),
+        operand_value(r.z,prior).is_some(),
+        (!matches!(r.original,GraphOp::Step|GraphOp::Hit|GraphOp::Crt|GraphOp::Spin|GraphOp::Mulq)
+            ==> r.z==Operand::Literal(0)),
+        exists |j:int,k:int,l:int,h:int| #[trigger] field(s,i,j,r.x)
+            && #[trigger] field(s,j,k,r.y) && #[trigger] field(s,k,l,r.z)
+            && #[trigger] token(s,l,seq![],h),
+{
+    let (op,x,y,z)=(r.original,r.x,r.y,r.z);
+    let (c,a,j,k,l,h)=choose |c:Seq<u8>,a:int,j:int,k:int,l:int,h:int|
+        #[trigger] token(s,0,c,a) && instruction(c,op) &&
+        #[trigger] field(s,a,j,x) && #[trigger] field(s,j,k,y) &&
+        #[trigger] field(s,k,l,z) && #[trigger] token(s,l,seq![],h);
+    token_unique(s,0,b,c,i,a);
+    assert(b.len()>0);
+}
 }
 
 #[cfg_attr(verus_keep_ghost,verus_spec(r =>
     requires start<=s.len(),
     ensures r.is_ok() ==> field(s@,start as int,r.unwrap().1 as int,r.unwrap().0)
         && r.unwrap().1<=s.len(),
+        forall |j:int,a:Operand| #[trigger] field(s@,start as int,j,a)
+            && (match a { Operand::Prior(n) => n<row, _ => true })
+            ==> r.is_ok() && r.unwrap().0==a && r.unwrap().1 as int==j,
 ))]
 fn argument(s: &[u8], start: usize, slot: usize, row: usize) -> Result<(Operand, usize), Problem> {
     let (b, end) = next(s, start);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall |j:int,a:Operand| #[trigger] field(s@,start as int,j,a)
+            implies end as int==j && operand(b@,a) by {
+            let bytes=choose |bytes:Seq<u8>| #[trigger] token(s@,start as int,bytes,j) && operand(bytes,a);
+            token_unique(s@,start as int,b@,bytes,end as int,j);
+        }
+    }
     let Some(a) = read_operand(b) else {
         return Err(Problem::Operand(slot));
     };
@@ -385,6 +475,7 @@ fn argument(s: &[u8], start: usize, slot: usize, row: usize) -> Result<(Operand,
 
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures r.is_ok() ==> instruction(b@,r.unwrap()),
+        forall |op:GraphOp| #[trigger] instruction(b@,op) ==> r.is_ok() && r.unwrap()==op,
 ))]
 fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
     let op = if crate::mismatch(b, &[b'p', b'l', b'u', b's']).is_none() {
@@ -454,6 +545,12 @@ fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
     } else if crate::mismatch(b, &[b'n', b'o', b'1', b'1']).is_none() {
         GraphOp::No11
     } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall |p:GraphOp| ! #[trigger] instruction(b@,p) by {
+                reveal(instruction);
+            }
+        }
         return Err(Problem::Operation);
     };
     #[cfg(verus_keep_ghost)]
@@ -493,7 +590,10 @@ fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
             GraphOp::Minus=>assert(ext_equal(b@,seq![109u8,105u8,110u8,117u8,115u8])),
             GraphOp::Neg=>assert(ext_equal(b@,seq![110u8,101u8,103u8])),
         }
-        assert(instruction(b@,op));
+        assert(instruction(b@,op)) by { reveal(instruction); }
+        assert forall |p:GraphOp| #[trigger] instruction(b@,p) implies p==op by {
+            instruction_unique(b@,p,op);
+        }
     }
     Ok(op)
 }
@@ -503,6 +603,7 @@ fn read_op(b: &[u8]) -> Result<GraphOp, Problem> {
         None=>empty(s@),
         Some(row)=>denotes(s@,prior@,row),
     },
+        empty(s@) || (exists |w:Row| #[trigger] denotes(s@,prior@,w)) ==> r.is_ok(),
 ))]
 fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
     let (b, i) = next(s, 0);
@@ -512,15 +613,53 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         return Ok(None);
     }
     let row = prior.len();
+    #[cfg(verus_keep_ghost)]
+    vstd::prelude::proof_decl! {
+        let ghost w=choose |w:Row| denotes(s@,prior@,w);
+        let ghost legal=exists |r:Row| denotes(s@,prior@,r);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if empty(s@) {
+            let h=choose |h:int| #[trigger] token(s@,0,seq![],h);
+            token_unique(s@,0,b@,seq![],i as int,h);
+        }
+        if legal { line_fields(s@,prior@,w,b@,i as int); }
+        assert(!empty(s@));
+        assert(legal ==> row<LIMIT);
+    }
+    #[cfg(verus_keep_ghost)]
+    vstd::prelude::proof_decl! {
+        let ghost (jx,ky,lz,tail)=choose |j:int,k:int,l:int,h:int|
+            #[trigger] field(s@,i as int,j,w.x) && #[trigger] field(s@,j,k,w.y)
+            && #[trigger] field(s@,k,l,w.z) && #[trigger] token(s@,l,seq![],h);
+    }
     if row >= LIMIT {
         return Err(Problem::Limit);
     }
     let op = read_op(b)?;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(legal ==> op==w.original); }
     let (x, j) = argument(s, i, 1, row)?;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(legal ==> x==w.x && j==jx); }
     let (y, k) = argument(s, j, 2, row)?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if legal {
+            assert(op==w.original && x==w.x && y==w.y && j==jx && k==ky);
+        }
+    }
     // Defer a padding diagnostic until the preceding operands have been checked.
     let ternary = matches!(op, GraphOp::Step | GraphOp::Hit | GraphOp::Crt | GraphOp::Spin | GraphOp::Mulq);
     let (z, end) = if ternary { argument(s, k, 3, row)? } else { (Operand::Literal(0), k) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if legal {
+            assert(z==w.z && (ternary ==> end==lz));
+            assert(graph_value(op,x,y,z,prior@).is_some());
+        }
+    }
     let Some(v) = evaluate(op, x, y, z, prior) else {
         return Err(match op {
             GraphOp::Spin | GraphOp::Mulq => Problem::ComponentDomain,
@@ -541,10 +680,19 @@ fn read_line(s: &[u8], prior: &[u64]) -> Result<Option<Row>, Problem> {
         end
     } else {
         let (padding, l) = argument(s, k, 3, row)?;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(legal ==> padding==w.z && l==lz); }
         if !matches!(padding, Operand::Literal(0)) { return Err(Problem::Padding); }
         l
     };
     let (extra, _h) = next(s, l);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if legal {
+            assert(l==lz);
+            token_unique(s@,l as int,extra@,seq![],_h as int,tail);
+        }
+    }
     if !extra.is_empty() {
         return Err(Problem::Extra);
     }
@@ -632,6 +780,7 @@ fn physical_line(src: &[u8], i: usize) -> (&[u8], usize) {
 #[cfg_attr(verus_keep_ghost,verus_spec(r =>
     ensures r.is_ok() ==> 0<r.unwrap().len()<=4096 && src.len()<=524288 &&
         exists |prior:Seq<u64>| #[trigger] parsed(src@,src.len() as int,prior,r.unwrap()@),
+        r.is_ok() <==> admissible(src@),
 ))]
 pub fn parse(src: &[u8]) -> Result<Vec<Row>, Error> {
     if src.len() > 524288 {
@@ -650,6 +799,14 @@ pub fn parse(src: &[u8]) -> Result<Vec<Row>, Error> {
     ))]
     while i < src.len() {
         let (bytes, end) = physical_line(src, i);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if admissible(src@) {
+                let (ps,rs)=choose |ps:Seq<u64>,rs:Seq<Row>|
+                    #[trigger] parsed(src@,src@.len() as int,ps,rs) && rs.len()>0;
+                next_admissible(src@,src@.len() as int,ps,rs,i as int,prior@,rows@,end as int,bytes@);
+            }
+        }
         line += 1;
         match read_line(bytes, &prior) {
             Err(problem) => return Err(Error { line, problem }),
@@ -667,11 +824,21 @@ pub fn parse(src: &[u8]) -> Result<Vec<Row>, Error> {
         i = end;
     }
     if rows.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if admissible(src@) {
+                let (ps,rs)=choose |ps:Seq<u64>,rs:Seq<Row>|
+                    #[trigger] parsed(src@,src@.len() as int,ps,rs) && rs.len()>0;
+                parsed_unique(src@,i as int,prior@,ps,rows@,rs);
+            }
+        }
         return Err(Error {
             line: 0,
             problem: Problem::Empty,
         });
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {assert(admissible(src@));}
     Ok(rows)
 }
 
@@ -717,6 +884,7 @@ proof fn token_unique(s:Seq<u8>,start:int,b:Seq<u8>,c:Seq<u8>,end:int,finish:int
     requires token(s,start,b,end),token(s,start,c,finish),
     ensures end==finish,b==c,
 {
+    reveal(token);
     let i=end-b.len();
     let j=finish-c.len();
     if i<j {
@@ -834,7 +1002,6 @@ proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,z:Operan
     requires form(s,op,x,y,z),form(s,p,u,v,w),
     ensures op==p,x==u,y==v,z==w,
 {
-    hide(token);
     hide(field);
     hide(operand);
     let (b,i,j,k,l,h)=choose |b:Seq<u8>,i:int,j:int,k:int,l:int,h:int|
@@ -846,9 +1013,7 @@ proof fn form_unique(s:Seq<u8>,op:GraphOp,p:GraphOp,x:Operand,y:Operand,z:Operan
         #[trigger] field(s,a,d,u) && #[trigger] field(s,d,e,v) &&
         #[trigger] field(s,e,f,w) && #[trigger] token(s,f,seq![],g);
     token_unique(s,0,b,c,i,a);
-    assert(op==p) by {
-        assert(b.len()==c.len() && b[0]==c[0] && b.last()==c.last());
-    }
+    instruction_unique(b,op,p);
     field_unique(s,i,j,d,x,u);
     field_unique(s,j,k,e,y,v);
     field_unique(s,k,l,f,z,w);
@@ -931,6 +1096,49 @@ pub proof fn parsed_unique(src:Seq<u8>,end:int,prior:Seq<u64>,ps:Seq<u64>,rows:S
                 if k<r.len() {assert(rows[k]==r[k] && rs[k]==u[k]);}
                 else {assert(k==rows.len()-1);}
             }
+        }
+    }
+}
+
+pub open spec fn admissible(src:Seq<u8>)->bool {
+    src.len()<=524288 && exists |ps:Seq<u64>,rs:Seq<Row>|
+        #[trigger] parsed(src,src.len() as int,ps,rs) && rs.len()>0
+}
+
+// Walk the specification backwards to the scanner's current prefix. A
+// physical line cannot straddle the newline ending that prefix.
+proof fn next_admissible(src:Seq<u8>,end:int,ps:Seq<u64>,rs:Seq<Row>,
+    i:int,prior:Seq<u64>,rows:Seq<Row>,j:int,s:Seq<u8>)
+    requires parsed(src,end,ps,rs),parsed(src,i,prior,rows),physical(src,i,j,s),i<end,
+    ensures empty(s) || exists |r:Row| #[trigger] denotes(s,prior,r),
+    decreases end,
+{
+    hide(denotes);
+    hide(empty);
+    reveal_with_fuel(parsed,2);
+    let (start,t)=choose |start:int,t:Seq<u8>| #[trigger] physical(src,start,end,t)
+        && ((empty(t) && parsed(src,start,ps,rs))
+            || (rs.len()>0 && ps.last()==rs.last().result && denotes(t,ps.drop_last(),rs.last())
+                && parsed(src,start,ps.drop_last(),rs.drop_last())));
+    if start<i {
+        breaks_between_lines(src,i,prior,rows);
+        assert(start<=i-1<start+t.len());
+        assert(src[i-1]!=10);
+    }
+    if i<start {
+        if empty(t) && parsed(src,start,ps,rs) {
+            next_admissible(src,start,ps,rs,i,prior,rows,j,s);
+        } else {
+            next_admissible(src,start,ps.drop_last(),rs.drop_last(),i,prior,rows,j,s);
+        }
+    } else {
+        assert(i==start);
+        if s.len()<t.len() {assert(src[i+s.len()]!=10);}
+        if t.len()<s.len() {assert(src[i+t.len()]!=10);}
+        assert(s==t);
+        if !empty(s) {
+            parsed_unique(src,i,prior,ps.drop_last(),rows,rs.drop_last());
+            assert(denotes(s,prior,rs.last()));
         }
     }
 }
