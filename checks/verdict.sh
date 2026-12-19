@@ -74,10 +74,16 @@ build_receiver() (
     verify_rows "$dir" --crate-type=lib --no-cheating --no-external-by-default \
         --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib" || return $?
     verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
-    rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \
-        --extern "receive=$dir/libreceive.rlib" \
-        --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" \
-        checks/rows/main.rs -o "$dir/omega64mmx-receive"
+    link_receiver() {
+        rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \
+            --extern "receive=$dir/libreceive.rlib" \
+            --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" "$@"
+    }
+    link_receiver checks/rows/main.rs -o "$dir/omega64mmx-receive" || return $?
+    if [ "${mode-}" = --k3 ]; then
+        link_receiver --extern "omega64mmx_core=$dir/libomega64mmx_core.rlib" \
+            tests/receiver.rs -o "$dir/native-k3" || return $?
+    fi
 )
 
 # Record the locally built checkers, independently of the supplied bundle.

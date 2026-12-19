@@ -15,8 +15,9 @@ fn expr(b:&str)->String {
     if t.contains(' ') {format!("( {t} )")} else {t.into()}
 }
 
-// verus-boundary 47a190cbdd2fb3edb5c02b5a8c75820c1aa09d4ea3ae0538cc7f7ed7ebadea25 Borrow candidate slices from the wire format. Only consume can accept the original target with these slices.
-fn verify(src:&[u8],target:&str,mmb:&[u8],program:&[u8])->Option<usize>{
+// verus-boundary 23015cece6818e4637c748aaf10dce6f2e58acdb8b688ca1ad15ef2c78e7f416 Borrow candidate slices from the wire format. Only consume can accept the original target with these slices.
+pub(crate) fn verify(src:&[u8],target:&str,mmb:&[u8],program:&[u8])
+    -> Option<Result<usize, receive::Rejection>> {
     let mut names=vec![Cursor(b"ok"),Cursor(b"bad"),Cursor(b"board")];
     let mut labels=Vec::new();
     let mut defs=Vec::new();
@@ -43,16 +44,10 @@ fn verify(src:&[u8],target:&str,mmb:&[u8],program:&[u8])->Option<usize>{
     let bodies=defs.iter().map(|d|Cursor(d.as_bytes())).collect::<Vec<_>>();
     let rows=statements.iter().map(|d|Cursor(d.as_bytes())).collect::<Vec<_>>();
     let t=Expected{source:Cursor(target.as_bytes()),names:&names,bodies:&bodies,rows:&rows,labels:&labels,hyp:Cursor(hyp.as_bytes())};
-    match receive::consume(src,t,mmb,program) {
-        Ok(()) => Some(rows.len()),
-        Err(reason) => {
-            eprintln!("receiver rejected {reason:?}");
-            None
-        }
-    }
+    Some(receive::consume(src,t,mmb,program).map(|()| rows.len()))
 }
 
-// verus-boundary 1f350f1d0bdbda8db0eab3b36238ef860654194d3237efbd7968bb5693502fe3 Acquire the five files and check the supplied genesis against the pinned byte string.
+// verus-boundary 18f72a593e671edc7ece4b6d38a230a048f6539f25ad9415cac4495b8079704f Acquire the five files and check the supplied genesis against the pinned byte string.
 fn run()->Option<usize>{
     let files=std::env::args_os().skip(1).collect::<Vec<_>>();
     let [genesis,src,target,mmb,program]=files.as_slice() else {return None};
@@ -62,7 +57,13 @@ fn run()->Option<usize>{
     let target=read(target.as_ref(),16*1024*1024)?;
     let mmb=read(mmb.as_ref(),32*1024*1024)?;
     let program=read(program.as_ref(),16*1024*1024)?;
-    verify(&src,std::str::from_utf8(&target).ok()?,&mmb,&program)
+    match verify(&src,std::str::from_utf8(&target).ok()?,&mmb,&program)? {
+        Ok(count) => Some(count),
+        Err(reason) => {
+            eprintln!("receiver rejected {reason:?}");
+            None
+        }
+    }
 }
 
 // verus-boundary fc24963192cacf8943a1f6eac2388b5d2b9fbfaba25ca301ffe39e35fd21d960 Report the receiver decision and set the process exit code.

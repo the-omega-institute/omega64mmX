@@ -253,7 +253,16 @@ alternatives for all 64 seeds in B and C. Each must pass its own
 Rust binding and both proof checkers. The original source must then
 reject the alternate target and, independently, the alternate Rust
 paired with the original proof. Equal-valued rewiring preserves the MMB.
-The in-memory errors and the 16,384 binary changes have separate counts.
+For each generation the [replay driver](tests/receiver.rs) checks the
+generated declarations against the [same six families](tests/native.rs)
+and submits every changed target to the production byte adapter and
+receiver library. The first four families reuse the original MMB and Rust.
+The other two supply the alternative MMB and Rust against the original
+source. Expect a row 0 name error, a source error, two MMB expression
+mismatches and two row 3 name errors respectively. The `native-verdicts`
+file records the seed, family, index within the family, first differing
+MM0 byte and actual rejection. Both generations must agree on all 16,512
+records. The 16,384 binary changes remain a separate count.
 
 The 98-row selector also tests the following changes on the original binary.
 

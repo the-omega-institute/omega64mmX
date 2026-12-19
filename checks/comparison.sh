@@ -100,8 +100,10 @@ if [ "$mode" = --k3 ]; then
                     omega64mmx-receive "$genesis" "$original.o64" \
                     "$original/program.mm0" "$original/program.mmb" "$case_dir/program.rs"
             done
+            bounded_run "$scratch/native-k3" "$seed" >> "$work/native-verdicts"
             seed=$((seed+1))
         done
+        [ "$(wc -l < "$work/native-verdicts")" -eq 16512 ]
     )
 fi
 

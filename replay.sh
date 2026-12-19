@@ -376,6 +376,8 @@ case "$mode" in
     k3="$scratch/k3"
     mkdir -- "$k3"
     versions > "$k3/versions"
+    cmp "$scratch/B/native-verdicts" "$scratch/C/native-verdicts"
+    cp -- "$scratch/C/native-verdicts" "$k3/"
     cp -- "$scratch/C/planes.o64" "$scratch/C/planes.goal" "$control/program.mm0" "$control/program.mmb" \
         "$control/columns.mm0" "$control/columns.mmb" "$k3/"
     checked=0
