@@ -410,19 +410,17 @@ proof fn trial_value(w:Run,i:usize)
     }
 }
 
-pub proof fn slot_from_trial(w:Run,i:usize,j:usize)
-    requires omega64mm0_core::columns::division::trials(w),i<64,j<64,
-    ensures trial_slot(w,i,j),
+proof fn incoming(t:Word,j:usize)
+    requires j<64,omega64mm0_core::columns::equation(t,j as int),
+        0<=t.flags[j as int]<2,
+    ensures (((t.left^t.right^t.value)>>j)&1) as int==t.flags[j as int],
+        ((t.left>>j)&1) as int==digit(t.left as int,j as int),
+        ((t.right>>j)&1) as int==digit(t.right as int,j as int),
 {
-    let t=w.sub[i as int];
     let a=t.left;
     let b=t.right;
     let z=t.value;
     let k=j as int;
-    assert(omega64mm0_core::columns::division::trial(w,i as int));
-    trial_value(w,i);
-    assert(omega64mm0_core::columns::equation(t,k));
-    assert(0<=t.flags[k]<2);
     shift_high(a,j);
     shift_high(b,j);
     shift_high(z,j);
@@ -438,6 +436,19 @@ pub proof fn slot_from_trial(w:Run,i:usize,j:usize)
     assert(((c>>j)&1) as int==t.flags[k]);
 }
 
+pub proof fn slot_from_trial(w:Run,i:usize,j:usize)
+    requires omega64mm0_core::columns::division::trials(w),i<64,j<64,
+    ensures trial_slot(w,i,j),
+{
+    let t=w.sub[i as int];
+    let k=j as int;
+    assert(omega64mm0_core::columns::division::trial(w,i as int));
+    trial_value(w,i);
+    assert(omega64mm0_core::columns::equation(t,k));
+    assert(0<=t.flags[k]<2);
+    incoming(t,j);
+}
+
 pub open spec fn word_trials(w:Run)->bool {
     forall |i:usize,j:usize| i<64 && j<64 ==> #[trigger] trial_slot(w,i,j)
 }
@@ -448,6 +459,135 @@ pub proof fn all_slots(w:Run)
 {
     assert forall |i:usize,j:usize| i<64 && j<64 implies #[trigger] trial_slot(w,i,j) by {
         slot_from_trial(w,i,j);
+    }
+}
+
+// A trial is indexed only by the dividend, divisor and two bit positions.
+// Its difference and incoming borrow need no information from the proof.
+pub open spec fn subtract_id(n:u64,y:u64,i:usize,j:usize)->int {
+    let a=trial_input(n,y,i);
+    let d=((a as int-y as int)%18446744073709551616int) as u64;
+    let c=a^y^d;
+    8+4*(((a>>j)&1) as int)+2*(((y>>j)&1) as int)+(((c>>j)&1) as int)
+}
+
+pub open spec fn increment_id(k:int,j:usize)->int {
+    let carry=(k as u64)^1^((k+1) as u64);
+    4*digit(k,j as int)+2*digit(1,j as int)+(((carry>>j)&1) as int)
+}
+
+pub open spec fn has_one(y:u64,j:int)->bool
+    decreases j,
+{
+    j>0 && (has_one(y,j-1) || digit(y as int,j-1)==1)
+}
+
+pub open spec fn divisor_id(y:u64,j:int)->int {
+    16+(if has_one(y,j) {2int} else {0int})+digit(y as int,j)
+}
+
+pub open spec fn selected(c:Clock,id:int)->bool {
+    ||| exists |k:int,j:usize| 0<=k<c.rounds.len() && j<64
+        && #[trigger] increment_id(k,j)==id
+    ||| exists |k:int,j:int| 0<=k<c.rounds.len() && 0<=j<64
+        && #[trigger] divisor_id(c.rounds[k].y,j)==id
+    ||| exists |k:int,i:usize,j:usize| 0<=k<c.rounds.len() && i<64 && j<64
+        && #[trigger] subtract_id(c.rounds[k].n,c.rounds[k].y,i,j)==id
+}
+
+proof fn guard_prefix(c:Clock,s:Seq<int>,k:int,j:int)
+    requires clock_step(c,s,k),transition(c,k),0<=j<=64,
+    ensures (c.guards[k][j]==1) <==> has_one(c.rounds[k].y,j),
+    decreases j,
+{
+    if j>0 {
+        guard_prefix(c,s,k,j-1);
+        assert(omega64mm0_core::columns::division::guard_step(c.rounds[k].y,c.guards[k],j-1));
+    }
+}
+
+proof fn guard_at(c:Clock,s:Seq<int>,k:int,j:int)
+    requires clock_step(c,s,k),transition(c,k),0<=j<64,
+    ensures ({
+        let y=c.rounds[k].y;
+        let id=divisor_id(y,j);
+        &&& guard_id(y,c.guards[k],j)==id && s[id]>=0
+    }),
+{
+    let y=c.rounds[k].y;
+    let g=c.guards[k];
+    guard_prefix(c,s,k,j);
+    assert(0<=g[j]<2 && 0<=g[j+1]<2);
+    assert(s[guard_id(y,g,j)]==g[j+1]);
+}
+
+proof fn increment_at(c:Clock,s:Seq<int>,k:int,j:usize)
+    requires clock_step(c,s,k),transition(c,k),j<64,
+    ensures index(c.counts[k],j as int)==increment_id(k,j),s[increment_id(k,j)]>=0,
+{
+    let t=c.counts[k];
+    let p=j as int;
+    assert(omega64mm0_core::columns::equation(t,p));
+    assert(0<=t.flags[p]<2 && 0<=t.flags[p+1]<2);
+    incoming(t,j);
+    assert(s[index(t,p)]==outputs(t,p));
+}
+
+proof fn sub_at(c:Clock,s:Seq<int>,k:int,i:usize,j:usize)
+    requires clock_step(c,s,k),word_trials(c.rounds[k]),i<64,j<64,
+    ensures ({
+        let w=c.rounds[k];
+        let id=subtract_id(w.n,w.y,i,j);
+        &&& index(w.sub[i as int],j as int)==id
+        &&& s[id]>=0
+    }),
+{
+    let w=c.rounds[k];
+    let t=w.sub[i as int];
+    assert(step(w,i as int));
+    assert(uses(t,s));
+    assert(trial_slot(w,i,j));
+    assert(0<=t.flags[j as int+1]<2);
+    assert(s[index(t,j as int)]==outputs(t,j as int));
+}
+
+proof fn occupied(c:Clock,s:Seq<int>,id:int)
+    requires clock_links(c,s),shape(s),0<=id<20,
+        forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] transition(c,k),
+        forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] word_trials(c.rounds[k]),
+    ensures (s[id]>=0) <==> selected(c,id),
+{
+    if s[id]>=0 {
+        let k=choose |k:int| 0<=k<c.rounds.len() && #[trigger] clock_visit(c,k,id);
+        let w=c.rounds[k];
+        if visits_guard(w.y,c.guards[k],id) {
+            let j=choose |j:int| 0<=j<64 && #[trigger] guard_id(w.y,c.guards[k],j)==id;
+            guard_at(c,s,k,j);
+            assert(divisor_id(w.y,j)==id);
+        } else if visits(c.counts[k],id) {
+            let j=choose |j:int| 0<=j<64 && #[trigger] index(c.counts[k],j)==id;
+            increment_at(c,s,k,j as usize);
+            assert(increment_id(k,j as usize)==id);
+        } else {
+            let i=choose |i:int| 0<=i<64 && visits(#[trigger] w.sub[i],id);
+            let j=choose |j:int| 0<=j<64 && #[trigger] index(w.sub[i],j)==id;
+            sub_at(c,s,k,i as usize,j as usize);
+            assert(subtract_id(w.n,w.y,i as usize,j as usize)==id);
+        }
+        assert(selected(c,id));
+    }
+    if exists |k:int,j:usize| 0<=k<c.rounds.len() && j<64 && #[trigger] increment_id(k,j)==id {
+        let (k,j)=choose |k:int,j:usize| 0<=k<c.rounds.len() && j<64 && #[trigger] increment_id(k,j)==id;
+        increment_at(c,s,k,j);
+    } else if exists |k:int,j:int| 0<=k<c.rounds.len() && 0<=j<64
+        && #[trigger] divisor_id(c.rounds[k].y,j)==id {
+        let (k,j)=choose |k:int,j:int| 0<=k<c.rounds.len() && 0<=j<64
+            && #[trigger] divisor_id(c.rounds[k].y,j)==id;
+        guard_at(c,s,k,j);
+    } else if selected(c,id) {
+        let (k,i,j)=choose |k:int,i:usize,j:usize| 0<=k<c.rounds.len() && i<64 && j<64
+            && #[trigger] subtract_id(c.rounds[k].n,c.rounds[k].y,i,j)==id;
+        sub_at(c,s,k,i,j);
     }
 }
 
@@ -465,6 +605,7 @@ pub open spec fn exact(r:Row,p:Seq<u64>,b:Input)->bool {
     &&& 1<=b.value<=92 && b.value==b.rounds.len() && r.result==b.value
     &&& forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] transition(c,k)
     &&& forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] word_trials(c.rounds[k])
+    &&& forall |id:int| 0<=id<20 ==> (slots(&b)[id]>=0 <==> #[trigger] selected(c,id))
 }
 
 
@@ -488,6 +629,9 @@ pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost
             assert forall |k:int| 0<=k<c.rounds.len() implies #[trigger] word_trials(c.rounds[k]) by {
                 assert(transition(c,k));
                 all_slots(c.rounds[k]);
+            }
+            assert forall |id:int| 0<=id<20 implies (slots(b)[id]>=0 <==> #[trigger] selected(c,id)) by {
+                occupied(c,slots(b),id);
             }
             assert(exact(*r,p,*b));
         }
