@@ -2,6 +2,79 @@
 set -eu
 . ./checks/verdict.sh
 
+# A failed import must stop the consumer even in a caller testing its status.
+(
+    jq() {
+        [ "$1" = -ser ] || return 98
+        case "$4" in
+            source) printf '%s\n' '/locked/src/lib.rs' ;;
+            library) printf '%s\n' '/locked/lib.rlib' ;;
+            *) return 98 ;;
+        esac
+    }
+    rustc() { [ "$2" = --test ] && [ "$7" = '/work dir/genesis-reference' ] || return 97; }
+    check_genesis_reference() { [ "$1" = '/work dir/genesis-reference' ]; }
+    run_verus() {
+        [ "$1 $2 $3 $4 $5 $6 $7 $8" = '--crate-type=lib --edition=2021 --no-cheating --no-external-by-default --num-threads 2 --compile --crate-name' ] || return 98
+        case "$9" in
+            omega64mm0_core) return 0 ;;
+            omega64lang_core) return 124 ;;
+            *) return 96 ;;
+        esac
+    }
+    sha256sum() { return 95; }
+    cmp() { return 94; }
+    status=0
+    prepare_imports '/work dir' || status=$?
+    [ "$status" = 124 ] || exit 1
+    jq() { return 5; }
+    status=0
+    prepare_imports '/work dir' || status=$?
+    [ "$status" = 5 ]
+)
+(
+    sha256sum() {
+        [ "$*" = '-c -' ] && IFS= read -r expected &&
+            [ "$expected" = '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434  /work dir/runtime' ] || return 98
+        return "$digest_exit"
+    }
+    cmp() {
+        [ "$#" = 2 ] && [ "$1" = '/work dir/runtime' ] && [ "$2" = checks/rows/runtime.prefix ] || return 99
+        return "$prefix_exit"
+    }
+    for code in 0 1 124; do
+        status=0 digest_exit=0 prefix_exit=$code
+        check_row_prefix '/work dir/runtime' || status=$?
+        [ "$status" = "$code" ] || exit 1
+    done
+    status=0 digest_exit=1 prefix_exit=0
+    check_row_prefix '/work dir/runtime' || status=$?
+    [ "$status" = 1 ]
+)
+
+# The receiver invocation preserves the original contract, imports and failure.
+(
+    run_verus() {
+        [ "$#" = 18 ] && [ "$1 $2 $3" = '--no-cheating --no-external-by-default checks/rows/receive.rs' ] || return 98
+        [ "$4" = --edition=2021 ] || return 98
+        shift 4
+        for pair in mm0:kernel mmx:receiver lang:language; do
+            lib=omega64${pair%:*}_core
+            [ "$1" = --extern ] && [ "$2" = "$lib=/work dir/lib$lib.rlib" ] &&
+                [ "$3" = --import ] && [ "$4" = "$lib=/work dir/${pair#*:}.vir" ] || return 98
+            shift 4
+        done
+        [ "$1 $2" = '-C opt-level=3' ] || return 98
+        printf 'original report\n'
+        return "$code"
+    }
+    for code in 0 1 124; do
+        status=0
+        report=$(verify_rows '/work dir' --no-cheating --no-external-by-default checks/rows/receive.rs 2>/dev/null) || status=$?
+        [ "$status" = "$code" ] && [ "$report" = 'original report' ] || exit 1
+    done
+)
+
 # Offline checks all five delivered Rust files and preserves the first failure.
 (
     repo=$PWD

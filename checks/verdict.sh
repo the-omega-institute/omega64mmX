@@ -1,4 +1,11 @@
 # Use the same pinned sources and export order in verification and delivery.
+run_verus() { .chrono-harness/bin/verus "$@"; }
+
+check_row_prefix() (
+    printf '%s  %s\n' '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434' "$1" | sha256sum -c - || return $?
+    cmp "$1" checks/rows/runtime.prefix
+)
+
 prepare_imports() (
     dir=$1
     artifact() {
@@ -11,28 +18,28 @@ prepare_imports() (
                 | if length == 1 then .[0] else error("expected one rlib for \($name)") end end
         ' "$dir/release.json"
     }
-    kernel=$(artifact source omega64mm0_core)
-    library=$(artifact library omega64mm0_core)
-    language=$(artifact source omega64lang_core)
+    kernel=$(artifact source omega64mm0_core) || return $?
+    library=$(artifact library omega64mm0_core) || return $?
+    language=$(artifact source omega64lang_core) || return $?
     # Link the independent meet proof to the receiver's release artifact.
     rustc --edition=2021 --test "${kernel%/src/lib.rs}/tests/cases.rs" \
-        --extern "omega64mm0_core=$library" -o "$dir/genesis-reference"
-    check_genesis_reference "$dir/genesis-reference"
+        --extern "omega64mm0_core=$library" -o "$dir/genesis-reference" || return $?
+    check_genesis_reference "$dir/genesis-reference" || return $?
     prove() {
-        .chrono-harness/bin/verus --crate-type=lib --edition=2021 --no-cheating \
+        run_verus --crate-type=lib --edition=2021 --no-cheating \
             --no-external-by-default --num-threads 2 --compile "$@"
     }
     prove --crate-name omega64mm0_core --export "$dir/kernel.vir" \
-        "$kernel" -o "$dir/libomega64mm0_core.rlib"
+        "$kernel" -o "$dir/libomega64mm0_core.rlib" || return $?
     prove --crate-name omega64lang_core --export "$dir/language.vir" \
-        "$language" -o "$dir/libomega64lang_core.rlib"
+        "$language" -o "$dir/libomega64lang_core.rlib" || return $?
     prove --crate-name omega64mmx_core --export "$dir/receiver.vir" \
-        crates/omega64mmx-core/src/lib.rs -o "$dir/libomega64mmx_core.rlib"
+        crates/omega64mmx-core/src/lib.rs -o "$dir/libomega64mmx_core.rlib" || return $?
+    language_library=$(artifact library omega64lang_core) || return $?
     rustc --edition=2021 checks/rows/prefix.rs \
-        --extern "omega64lang_core=$(artifact library omega64lang_core)" -o "$dir/prefix"
-    "$dir/prefix" > "$dir/runtime"
-    printf '%s  %s\n' '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434' "$dir/runtime" | sha256sum -c -
-    cmp "$dir/runtime" checks/rows/runtime.prefix
+        --extern "omega64lang_core=$language_library" -o "$dir/prefix" || return $?
+    "$dir/prefix" > "$dir/runtime" || return $?
+    check_row_prefix "$dir/runtime" || return $?
     sha256sum "$dir/kernel.vir" "$dir/libomega64mm0_core.rlib" \
         "$dir/language.vir" "$dir/libomega64lang_core.rlib" \
         "$dir/receiver.vir" "$dir/libomega64mmx_core.rlib"
@@ -50,14 +57,22 @@ verify_rows() (
         --import "omega64lang_core=$dir/language.vir" \
         -C opt-level=3
     printf 'receiver Verus argument <%s>\n' "$@" >&2
-    .chrono-harness/bin/verus "$@"
+    run_verus "$@"
+)
+
+registered_rows() (
+    dir=$1
+    shift
+    cargo build --release --locked --workspace --message-format=json-render-diagnostics > "$dir/release.json" || return $?
+    prepare_imports "$dir" >&2 || return $?
+    verify_rows "$dir" "$@"
 )
 
 build_receiver() (
     dir=$1
-    prepare_imports "$dir"
+    prepare_imports "$dir" || return $?
     verify_rows "$dir" --crate-type=lib --no-cheating --no-external-by-default \
-        --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib"
+        --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib" || return $?
     verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
     rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \
         --extern "receive=$dir/libreceive.rlib" \

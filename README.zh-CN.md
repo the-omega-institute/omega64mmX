@@ -31,6 +31,13 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 下文的独立原题命令适用于单步格式，不能用于接收多步证明。新合约只保证通过核验的输入。文件读取、运行时提取、rustc 和外部执行仍须分别核验。这里固定的是集成候选，采用和冻结仍在进行。
 
+## 接收器的验证
+
+本仓将 [receive.rs](checks/rows/receive.rs) 登记为 `verify.omega-rows`。
+[构建脚本](checks/verus.sh)把核心库检查直接交给固定版 Verus。验证接收器时，脚本先读取 Cargo 锁定的构建结果，执行创世规格参考测试，再按严格参数验证内核、语言和接收核心库。每个库在新的临时目录中导出库文件及对应的 Verus 合约。[登记检查和交付构建](checks/verdict.sh)使用相同的三对导入，任一步失败即停止。
+
+脚本向标准错误输出依赖摘要和最终实参。判官检查接收器的原始 JSON、库文件和源码摘要，跨库配对由本仓脚本负责。[运行时前缀](checks/rows/runtime.prefix)取自编译器生成的 `program.rs` 前 16,372 字节，包含入口行。两种构建都要从锁定的语言库独立提取前缀，核对摘要并逐字节比较。更新时须从编译器重新生成。
+
 ## 地址与筛选
 
 按 [§38.24 式 (38.24.1)](https://github.com/the-omega-institute/trureturing-books/blob/2a28ce49200e421bbfefea1506c11244b571390f/books/quantum-geometry/zh/ch38-s24-classical-2cubed-in-quantum-4cubed-and-recursive-nesting.md#L45) 取矩阵行 G、列 P，单轴位为 g、p。矩阵位板按 8G+P 编址。Morton 交织字 w 每位 m=2g+p。域元 β=g+(g⊕p)ω 用 t=2(g⊕p)+g 标号，ω²=ω+1。整字 cell 存成 8(G⊕P)+G。三个地址逐个换算，同一整数在不同布局中通常指向不同的格子。

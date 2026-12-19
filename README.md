@@ -55,6 +55,25 @@ success contract covers accepted inputs. The file adapter, runtime
 extraction, rustc and external execution remain separate obligations.
 The pins here are integration candidates. Adoption and freeze remain open.
 
+### Verification of the receiver
+
+The host registers `verify.omega-rows` for [receive.rs](checks/rows/receive.rs).
+[The driver](checks/verus.sh) delegates the core check directly to the pinned
+Verus binary. For the receiver it uses Cargo's locked artifacts, runs the
+genesis reference test, and verifies the kernel, language and receiver core
+with both strict flags. Each exports a library and its Verus contracts into
+a fresh directory. [The build](checks/verdict.sh) supplies the same three
+pairs to the scheduled check and the delivered receiver. The first failed
+step stops the build.
+
+The driver sends dependency digests and the final compiler arguments to
+standard error. The runner checks the receiver's original JSON, library and
+source checksums. Pairing the imports is the host driver's responsibility.
+The [runtime prefix](checks/rows/runtime.prefix) is the first 16,372 bytes
+of the generated `program.rs` including the entry line. Both builds compare
+it to the prefix extracted from the locked language library and check the
+extraction digest. Changes require fresh compiler output.
+
 ### Evidence mapping
 
 Each row below accounts for files in the original 48-file bundle.
