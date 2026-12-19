@@ -58,6 +58,13 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For `div`, `mod`, `quot` and `rem`, [the receiver](checks/rows/division.rs)
+binds both MM0 conclusions, 20 slots and the division history to the
+resolved operands and the selected operation. Only positive division
+uses the dividend guard and pre-decrement. Only remainders use a final
+adjustment word. At 64 and 8, `div` and `mod` give 8 and 0, while
+`quot` and `rem` give 7 and 8.
+
 For each accepted `tick` row, [the receiver](checks/rows/clock.rs)
 proves that the two MM0 conclusions, all 20 slots and the full division
 history match the construction from the resolved input words alone.

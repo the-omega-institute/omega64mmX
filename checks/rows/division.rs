@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
-use omega64mm0_core::columns::division::{Request,Run,connected,uses,step,index,guard,guard_id,visited,visits,visits_guard,shape,local,entries,bits,bit_id,choice,pair,from_pair};
+use omega64mm0_core::columns::division::{Request,Run,connected,uses,step,index,guard,guard_id,visited,visits,visits_guard,shape,local,entries,bits,bit_id,choice,pair,construct};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
 verus! {
@@ -331,7 +331,12 @@ pub open spec fn exact(r:Row,p:Seq<u64>,b:Input)->bool {
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     &&& pair(t,i,slots(b),path(b,r.left,r.right),b.value)
     &&& exact(r,p,*b)
-    &&& b.value==r.result
+    &&& construct::bodies(t,i,r.left,r.right,b.positive,b.quotient)
+    &&& ({
+        let built=construct::build(r.left,r.right,b.positive,b.quotient);
+        &&& construct::active(path(b,r.left,r.right),built)
+        &&& slots(b)==construct::table(built)
+    })
 }
 pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),t.names.len()>=129,canonical_text(t),
@@ -344,7 +349,7 @@ pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost
             || b.quotient!=matches!(r.original,GraphOp::Div|GraphOp::Quot) {return false;}
         if both(t,i,b,r.left,r.right).is_none(){return false;}
         proof {
-            from_pair(t.source.0@,mmb@,n,t,i as int,slots(b),path(b,r.left,r.right),b.value);
+            construct::recover(t,mmb@,n,i as int,path(b,r.left,r.right),slots(b),b.value);
             crate::clock::all_slots(path(b,r.left,r.right).work);
             assert(exact(*r,p,*b));
         }
