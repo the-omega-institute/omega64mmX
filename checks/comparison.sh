@@ -260,6 +260,12 @@ expect_failure mmb-version 255 'Wrong version' mm0-c "$work/version.mmb" < "$out
 # a manifest mismatch cannot hide a missing semantic check.
 damaged="$work/damaged"
 cp -R "$out" "$damaged"
+# Nodes 54 and 73 have equal values. Only the original reference is valid.
+sed 's/^74 75 meet board64 3 72 73 /74 75 meet board64 3 72 54 /' "$out/selector.nodes" > "$damaged/selector.nodes"
+expect_failure selector-rewire 1 'node 74 source line 75: reference bits or raw operands differ' omega64mmx-cli --selectors "$damaged"
+sed '/^95 96 tick /s/ 0$/ 1/' "$out/selector.nodes" > "$damaged/selector.nodes"
+expect_failure selector-remainder 1 'node 95 source line 96: step 1: expected remainder 0, got 1' omega64mmx-cli --selectors "$damaged"
+cp "$out/selector.nodes" "$damaged/selector.nodes"
 reject_trace() {
     expect_failure "$1" 1 "unexpected $damaged/$2 at byte" omega64mmx-cli --trajectory "$damaged"
 }

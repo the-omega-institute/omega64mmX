@@ -102,17 +102,22 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ### 48 件原始证据的去向
 
-新包有 36 个固定摘要和单独的 versions，共 37 个普通文件。缺件、多件、链接、摘要和版本错误均拒绝。
+[原清单](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) 包含 47 件，另有 versions。保留 35 个路径，替代 13 件，新增两件。新包有 36 个固定摘要和单独的 versions，共 37 个普通文件。缺件、多件、链接、摘要和版本错误均拒绝。
 
 | 原文件和件数 | 当前证据与验收 |
 | --- | --- |
 | versions，1 | 记录纯 MM0 核验器、语言、MM0 参考版本和代次。双代试跑另记录编译器可执行文件摘要。 |
 | program.rs、program.nodes、actual，3 | 保留原路径，核对实际 Rust、原始接线、时钟余数和全部观测。 |
-| program.mm0、program.mm1、program.mmb、program.o64p，4 | 保留前三件，每行一对 witness 和 sound。接收方重建 75 行原题并核对 Rust，语言审计器按独立目标检查闭合计算。 |
+| program.mm0、program.mm1、program.mmb，3 | 三件保留。将 MM1 编译成 MMB，对照 MM0 核验 75 对 witness 和 sound。接收方重建原题并核对 Rust。 |
+| program.o64p、part0.o64p、part1.o64p、part2.o64p，4 | 离线入口 `verify_delivered_rust` 逐份调用语言审计器核对同名 Rust 和源码。主程序使用 ch38.goal，分段使用接收方按规则复算并核对过的各段 actual。MM0 接收方另行核对每对证明。 |
 | trajectory，1 | 保留索引，逐项复算边界和最终未命中扫描。 |
 | 三段各自的 .o64、.nodes、.rs、.actual，12 | 原路径保留。由规则重建段内每一次尝试、先前引用和目标。 |
-| 三段各自的 .mm0、.mm1、.mmb、.o64p 及 .selector.{mm0,mm1,mmb}，21 | 每段一组三件纯列证明，统一承担逐行转换和逐位选择。两个核验器使用相同的目标。独立审计保留闭合计算检查。 |
-| selector 的 .o64、.goal、.actual、.mm0、.mm1、.mmb，6 | 六件都保留，另交付 .rs 和 .nodes。离线端可核对第五份 Rust，清单绑定实际节点。 |
+| 三段各自的 .mm0、.mm1、.mmb，9 | 三件逐段保留。接收方核对原始行和全部列。Rust 和 C 检查同一目标和 MMB。 |
+| partN.selector.{mm0,mm1,mmb}，9 | 各段选择列并入同段同扩展名的 partN 文件。MM0 的 sound 行给出声明，MM1 构造证明，MMB 承载编译结果。 |
+| selector 的 .o64、.goal、.actual、.mm0、.mm1、.mmb，6 | 六件都保留。接收方重建原题和目标，核对实际输出和证明。 |
+| 新增 selector.rs 和 selector.nodes，2 | 离线审计第五份 Rust。`--selectors` 根据本地原题核对 98 行节点的视图、原始引用及三行 tick 的十个余数。 |
+
+节点 54 和 73 的值相同，第 74 号节点必须引用 73。改接到 54 或者改写节点 95 的最后一个余数都会使验收失败。
 
 ## K3 二进制声明
 

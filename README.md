@@ -178,7 +178,8 @@ extraction digest. Changes require fresh compiler output.
 
 ### Evidence mapping
 
-Each row below accounts for files in the original 48-file bundle.
+The [original manifest](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) listed 47 files alongside versions.
+Of those 48 paths, 35 remain, 13 have replacements and two new paths carry the selector code and graph.
 The current export has 36 hashed regular files and a separate versions file.
 Links, missing or extra members, wrong versions and changed bytes fail replay.
 
@@ -186,11 +187,14 @@ Links, missing or extra members, wrong versions and changed bytes fail replay.
 | --- | --- |
 | versions (1) | versions records the pure kernel, language, MM0 reference and generation. The trial also records each executable digest. |
 | program.rs, program.nodes, actual (3) | Same paths. Check the original goals, raw edges, emitted bytes, clock remainders and all observations. |
-| program.mm0, program.mm1, program.mmb, program.o64p (4) | The MM0, MM1 and MMB triplet covers 75 witness/sound pairs. The receiver checks the source and Rust against the same target. The language auditor separately checks the closed calculation. |
+| program.mm0, program.mm1, program.mmb (3) | Keep all three. Compile MM1 to MMB and check 75 witness/sound pairs against MM0. The receiver checks the source and Rust against the same target. |
+| program.o64p, part0.o64p, part1.o64p, part2.o64p (4) | For each base name, `verify_delivered_rust` runs the language auditor on the corresponding Rust and source. It uses ch38.goal for the main program and each independently reconstructed part's actual results for that part. The MM0 receiver separately checks the pairs. |
 | trajectory (1) | The independently computed index and final unsuccessful scan must match. |
 | partN.o64, partN.nodes, partN.rs, partN.actual (12) | Same paths for N = 0, 1, 2. Reconstruct every attempt from the ordered rules before consuming each source and result. |
-| partN.mm0, partN.mm1, partN.mmb, partN.o64p and partN.selector.{mm0,mm1,mmb} (21) | Each part now supplies a single MM0, MM1 and MMB triplet. Each pair checks the original row and all columns. Both checkers consume the same target. The independent audit checks the resolved arguments and results. |
-| selector.o64, selector.goal, selector.actual and selector.{mm0,mm1,mmb} (6) | Keep all six. Include selector.rs and selector.nodes so the fifth Rust file is available offline and the manifest binds the emitted nodes. |
+| partN.mm0, partN.mm1, partN.mmb (9) | Keep all three for each N. The receiver checks each row and its columns. Rust and C check the same target and MMB. |
+| partN.selector.{mm0,mm1,mmb} (9) | For each N and extension, partN now carries the selector columns in its sound rows. The corresponding MM0 states the claims, MM1 produces the proof and MMB carries the compiled proof. |
+| selector.o64, selector.goal, selector.actual and selector.{mm0,mm1,mmb} (6) | Keep all six. The receiver rebuilds the source and goals and checks the observed words and proof. |
+| Added selector.rs and selector.nodes (2) | The auditor checks the fifth Rust file offline. `--selectors` checks the 98 node records against the local request, including views, raw references and ten remainders on three tick rows. |
 
 ```text
 Receiver source and goals --> graph, constraints and observed results
@@ -263,7 +267,9 @@ GCD and termination at zero. `--finite-check` consumes the compiler's
 all 2,016 inputs and 6,404 steps. Only `(55,34)` takes eight steps. Offline
 replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
-independent Rust replay of these concrete inputs.
+independent Rust replay of these concrete inputs. On the selector graph,
+nodes 54 and 73 return the same word. Node 74 must reference 73.
+Substituting 54 or changing the final remainder on node 95 fails replay.
 
 The [language proof](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.

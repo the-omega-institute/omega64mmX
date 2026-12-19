@@ -183,7 +183,7 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
     Ok((source, target))
 }
 
-// verus-boundary c0dfd49e2fbc01387273509703d22524496ba4c0f7b00955c5013d009ce19e95 Writes fresh selector input files or compares submitted files against the local source and goals.
+// verus-boundary 7279dbc16ff362dcb2ba9fa6be4350d394bffae76d06a817044084ff793f123f Writes the selector inputs or checks the node file and outputs against the local request.
 fn selectors(root: &Path, produce: bool) -> Result<(), String> {
     let (source, goal) = selector_inputs(
         include_str!("../../../tests/ch38.o64"),
@@ -202,6 +202,8 @@ fn selectors(root: &Path, produce: bool) -> Result<(), String> {
     }
     if !produce {
         compare(&root.join("selector.actual"), &goal)?;
+        tick::verify_file(&root.join("selector.nodes"), &source, &goal)
+            .map_err(|(_, error)| error)?;
         let mask = goal
             .lines()
             .nth(71)
