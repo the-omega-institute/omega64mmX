@@ -8,6 +8,9 @@ verus! {
 use omega64mm0_core::columns::{high,digit,call_text,logic_args,args_text,Word,inputs,outputs};
 use omega64mmx_core::arithmetic_question::{division_value,positive,quotient_op,division_op};
 use crate::clock::Line;
+use omega64mm0_core::{columns as kernel,conversion::Definition,file};
+use omega64mm0_core::columns::division::{answer,guard_step,outcome,trial as trial_step,trials};
+use crate::tally::sound_id;
 pub struct Input {
     pub positive:bool,pub quotient:bool,
     pub slots:Vec<u8>,pub gx:Vec<u8>,pub gy:Vec<u8>,
@@ -338,6 +341,174 @@ pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
         &&& slots(b)==construct::table(built)
     })
 }
+pub open spec fn expanded_slots(t:Expected,d:Seq<Definition>,s:Seq<int>)->bool {
+    &&& shape(s)
+    &&& forall |id:int| 0<=id<20 && s[id]>=0 ==>
+        #[trigger] kernel::head(d,sound_id(id))==Some(s[id] as usize)
+        && file::definition_at(t,d,sound_id(id)-3)
+}
+
+pub proof fn expand_slots(t:Expected,d:Seq<Definition>,s:Seq<int>)
+    requires kernel::fixed_library(t,d),shape(s),
+        forall |id:int| 0<=id<20 && s[id]>=0 ==> #[trigger] s[id]==construct::entry(id),
+    ensures expanded_slots(t,d,s),
+{
+    assert forall |id:int| 0<=id<20 && s[id]>=0 implies
+        #[trigger] kernel::head(d,sound_id(id))==Some(s[id] as usize)
+        && file::definition_at(t,d,sound_id(id)-3) by {
+        assert(s[id]==construct::entry(id));
+        if id>=16 {assert(reference::logic_wire(sound_id(id))==s[id]);}
+        assert(file::definition_at(t,d,sound_id(id)-3));
+    }
+}
+
+pub open spec fn expanded_word(t:Expected,d:Seq<Definition>,s:Seq<int>,w:Word)->bool {
+    &&& uses(w,s) && kernel::result(w)
+    &&& forall |j:int| 0<=j<64 ==> {
+        &&& #[trigger] kernel::encoded(w,j)
+        &&& s[index(w,j)]==outputs(w,j)
+        &&& kernel::head(d,sound_id(index(w,j)))==Some(outputs(w,j) as usize)
+        &&& file::definition_at(t,d,sound_id(index(w,j))-3)
+    }
+}
+
+pub proof fn expand_word(t:Expected,d:Seq<Definition>,s:Seq<int>,w:Word)
+    requires expanded_slots(t,d,s),uses(w,s),w==kernel::canonical(w.left,w.right,w.sub),
+    ensures expanded_word(t,d,s,w),
+{
+    kernel::all_inputs(w.left,w.right,w.sub);
+    assert forall |j:int| 0<=j<64 implies {
+        &&& #[trigger] kernel::encoded(w,j)
+        &&& s[index(w,j)]==outputs(w,j)
+        &&& kernel::head(d,sound_id(index(w,j)))==Some(outputs(w,j) as usize)
+        &&& file::definition_at(t,d,sound_id(index(w,j))-3)
+    } by {
+        assert(kernel::encoded(w,j));
+        assert(s[index(w,j)]==outputs(w,j));
+    }
+}
+
+pub open spec fn expanded_guard(t:Expected,d:Seq<Definition>,s:Seq<int>,x:u64,g:Seq<int>)->bool {
+    &&& guard(x,g,s)
+    &&& forall |j:int| 0<=j<64 ==> {
+        &&& #[trigger] guard_step(x,g,j)
+        &&& kernel::head(d,sound_id(guard_id(x,g,j)))==Some(g[j+1] as usize)
+        &&& file::definition_at(t,d,sound_id(guard_id(x,g,j))-3)
+    }
+}
+
+pub proof fn expand_guard(t:Expected,d:Seq<Definition>,s:Seq<int>,x:u64,g:Seq<int>)
+    requires expanded_slots(t,d,s),guard(x,g,s),
+        forall |id:int| 16<=id<20 && s[id]>=0 ==> #[trigger] s[id]==construct::entry(id),
+    ensures expanded_guard(t,d,s,x,g),
+{
+    assert forall |j:int| 0<=j<64 implies {
+        &&& #[trigger] guard_step(x,g,j)
+        &&& kernel::head(d,sound_id(guard_id(x,g,j)))==Some(g[j+1] as usize)
+        &&& file::definition_at(t,d,sound_id(guard_id(x,g,j))-3)
+    } by {
+        let id=guard_id(x,g,j);
+        assert(s[id]==g[j+1] && s[id]>=0 && 16<=id<20);
+        assert(s[id]==construct::entry(id));
+    }
+}
+
+pub open spec fn expanded_witness(t:Expected,d:Seq<Definition>,v:Request,z:u64,j:int)->bool {
+    let id=bit_id(v,j);
+    &&& file::definition_at(t,d,id-3)
+    &&& kernel::head(d,id)==Some(choice(v,z,j) as usize)
+}
+
+// Quotient boards select the complement of the result digit with borrow.
+// Remainder and clock boards read each digit from the last arithmetic word.
+pub proof fn expand_witness(t:Expected,d:Seq<Definition>,v:Request,z:u64)
+    requires kernel::fixed_library(t,d), z==answer(v),
+        v.quotient ==> v.work.sub.len()==64,
+        v.quotient ==> (forall |j:int| 0<=j<64 ==> #[trigger] kernel::encoded(v.work.sub[j],63)
+            && v.work.sub[j].sub && kernel::links(v.work.sub[j])
+            && digit(z as int,j)==1-v.work.sub[j].flags[64]),
+        !v.quotient ==> (forall |j:int| 0<=j<64 ==> #[trigger] kernel::encoded(v.after,j)),
+    ensures forall |j:int| 0<=j<64 ==> #[trigger] expanded_witness(t,d,v,z,j),
+{
+    assert forall |j:int| 0<=j<64 implies #[trigger] expanded_witness(t,d,v,z,j) by {
+        let id=bit_id(v,j);
+        if v.quotient {
+            assert(kernel::encoded(v.work.sub[j],63));
+            assert(v.work.sub[j].sub);
+            assert(kernel::links(v.work.sub[j]));
+        }
+        else {assert(kernel::encoded(v.after,j));}
+        assert(kernel::expected_slot(id)==choice(v,z,j));
+        assert(file::definition_at(t,d,id-3));
+    }
+}
+
+pub open spec fn expanded_run(t:Expected,d:Seq<Definition>,s:Seq<int>,w:Run)->bool {
+    &&& trials(w)
+    &&& forall |j:int| 0<=j<64 ==> #[trigger] expanded_word(t,d,s,w.sub[j])
+        && digit(w.q as int,j)==1-w.sub[j].flags[64]
+}
+
+pub proof fn expand_run(t:Expected,d:Seq<Definition>,s:Seq<int>,w:Run)
+    requires expanded_slots(t,d,s),trials(w),w==construct::restore_input(w.n,w.y),
+        forall |j:int| 0<=j<64 ==> #[trigger] uses(w.sub[j],s),
+    ensures expanded_run(t,d,s,w),
+{
+    assert forall |j:int| 0<=j<64 implies #[trigger] expanded_word(t,d,s,w.sub[j])
+        && digit(w.q as int,j)==1-w.sub[j].flags[64] by {
+        let a=w.sub[j];
+        assert(trial_step(w,j));
+        assert(step(w,j));
+        assert(a==kernel::canonical(a.left,a.right,a.sub));
+        expand_word(t,d,s,a);
+    }
+}
+
+pub open spec fn expanded_division(t:Expected,d:Seq<Definition>,i:int,v:Request,s:Seq<int>,z:u64)->bool {
+    &&& pair(t,i,s,v,z) && outcome(v) && z==answer(v)
+    &&& construct::bodies(t,i,v.x,v.work.y,v.positive,v.quotient)
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& expanded_slots(t,d,s)
+    &&& forall |id:int| 0<=id<20 ==> (#[trigger] s[id]>=0 <==> visited(v,id))
+    &&& expanded_run(t,d,s,v.work) && expanded_guard(t,d,s,v.work.y,v.gy)
+    &&& v.positive ==> expanded_guard(t,d,s,v.x,v.gx) && expanded_word(t,d,s,v.before)
+    &&& !v.quotient ==> expanded_word(t,d,s,v.after)
+    &&& forall |j:int| 0<=j<64 ==> #[trigger] expanded_witness(t,d,v,z,j)
+}
+
+pub proof fn division_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,v:Request,s:Seq<int>,z:u64)
+    requires reference::established(GENESIS@),canonical_text(t),kernel::fixed_library(t,d),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),pair(t,i,s,v,z),
+    ensures expanded_division(t,d,i,v,s,z),
+{
+    construct::recover(t,m,t.rows.len(),i,v,s,z);
+    let built=construct::build(v.x,v.work.y,v.positive,v.quotient);
+    assert(file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1));
+    assert forall |id:int| 0<=id<20 implies
+        (#[trigger] s[id]>=0 <==> visited(v,id)) && (s[id]>=0 ==> s[id]==construct::entry(id)) by {
+        assert(visited(v,id)==visited(built,id));
+        assert(s[id]==construct::table(built)[id]);
+    }
+    expand_slots(t,d,s);
+    assert forall |j:int| 0<=j<64 implies #[trigger] uses(v.work.sub[j],s) by { assert(step(v.work,j)); }
+    expand_run(t,d,s,v.work);
+    expand_guard(t,d,s,v.work.y,v.gy);
+    if v.positive {
+        expand_guard(t,d,s,v.x,v.gx);
+        expand_word(t,d,s,v.before);
+    }
+    if !v.quotient {expand_word(t,d,s,v.after);}
+    if v.quotient {
+        assert forall |j:int| 0<=j<64 implies #[trigger] kernel::encoded(v.work.sub[j],63)
+            && v.work.sub[j].sub && kernel::links(v.work.sub[j])
+            && digit(z as int,j)==1-v.work.sub[j].flags[64] by {
+            assert(expanded_word(t,d,s,v.work.sub[j]));
+            assert(trial_step(v.work,j));
+        }
+    }
+    expand_witness(t,d,v,z);
+}
+
 pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),t.names.len()>=129,canonical_text(t),
         reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),

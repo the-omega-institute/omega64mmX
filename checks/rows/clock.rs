@@ -8,6 +8,9 @@ verus! {
 
 use omega64mm0_core::columns::{high,digit,call_text,logic_args,args_text,Word,inputs,outputs};
 use omega64mmx_core::arithmetic_question::clock_ticks;
+use omega64mm0_core::{columns as kernel,conversion::Definition,file};
+use omega64mm0_core::columns::division::{construct,answer,clock as clock_spec};
+use crate::div::{expand_slots,expand_word,expand_guard,expand_run,expand_witness,expanded_slots,expanded_word,expanded_guard,expanded_run,expanded_witness};
 pub struct Line {
     pub x:u64,pub y:u64,pub z:u64,pub c:Vec<u8>,
 }
@@ -617,6 +620,63 @@ pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     &&& path(b,r.left,r.right)==build_clock(r.left,r.right)
     &&& slots(b)==table(build_clock(r.left,r.right))
 }
+pub open spec fn expanded_round(t:Expected,d:Seq<Definition>,s:Seq<int>,c:Clock,k:int)->bool {
+    &&& clock_step(c,s,k) && transition(c,k)
+    &&& expanded_run(t,d,s,c.rounds[k])
+    &&& expanded_guard(t,d,s,c.rounds[k].y,c.guards[k])
+    &&& expanded_word(t,d,s,c.counts[k])
+}
+
+proof fn expand_round(t:Expected,d:Seq<Definition>,s:Seq<int>,c:Clock,k:int)
+    requires expanded_slots(t,d,s), c==build_clock(c.x,c.y),
+        clock_step(c,s,k),transition(c,k),0<=k<c.rounds.len(),
+        forall |id:int| 16<=id<20 && s[id]>=0 ==> #[trigger] s[id]==construct::entry(id),
+    ensures expanded_round(t,d,s,c,k),
+{
+    let w=c.rounds[k];
+    let (a,b)=clock_spec::state(c.x,c.y,k);
+    assert(w==construct::restore_input(a,b));
+    assert(c.counts[k]==kernel::canonical(k as u64,1,false));
+    assert forall |j:int| 0<=j<64 implies #[trigger] uses(w.sub[j],s) by {assert(step(w,j));}
+    expand_run(t,d,s,w);
+    expand_guard(t,d,s,w.y,c.guards[k]);
+    expand_word(t,d,s,c.counts[k]);
+}
+
+pub open spec fn expanded_clock(t:Expected,d:Seq<Definition>,i:int,c:Clock,s:Seq<int>,z:u64)->bool {
+    &&& clock_pair(t,i,s,c,z) && bodies(t,i,c.x,c.y)
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& expanded_slots(t,d,s)
+    &&& forall |id:int| 0<=id<20 ==> (#[trigger] s[id]>=0 <==>
+        exists |k:int| 0<=k<c.rounds.len() && #[trigger] clock_visit(c,k,id))
+    &&& c.y>0 && 1<=z<=92 && z==ticks(c.x,c.y) && z==c.rounds.len()
+    &&& forall |k:int| 0<=k<c.rounds.len() ==> #[trigger] expanded_round(t,d,s,c,k)
+    &&& forall |j:int| 0<=j<64 ==> #[trigger] expanded_witness(t,d,counter(c),z,j)
+}
+
+pub proof fn clock_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,c:Clock,s:Seq<int>,z:u64)
+    requires reference::established(GENESIS@),canonical_text(t),kernel::fixed_library(t,d),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),clock_pair(t,i,s,c,z),
+        c==build_clock(c.x,c.y),s==table(c),bodies(t,i,c.x,c.y),
+    ensures expanded_clock(t,d,i,c,s,z),
+{
+    from_clock(t.source.0@,m,t.rows.len(),t,i,s,c,z);
+    assert(file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1));
+    assert forall |id:int| 0<=id<20 implies
+        (#[trigger] s[id]>=0 <==> exists |k:int| 0<=k<c.rounds.len() && #[trigger] clock_visit(c,k,id))
+        && (s[id]>=0 ==> s[id]==construct::entry(id)) by {assert(s[id]==table(c)[id]);}
+    expand_slots(t,d,s);
+    assert forall |k:int| 0<=k<c.rounds.len() implies #[trigger] expanded_round(t,d,s,c,k) by {
+        assert(clock_step(c,s,k));
+        assert(transition(c,k));
+        expand_round(t,d,s,c,k);
+    }
+    let last=c.rounds.len()-1;
+    assert(expanded_round(t,d,s,c,last));
+    assert(answer(counter(c))==z);
+    expand_witness(t,d,counter(c),z);
+}
+
 pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),t.names.len()>=129,canonical_text(t),
         reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),

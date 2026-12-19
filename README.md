@@ -102,6 +102,11 @@ increments and six range checks. With inputs 511, 1 and 1024 the
 second lane misses, so the first lane never increments. Changing 1024
 to zero makes both operations fail on overflow.
 
+[`crt_row`, `hamilton_row` and `lanes_row`](checks/rows/receive.rs)
+link these paths to the definitions in one accepted file. Each column
+selects an arithmetic entry. The last word supplies all 64 witness bits.
+For each of the six lanes the selected union entry gives the next miss flag.
+
 For `count`, `eyes` and `shell`, [the receiver](checks/rows/counts.rs)
 binds both conclusions, the 20 table slots and every counter update
 to the original input. For example, `eyes 1` and `eyes 2` both return 29
@@ -122,6 +127,12 @@ For each accepted `tick` row, [the receiver](checks/rows/clock.rs)
 proves that the two MM0 conclusions, all 20 slots and the full division
 history match the construction from the resolved input words alone.
 This leaves open whether every valid input can be compiled and decoded.
+
+[`division_from_source` and `tick_from_source`](checks/rows/receive.rs)
+recover the definitions used by each guard, trial subtraction and witness
+bit from that same file. A quotient bit complements the last borrow of its
+trial subtraction. A remainder bit reads the final adjusted word. Each
+`tick` round also checks the increment of the counter.
 
 For any two accepted `tick` rows with equal resolved inputs,
 [`compare_ticks`](checks/rows/receive.rs) proves equal results and

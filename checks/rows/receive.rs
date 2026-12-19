@@ -17,6 +17,8 @@ use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes,equ
 #[cfg(verus_keep_ghost)]
 use omega64mm0_core::{columns as kernel,conversion::Definition};
 #[cfg(verus_keep_ghost)]
+use omega64mm0_core::columns::division::{self as dv,construct::entry};
+#[cfg(verus_keep_ghost)]
 use omega64mmx_core::arithmetic_question::matrix;
 verus! {
 pub const PREFIX: &[u8;16372] = include_bytes!("runtime.prefix");
@@ -99,6 +101,140 @@ pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool
     &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
 }
 
+// The witness reads the sum of the last word. Every earlier word
+// selects its own add/sub entry in the shared sound table.
+pub open spec fn expanded_words(t:Expected,d:Seq<Definition>,i:int,w:Seq<kernel::Word>,
+    s:Seq<int>,z:u64)->bool {
+    let last=w[w.len()-1];
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& w.len()>0 && last.value==z
+    &&& div::expanded_slots(t,d,s)
+    &&& forall |k:int| 0<=k<w.len() ==> kernel::result(#[trigger] w[k]) && dv::uses(w[k],s)
+        && (forall |b:int| 0<=b<64 ==> #[trigger] kernel::encoded(w[k],b))
+    &&& forall |b:int| 0<=b<64 ==>
+        #[trigger] kernel::head(d,89+kernel::inputs(last,b))==Some(kernel::digit(z as int,b) as usize)
+        && file::definition_at(t,d,86+kernel::inputs(last,b))
+}
+
+proof fn read_words(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,w:Seq<kernel::Word>,
+    s:Seq<int>,z:u64)
+    requires file::accepted(m,t),kernel::fixed_library(t,d),0<=i,2*i+1<t.rows.len(),
+        w.len()>0,w[w.len()-1].value==z,dv::shape(s),
+        forall |j:int| 0<=j<20 && #[trigger] s[j]>=0 ==> s[j]==entry(j),
+        forall |k:int| 0<=k<w.len() ==> kernel::result(#[trigger] w[k]) && dv::uses(w[k],s),
+    ensures expanded_words(t,d,i,w,s,z),
+{
+    assert(file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1));
+    div::expand_slots(t,d,s);
+    assert forall |k:int| 0<=k<w.len() implies kernel::result(#[trigger] w[k]) && dv::uses(w[k],s)
+        && (forall |b:int| 0<=b<64 ==> #[trigger] kernel::encoded(w[k],b)) by {
+        let a=w[k];
+        assert(dv::uses(a,s));
+        assert forall |b:int| 0<=b<64 implies #[trigger] kernel::encoded(a,b) by {
+            let j=dv::index(a,b);
+            assert(0<=a.flags[b]<2 && 0<=a.flags[b+1]<2);
+            assert(0<=j<16 && j%8==kernel::inputs(a,b) && (j>=8)==a.sub);
+            assert(s[j]==kernel::outputs(a,b));
+            assert(s[j]==entry(j));
+        }
+    }
+    let last=w[w.len()-1];
+    assert(kernel::result(last));
+    assert forall |b:int| 0<=b<64 implies
+        #[trigger] kernel::head(d,89+kernel::inputs(last,b))==Some(kernel::digit(z as int,b) as usize)
+        && file::definition_at(t,d,86+kernel::inputs(last,b)) by {
+        assert(kernel::encoded(last,b));
+        assert(file::definition_at(t,d,86+kernel::inputs(last,b)));
+    }
+}
+
+pub proof fn crt_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),rs[i].original==GraphOp::Crt,
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        file::accepted(m,t),kernel::fixed_library(t,d),
+    ensures ({
+        let r=rs[i];
+        &&& named(t,i,r) && r.result==p[i]
+        &&& exists |b:crt::Input| #[trigger] crt::ok_row(t,i,r,p.take(i),&b)
+            && expanded_words(t,d,i,crt::path(&b),crt::slots(&b),r.result)
+    }),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:crt::Input| #[trigger] crt::ok_row(t,i,r,p.take(i),&b);
+    let w=crt::path(&b);
+    let s=crt::slots(&b);
+    dv::from_crt(t.source.0@,m,t.rows.len(),t,i,s,w,r.left,r.right,r.third,r.result);
+    assert forall |j:int| 0<=j<20 && #[trigger] s[j]>=0 implies s[j]==entry(j) by {
+        assert(s[j]==dv::construct::word_table(w)[j]);
+    }
+    read_words(t,m,d,i,w,s,r.result);
+}
+
+pub proof fn hamilton_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),
+        rs[i].original==GraphOp::Dot || rs[i].original==GraphOp::Spin || rs[i].original==GraphOp::Mulq,
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        file::accepted(m,t),kernel::fixed_library(t,d),
+    ensures ({
+        let r=rs[i];
+        &&& named(t,i,r) && r.result==p[i]
+        &&& exists |b:hj::Input| #[trigger] hj::ok_row(t,i,r,p.take(i),&b)
+            && expanded_words(t,d,i,hj::path(&b,r.left,r.right,r.third).words,hj::slots(&b),r.result)
+    }),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:hj::Input| #[trigger] hj::ok_row(t,i,r,p.take(i),&b);
+    let v=hj::path(&b,r.left,r.right,r.third);
+    let s=hj::slots(&b);
+    dv::hamilton::from_pair(t.source.0@,m,t.rows.len(),t,i,s,v,r.result);
+    assert forall |j:int| 0<=j<20 && #[trigger] s[j]>=0 implies s[j]==entry(j) by {
+        assert(s[j]==dv::construct::word_table(v.words)[j]);
+    }
+    read_words(t,m,d,i,v.words,s,r.result);
+}
+
+pub proof fn lanes_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),
+        rs[i].original==GraphOp::Step || rs[i].original==GraphOp::Hit,
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        file::accepted(m,t),kernel::fixed_library(t,d),
+    ensures ({
+        let r=rs[i];
+        &&& named(t,i,r) && r.result==p[i]
+        &&& exists |b:lanejoin::Input| #[trigger] lanejoin::ok_row(t,i,r,p.take(i),&b)
+            && ({
+                let v=lanejoin::path(&b,r.left,r.right,r.third);
+                &&& expanded_words(t,d,i,v.words,lanejoin::slots(&b),r.result)
+                &&& forall |j:int| 0<=j<6 ==> #[trigger] kernel::head(d,
+                    tally::sound_id(dv::lanes::flag_slot(v,j)))==Some(v.miss[j+1] as usize)
+            })
+    }),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:lanejoin::Input| #[trigger] lanejoin::ok_row(t,i,r,p.take(i),&b);
+    let v=lanejoin::path(&b,r.left,r.right,r.third);
+    let s=lanejoin::slots(&b);
+    dv::lanes::from_pair(t.source.0@,m,t.rows.len(),t,i,s,v,r.result);
+    assert forall |j:int| 0<=j<20 && #[trigger] s[j]>=0 implies s[j]==entry(j) by {
+        assert(s[j]==dv::lanes::table(v)[j]);
+    }
+    read_words(t,m,d,i,v.words,s,r.result);
+    assert forall |j:int| 0<=j<6 implies #[trigger] kernel::head(d,
+        tally::sound_id(dv::lanes::flag_slot(v,j)))==Some(v.miss[j+1] as usize) by {
+        assert(dv::lanes::stage(v,s,j));
+        assert(dv::uses(v.words[5+4*j],s));
+        assert(0<=v.words[5+4*j].flags[64]<2);
+        assert(0<=v.miss[j]<2 && 0<=v.miss[j+1]<2);
+        assert(16<=dv::lanes::flag_slot(v,j)<20);
+    }
+}
+
 pub proof fn count_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
     p:Seq<u64>,rs:Seq<Row>,i:int)
     requires represents(src,t,p,rs),0<=i<rs.len(),
@@ -118,6 +254,51 @@ pub proof fn count_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
     assert(proved(t,p,rs,i));
     let b=choose |b:hj::Input| #[trigger] tally::ok_row(t,i,r,p.take(i),&b);
     tally::count_from_checked(t,m,d,i,tally::path(&b,r.left),hj::slots(&b),b.value);
+}
+
+pub open spec fn division_row(t:Expected,d:Seq<Definition>,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
+    let r=rs[i];
+    &&& named(t,i,r) && r.result==p[i]
+    &&& r.z==Operand::Literal(0)
+    &&& operand_value(r.x,p.take(i))==Some(r.left) && operand_value(r.y,p.take(i))==Some(r.right)
+    &&& exists |b:div::Input| #[trigger] div::ok_row(t,i,r,p.take(i),&b)
+        && div::expanded_division(t,d,i,div::path(&b,r.left,r.right),div::slots(&b),r.result)
+}
+
+pub proof fn division_from_source(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),
+        omega64mmx_core::arithmetic_question::division_op(rs[i].original),
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::fixed_library(t,d),
+    ensures division_row(t,d,p,rs,i),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:div::Input| #[trigger] div::ok_row(t,i,r,p.take(i),&b);
+    div::division_from_checked(t,m,d,i,div::path(&b,r.left,r.right),div::slots(&b),b.value);
+}
+
+pub open spec fn tick_row(t:Expected,d:Seq<Definition>,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
+    let r=rs[i];
+    &&& named(t,i,r) && r.result==p[i]
+    &&& r.z==Operand::Literal(0)
+    &&& operand_value(r.x,p.take(i))==Some(r.left) && operand_value(r.y,p.take(i))==Some(r.right)
+    &&& exists |b:clock::Input| #[trigger] clock::ok_row(t,i,r,p.take(i),&b)
+        && clock::expanded_clock(t,d,i,clock::path(&b,r.left,r.right),clock::slots(&b),r.result)
+}
+
+pub proof fn tick_from_source(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),rs[i].original==GraphOp::Tick,
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::fixed_library(t,d),
+    ensures tick_row(t,d,p,rs,i),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:clock::Input| #[trigger] clock::ok_row(t,i,r,p.take(i),&b);
+    clock::clock_from_checked(t,m,d,i,clock::path(&b,r.left,r.right),clock::slots(&b),b.value);
 }
 
 pub proof fn routed_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,

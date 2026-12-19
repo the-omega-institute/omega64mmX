@@ -43,11 +43,15 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 对于 `step` 和 `hit`，[接收器](checks/rows/lanes.rs) 把两条结论、20 个槽位和完整路径绑定到解析出的三个输入及原运算。未命中走 27 个运算字，命中走 39 个，多出六次递增及六次范围检查。输入 511、1、1024 时第二槽不足，第一槽不递增。把 1024 改成零后，两种操作均因溢出失败。
 
+[`crt_row`、`hamilton_row` 和 `lanes_row`](checks/rows/receive.rs) 将这些路径绑定到同一份已核验文件的定义。每一列选出对应的加减条目，最后一个运算字给出全部 64 个见证位。六个槽位各自选中的 `union` 定义给出下一步的未命中标志。
+
 对于 `count`、`eyes`、`shell`，[接收器](checks/rows/counts.rs) 把两条结论、20 个槽位和每一步计数绑定到原始输入。例如 `eyes 1` 与 `eyes 2` 都得到 29，但第一对输入位使用不同槽位。 在 `consume` 成功后，[`count_row`](checks/rows/receive.rs) 用同一份展开库给出所有活动槽和 64 个见证位对应的定义，同时给出每次更新的 65 个进借位标志，排除未使用槽上的额外条目。
 
 对于 `div`、`mod`、`quot`、`rem`，[接收器](checks/rows/division.rs) 把两条 MM0 结论、20 个槽位和完整除法轨迹绑定到解析后的操作数及原运算。仅正余数除法检查被除数非零并先减一，仅余数使用末尾调整字。输入 64 和 8 时，`div` 和 `mod` 得到 8 和 0，`quot` 和 `rem` 得到 7 和 8。
 
 对每个通过验收的 `tick` 行，[接收器](checks/rows/clock.rs) 证明两条 MM0 结论、20 个槽位和完整除法轨迹均与仅由解析后两个输入字构造的结果一致。每个有效输入能否编译并解码仍需证明。
+
+[`division_from_source` 和 `tick_from_source`](checks/rows/receive.rs) 从同一份文件恢复每次非零检查、试减和见证位使用的定义。商位取对应试减末借位的反值，余数位读取最后调整过的运算字。`tick` 还逐轮核对计数递增。
 
 对两个已通过验收且解析后输入相等的 `tick` 行，[`compare_ticks`](checks/rows/receive.rs) 证明结果相等，witness 和 sound 两条结论的正文分别逐字节相同。任一对应题名相同的充要条件是行号及原始操作数也相同。例如，第 0、1 行都得到 55 时，把 `tick $0 34 0` 改为 `tick $1 34 0` 保留两条正文，同时改变两个题名。用原源码检查新目标时，接收器会拒绝。
 
