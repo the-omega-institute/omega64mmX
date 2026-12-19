@@ -3,6 +3,8 @@ use omega64mmx_core::arithmetic_question::{columns,field_parts,matrix_parts,boar
 use omega64mm0_core::text::Expected;
 #[cfg(verus_keep_ghost)]
 use omega64mm0_core::conversion::Definition;
+#[cfg(verus_keep_ghost)]
+use omega64mmx_core::arithmetic_question::{part_at,part_bit,parts_cover};
 #[cfg_attr(verus_keep_ghost, verus_spec(binary =>
     ensures binary == logical(op),
         final(out)@ == old(out)@ + family(op,witness) + cell_digits(c,op),
@@ -226,6 +228,134 @@ proof fn wired_pair(t:Expected,i:int,r:Row,p:Seq<u64>,q:Question)
     canonical_pair(t,i,q);
 }
 
+// For a routed word, both statements have to name the same definition
+// in every column. Keep both inputs visible even if one masks the other.
+pub open spec fn gate(t:Expected,d:Seq<Definition>,w:kernel::LogicWord,j:u64)->bool {
+    let a=bit_at(w.x,j as usize);
+    let b=bit_at(w.y,j as usize);
+    let v=if w.base==5 {a && b} else if w.base==9 {a || b} else {a!=b};
+    let id=kernel::logic_id(w.base,w.x,w.y,j as usize);
+    &&& id==w.base+2*(a as int)+(b as int)
+    &&& t.names@[id].0@==reference::logic_name(id)
+    &&& file::definition_at(t,d,id-3)
+    &&& kernel::head(d,id)==Some(v as usize)
+    &&& bit_at(w.value,j as usize)==v
+}
+
+proof fn checked_gate(t:Expected,m:Seq<u8>,d:Seq<Definition>,k:int,w:kernel::LogicWord,j:u64)
+    requires j<64,kernel::fixed_library(t,d),file::accepted(m,t),
+        text::canonical_text(t),reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),kernel::logic_request(t,k,w),
+    ensures gate(t,d,w,j),file::conclusion(t,d,k),w.value==kernel::logic_value(w.base,w.x,w.y),
+{
+    kernel::logic_from_checked(t.source.0@,m,t.rows.len(),t,k,w);
+    let a=w.x;
+    let b=w.y;
+    let z=w.value;
+    assert((a>>j)&1<=1 && (b>>j)&1<=1 && (z>>j)&1<=1) by(bit_vector);
+    if w.base==5 {
+        assert(((z>>j)&1==1)==(((a>>j)&1==1) && ((b>>j)&1==1))) by(bit_vector) requires z==a & b;
+    } else if w.base==9 {
+        assert(((z>>j)&1==1)==(((a>>j)&1==1) || ((b>>j)&1==1))) by(bit_vector) requires z==a | b;
+    } else {
+        assert(((z>>j)&1==1)==(((a>>j)&1==1) != ((b>>j)&1==1))) by(bit_vector) requires z==a ^ b;
+    }
+    kernel::logic_entry(t,m,d,w.base,a,b,j as usize);
+    assert(file::definition_at(t,d,kernel::logic_id(w.base,a,b,j as usize)-3));
+    assert(file::conclusion(t,d,k));
+}
+
+pub open spec fn routed_op(op:GraphOp)->bool {
+    shift(op) || board_op(op) || field_op(op)
+        || matches!(op,GraphOp::And|GraphOp::Meet|GraphOp::Or|GraphOp::Xor)
+}
+
+pub open spec fn routed_domain(op:GraphOp,x:u64,y:u64)->bool {
+    if shift(op) {y<64}
+    else if op==GraphOp::Plane {x<64 && y<64 && x & y==y}
+    else if op==GraphOp::No11 {x==0 && y==0}
+    else if field_op(op) {field_domain(op,x,y)}
+    else {routed_op(op)}
+}
+
+pub open spec fn routed_word(op:GraphOp,x:u64,y:u64,z:u64)->kernel::LogicWord {
+    let (kind,a,b)=route(op,x,y);
+    kernel::LogicWord{base:if kind==Operation::And {5int} else if kind==Operation::Or {9int} else {13int},
+        x:a,y:b,value:z}
+}
+
+pub open spec fn routed_column(t:Expected,d:Seq<Definition>,op:GraphOp,x:u64,y:u64,z:u64,j:u64)->bool {
+    let w=routed_word(op,x,y,z);
+    let plane=op==GraphOp::Plane;
+    &&& gate(t,d,w,j)
+    &&& shift(op) ==> shift_bit(op==GraphOp::Shl,x,y as u32,j as u32)
+    &&& board_op(op) ==> {
+        &&& bit_at(w.x,j as usize)==part_bit(plane,x,y,j,true)
+        &&& bit_at(w.y,j as usize)==part_bit(plane,x,y,j,false)
+        &&& bit_at(z,j as usize)==member(plane,x,y,j)
+    }
+    &&& field_op(op) ==> bit_at(z,j as usize)==bit_at(field_value(op,x,y),j as usize)
+}
+
+pub open spec fn routed_pair(t:Expected,d:Seq<Definition>,i:int,op:GraphOp,x:u64,y:u64,z:u64)->bool {
+    let w=routed_word(op,x,y,z);
+    &&& kernel::logic_request(t,2*i,w) && kernel::logic_request(t,2*i+1,w)
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& z==kernel::logic_value(w.base,w.x,w.y)
+    &&& shift(op) ==> z==if op==GraphOp::Shl {x<<(y as u32)} else {x>>(y as u32)}
+    &&& board_op(op) ==> z==selected(op==GraphOp::Plane,x,y)
+    &&& field_op(op) ==> z==field_value(op,x,y)
+    &&& forall |j:u64| j<64 ==> #[trigger] routed_column(t,d,op,x,y,z,j)
+}
+
+pub proof fn routed_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,
+    op:GraphOp,x:u64,y:u64,z:u64)
+    requires routed_domain(op,x,y),kernel::fixed_library(t,d),file::accepted(m,t),
+        text::canonical_text(t),reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::logic_request(t,2*i,routed_word(op,x,y,z)),
+        kernel::logic_request(t,2*i+1,routed_word(op,x,y,z)),
+    ensures routed_pair(t,d,i,op,x,y,z),
+{
+    let w=routed_word(op,x,y,z);
+    checked_gate(t,m,d,2*i,w,0);
+    checked_gate(t,m,d,2*i+1,w,0);
+    if shift(op) {shift_result(op==GraphOp::Shl,x,y as u32);}
+    if field_op(op) {field_columns(op,x,y);}
+    assert forall |j:u64| j<64 implies #[trigger] routed_column(t,d,op,x,y,z,j) by {
+        checked_gate(t,m,d,2*i,w,j);
+        checked_gate(t,m,d,2*i+1,w,j);
+        if shift(op) {
+            shift_wiring(op==GraphOp::Shl,x,y as u32,j as u32);
+        } else if board_op(op) {
+            let plane=op==GraphOp::Plane;
+            part_at(plane,x,y,true,64,j);
+            part_at(plane,x,y,false,64,j);
+            parts_cover(plane,x,y,j);
+        }
+    }
+}
+
+pub proof fn derive_routed(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,r:Row,p:Seq<u64>)
+    requires ordinary(t,i,r),routed_domain(r.original,r.left,r.right),
+        graph_value(r.original,r.x,r.y,r.z,p)==Some((r.op,r.left,r.right,r.third)),
+        kernel::fixed_library(t,d),file::accepted(m,t),text::canonical_text(t),
+        reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+    ensures routed_pair(t,d,i,r.original,r.left,r.right,r.result),
+{
+    let q=choose |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q);
+    resolve(r,p,q);
+    assert(logical(q.op));
+    let cs=choose |cs:Seq<Column>| {
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& kernel::logic_request(t,2*i,logic_word(q))
+        &&& kernel::logic_request(t,2*i+1,logic_word(q))
+    };
+    assert(logic_word(q)==routed_word(r.original,r.left,r.right,r.result));
+    routed_from_checked(t,m,d,i,r.original,r.left,r.right,r.result);
+}
+
 // The input of a meet gate matters even when the mask clears its output.
 pub open spec fn matrix_column(t:Expected,d:Seq<Definition>,op:GraphOp,x:u64,z:u64,j:u64)->bool {
     let source=if op==GraphOp::Transpose {(8*(j%8)+j/8) as u64} else {j};
@@ -268,9 +398,8 @@ pub proof fn matrix_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,k:int,
     ensures matrix_column(t,d,op,x,z,j),file::conclusion(t,d,k),
 {
     let w=matrix_word(op,x,z);
-    kernel::logic_from_checked(t.source.0@,m,t.rows.len(),t,k,w);
+    checked_gate(t,m,d,k,w,j);
     let a=w.x;
-    let b=w.y;
     if op==GraphOp::Transpose {
         matrix_at(op,x,j);
         assert(a & u64::MAX==a && (u64::MAX>>j)&1==1) by(bit_vector) requires j<64;
@@ -280,11 +409,6 @@ pub proof fn matrix_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,k:int,
     } else {
         assert(((0x7fbfdfeff7fbfdfeu64>>j)&1==1)==(j/8!=j%8)) by(bit_vector) requires j<64;
     }
-    assert((a>>j)&1<=1 && (b>>j)&1<=1) by(bit_vector);
-    assert(((z>>j)&1==1)==(((a>>j)&1==1) && ((b>>j)&1==1))) by(bit_vector) requires z==a & b;
-    kernel::logic_entry(t,m,d,5,a,b,j as usize);
-    assert(file::definition_at(t,d,kernel::logic_id(5,a,b,j as usize)-3));
-    assert(file::conclusion(t,d,k));
 }
 
 pub proof fn derive_matrix(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,r:Row)

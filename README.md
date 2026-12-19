@@ -66,6 +66,14 @@ selected `meet` definition and result. In the matrix layout `pinch` keeps
 bit 9 and clears bit 3. Flipping input bit 3 still changes the required
 definition. Transpose reads bit `8*(j%8)+j/8` for output bit `j`.
 
+[`routed_row`](checks/rows/receive.rs) uses the same library for shifts,
+`plane`, `no11`, `zoom`, `cell`, `conj`, `shadow`, `meet`, `and`, `or` and
+`xor`. It gives the input bounds, resolved operands and two checked
+statements. [`routed_column`](checks/rows/ordinary.rs) gives both gate
+inputs and the selected definition. For a right shift by one, output
+bit 63 is zero but input bit 0 still selects the gate. For `no11`,
+address 12 fails because bits 2 and 3 are adjacent across the two groups.
+
 For `times`, [the receiver](checks/rows/product.rs) recovers both
 conclusions, the exact 16 slots, all carries and the bits read at
 each of the 2,080 positions from the two resolved operands. Slots

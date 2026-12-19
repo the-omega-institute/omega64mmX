@@ -99,6 +99,31 @@ pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool
     &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
 }
 
+pub proof fn routed_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),standard::ordinary::routed_op(rs[i].original),
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        file::accepted(m,t),kernel::fixed_library(t,d),
+    ensures ({
+        let r=rs[i];
+        &&& named(t,i,r) && r.result==p[i]
+        &&& standard::ordinary::routed_domain(r.original,r.left,r.right)
+        &&& operand_value(r.x,p.take(i))==Some(r.left)
+        &&& operand_value(r.y,p.take(i))==Some(r.right)
+        &&& r.z==Operand::Literal(0)
+        &&& r.original==GraphOp::No11 ==> r.x==Operand::Literal(0) && r.y==Operand::Literal(0)
+        &&& (r.original==GraphOp::Conj || r.original==GraphOp::Shadow) ==> r.y==Operand::Literal(0)
+        &&& standard::ordinary::routed_pair(t,d,i,r.original,r.left,r.right,r.result)
+    }),
+{
+    parsed_row(src,src.len() as int,p,rs,i);
+    let r=rs[i];
+    let line=choose |line:Seq<u8>| #[trigger] denotes(line,p.take(i),r);
+    assert(standard::ordinary::routed_domain(r.original,r.left,r.right));
+    assert(proved(t,p,rs,i));
+    standard::ordinary::derive_routed(t,m,d,i,r,p.take(i));
+}
+
 // Apply this to any matrix row and the one expanded library returned for
 // the whole file. The raw operand remains available even for masked bits.
 pub proof fn matrix_row(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
