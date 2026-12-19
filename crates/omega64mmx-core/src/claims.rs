@@ -231,7 +231,7 @@ pub fn ranked_transition(before: u64, after: u64, add: u64, need: u64) -> bool {
 use crate::arithmetic_question::{GraphOp, Operand};
 use crate::arithmetic_source::{parse, Row};
 #[cfg(verus_keep_ghost)]
-use crate::{arithmetic_question::member, arithmetic_source::{parsed,parsed_unique,equal_row}};
+use crate::{arithmetic_question::member, arithmetic_source::{parsed,parsed_unique,equal_row,parsed_row,denotes}};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -264,7 +264,22 @@ proof fn same_selection(a:Seq<Row>,b:Seq<Row>,extended:bool)
     }
 }
 
+// Derive the complete word from the six-bit predicate before counting it.
+proof fn no11_word(p:Seq<Row>,i:int)
+    requires boards(p),0<=i<p.len(),literal(p[i],GraphOp::No11,0,0),
+    ensures p[i].result==7932808202039u64,
+{
+    assert forall |w:u64| w<64 implies #[trigger] at(p,i,w)==((7932808202039u64>>w)&1==1) by {
+        no11(p,i,w);
+        assert((w & (w>>1)==0)==((7932808202039u64>>w)&1==1)) by(bit_vector) requires w<64;
+    }
+    exact(p,i,7932808202039);
+}
+
 pub open spec fn book_words(p:Seq<Row>,extended:bool,w:u64)->bool {
+    &&& p[43].result==p[71].result && p[44].left==p[43].result && p[44].result==21
+    &&& vstd::bits::nat_count_ones(p[71].result as nat)==21
+    &&& at(p,71,w)==(w & (w>>1)==0) && at(p,71,42) && (at(p,71,w) ==> w<=42)
     &&& p[45].result==1u64<<42 && p[46].result==1
     &&& p[59].result==1u64<<42 && at(p,59,w)==(w==42)
     &&& p[72].result==((1u64<<21)|(1u64<<42)) && at(p,72,w)==(w==21 || w==42)
@@ -272,10 +287,23 @@ pub open spec fn book_words(p:Seq<Row>,extended:bool,w:u64)->bool {
     &&& extended ==> p[80].result==1u64<<21 && at(p,80,w)==(w==21)
 }
 
-pub proof fn book_from_boards(p:Seq<Row>,extended:bool,w:u64)
-    requires boards(p),selected(p,extended),w<64,
+pub proof fn book_from_boards(src:Seq<u8>,values:Seq<u64>,p:Seq<Row>,extended:bool,w:u64)
+    requires parsed(src,src.len() as int,values,p),boards(p),selected(p,extended),w<64,
     ensures book_words(p,extended,w),
 {
+    no11_word(p,43);
+    no11_word(p,71);
+    no11(p,71,w);
+    no11(p,71,42);
+    assert(42u64 & (42u64>>1)==0) by(bit_vector);
+    assert(w & (w>>1)==0 ==> w<=42) by(bit_vector) requires w<64;
+    parsed_row(src,src.len() as int,values,p,43);
+    parsed_row(src,src.len() as int,values,p,44);
+    let s=choose |s:Seq<u8>| #[trigger] denotes(s,values.take(44),p[44]);
+    assert(values.take(44)[43]==values[43]);
+    assert(p[44].left==p[43].result);
+    assert(vstd::bits::nat_count_ones(7932808202039nat)==21) by(compute);
+    assert(p[44].result==21);
     section_38_25(p,40,73,w);
     section_38_25(p,49,73,w);
     section_38_25(p,60,73,w);

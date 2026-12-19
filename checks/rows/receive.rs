@@ -331,7 +331,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
             by {claims::section_38_25(rs@,k,j,w);}
         assert forall |extended:bool,w:u64| w<64 && claims::selected_source(src@,extended)
             implies #[trigger] claims::book_words(rs@,extended,w) by {
-            claims::book_from_boards(rs@,extended,w);
+            claims::book_from_boards(src@,p,rs@,extended,w);
         }
     }
     assert(represents(src@,t,p,rs@));
