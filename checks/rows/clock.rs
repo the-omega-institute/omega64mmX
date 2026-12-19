@@ -1,5 +1,6 @@
 use vstd::prelude::*;
 use omega64mm0_core::{verify_strict,GENESIS,reference,text::{Expected,canonical_text,same_text}};
+use omega64mm0_core::columns::division::clock::{build_clock,table,bodies,characterize,identical};
 use omega64mm0_core::columns::division::{Clock,Run,uses,step,index,guard,guard_id,visits,visits_guard,shape,local,entries,bits,bit_id,choice,clock_step,clock_links,clock_visit,clock_pair,counter,from_clock,transition,ticks};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
 use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
@@ -612,7 +613,9 @@ pub open spec fn exact(r:Row,p:Seq<u64>,b:Input)->bool {
 pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     &&& clock_pair(t,i,slots(b),path(b,r.left,r.right),b.value)
     &&& exact(r,p,*b)
-    &&& b.value==r.result
+    &&& bodies(t,i,r.left,r.right)
+    &&& path(b,r.left,r.right)==build_clock(r.left,r.right)
+    &&& slots(b)==table(build_clock(r.left,r.right))
 }
 pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),t.names.len()>=129,canonical_text(t),
@@ -634,6 +637,11 @@ pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost
                 occupied(c,slots(b),id);
             }
             assert(exact(*r,p,*b));
+            characterize(t,mmb@,n,i as int,r.left,r.right);
+            assert(bodies(t,i as int,r.left,r.right));
+            let built=build_clock(r.left,r.right);
+            identical(t,mmb@,n,i as int,slots(b),c,b.value,
+                t,mmb@,n,i as int,table(built),built,ticks(r.left,r.right) as u64);
         }
         true
 }

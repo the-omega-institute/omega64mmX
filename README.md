@@ -58,6 +58,11 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+For each accepted `tick` row, [the receiver](checks/rows/clock.rs)
+proves that the two MM0 conclusions, all 20 slots and the full division
+history match the construction from the resolved input words alone.
+This leaves open whether every valid input can be compiled and decoded.
+
 For any two accepted `tick` rows with equal resolved inputs,
 [`compare_ticks`](checks/rows/receive.rs) proves equal results and
 byte-identical witness and sound conclusions. Either corresponding label
