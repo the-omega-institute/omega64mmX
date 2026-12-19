@@ -287,6 +287,7 @@
         "kind": "baseline-tool-identity",
         "inputs": [
           "tool:verus",
+          "tool:verus-compiler",
           "input:proof-verus-launcher"
         ]
       },
@@ -334,6 +335,7 @@
         "kind": "verus-library-verification",
         "inputs": [
           "tool:verus",
+          "tool:verus-compiler",
           "input:proof-verus-launcher"
         ]
       }
@@ -456,6 +458,15 @@
         "--version"
       ],
       "expected_version": "chrono-inputs 0.1.25"
+    },
+    {
+      "id": "verus-compiler",
+      "program": ".chrono-harness/bin/verus",
+      "resolution": "PATH-once",
+      "version_argv": [
+        "--version"
+      ],
+      "expected_version": "Verus\n  Version: 0.2026.12.06.d8ac11a\n  Profile: release\n  Platform: linux_x86_64\n  Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)"
     },
     {
       "id": "verus",
