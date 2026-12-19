@@ -49,6 +49,15 @@ in the proof. For example, the final hit test with arguments 2 and 4 can
 have identical MMB bytes. A target swap fails at `Name(5)` and a Rust swap
 fails at `Row(5)`.
 
+The receiver requires valid UTF-8 throughout the source, including comments.
+It accepts exactly the 126 definitions in genesis and no extension before
+the theorem pairs. A successful call to `consume` gives a graph satisfying
+`represents`. For two such graphs with byte-identical MM0 targets,
+`same_target` proves equality of every operation, literal or reference,
+resolved operand, result and ordered observation. The sources may use
+different whitespace, number spellings or comments. Equal MMB bytes alone
+do not imply equal targets.
+
 The standalone question command below describes the single-operation
 format. It does not cover the compiler's multi-step proofs. The new
 success contract covers accepted inputs. The file adapter, runtime

@@ -15,9 +15,10 @@ fn expr(b:&str)->String {
     if t.contains(' ') {format!("( {t} )")} else {t.into()}
 }
 
-// verus-boundary 23015cece6818e4637c748aaf10dce6f2e58acdb8b688ca1ad15ef2c78e7f416 Borrow candidate slices from the wire format. Only consume can accept the original target with these slices.
+// verus-boundary 516ce7336ae7feefa578c91c5c8b99304e776b47b4763d308177d53a74413057 Decode the complete UTF-8 source and borrow candidate slices. Only consume can accept the original target with these slices.
 pub(crate) fn verify(src:&[u8],target:&str,mmb:&[u8],program:&[u8])
     -> Option<Result<usize, receive::Rejection>> {
+    let Ok(source)=std::str::from_utf8(src) else {return Some(Err(receive::Rejection::Source))};
     let mut names=vec![Cursor(b"ok"),Cursor(b"bad"),Cursor(b"board")];
     let mut labels=Vec::new();
     let mut defs=Vec::new();
@@ -44,7 +45,7 @@ pub(crate) fn verify(src:&[u8],target:&str,mmb:&[u8],program:&[u8])
     let bodies=defs.iter().map(|d|Cursor(d.as_bytes())).collect::<Vec<_>>();
     let rows=statements.iter().map(|d|Cursor(d.as_bytes())).collect::<Vec<_>>();
     let t=Expected{source:Cursor(target.as_bytes()),names:&names,bodies:&bodies,rows:&rows,labels:&labels,hyp:Cursor(hyp.as_bytes())};
-    Some(receive::consume(src,t,mmb,program).map(|()| rows.len()))
+    Some(receive::consume(source,t,mmb,program).map(|()| rows.len()))
 }
 
 // verus-boundary 18f72a593e671edc7ece4b6d38a230a048f6539f25ad9415cac4495b8079704f Acquire the five files and check the supplied genesis against the pinned byte string.

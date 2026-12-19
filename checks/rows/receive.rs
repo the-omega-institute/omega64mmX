@@ -10,9 +10,10 @@ use omega64mmx_core::{claims,arithmetic_source::same_row,arithmetic_question::Qu
 pub mod clock;
 pub mod crt;
 use vstd::prelude::*;
+use vstd::string::StringSliceAdditionalSpecFns;
 use omega64mm0_core::{verify_strict,GENESIS,reference,file,text::{Expected,canonical_text,same_text}};
 use omega64mmx_core::arithmetic_question::{GraphOp,Operand,unique_identity,operand_value};
-use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes};
+use omega64mmx_core::arithmetic_source::{Row,parse,parsed,parsed_row,denotes,equal_row};
 verus! {
 pub const PREFIX: &[u8;16372] = include_bytes!("runtime.prefix");
 pub open spec fn named(t:Expected,i:int,r:Row)->bool {
@@ -79,6 +80,67 @@ pub open spec fn proved(t:Expected,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
         _=>standard::ordinary::ordinary(t,i,r),
     }
 }
+// The same target can come from different spellings of a program.
+// Its theorem names must still identify exactly one ordered graph.
+pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool {
+    &&& canonical_text(t)
+    &&& parsed(src,src.len() as int,p,rs)
+    &&& 2*rs.len()==t.rows@.len()
+    &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
+}
+
+proof fn same_input(r:Row,s:Row,p:Seq<u64>,a:Seq<u8>,b:Seq<u8>)
+    requires denotes(a,p,r),denotes(b,p,s),r.original==s.original,r.x==s.x,r.y==s.y,r.z==s.z,
+    ensures equal_row(r,s),
+{}
+
+proof fn same_prefix(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>,
+    other:Seq<u8>,u:Expected,q:Seq<u64>,ss:Seq<Row>,n:int)
+    requires represents(src,t,p,rs),represents(other,u,q,ss),t.source.0@==u.source.0@,
+        0<=n<=rs.len(),rs.len()==ss.len(),
+    ensures p.take(n)==q.take(n),
+        forall |i:int| 0<=i<n ==> #[trigger] equal_row(rs[i],ss[i]),
+    decreases n,
+{
+    if n==0 {
+        assert(ext_equal(p.take(0),q.take(0)));
+    } else {
+        let i=n-1;
+        same_prefix(src,t,p,rs,other,u,q,ss,i);
+        parsed_row(src,src.len() as int,p,rs,i);
+        parsed_row(other,other.len() as int,q,ss,i);
+        let a=choose |a:Seq<u8>| #[trigger] denotes(a,p.take(i),rs[i]);
+        let b=choose |b:Seq<u8>| #[trigger] denotes(b,q.take(i),ss[i]);
+        assert(proved(t,p,rs,i));
+        assert(proved(u,q,ss,i));
+        no_rewire(t,u,i,rs[i],p.take(i),a,ss[i],q.take(i),b);
+        same_input(rs[i],ss[i],p.take(i),a,b);
+        assert(ext_equal(p.take(n),p.take(i).push(p[i])));
+        assert(ext_equal(q.take(n),q.take(i).push(q[i])));
+        assert forall |j:int| 0<=j<n implies #[trigger] equal_row(rs[j],ss[j]) by {
+            if j<i {assert(equal_row(rs[j],ss[j]));}
+        }
+    }
+}
+
+pub proof fn same_target(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>,
+    other:Seq<u8>,u:Expected,q:Seq<u64>,ss:Seq<Row>)
+    requires represents(src,t,p,rs),represents(other,u,q,ss),t.source.0@==u.source.0@,
+    ensures p==q,rs.len()==ss.len(),standard::events(rs)==standard::events(ss),
+        forall |i:int| 0<=i<rs.len() ==> #[trigger] equal_row(rs[i],ss[i]),
+{
+    same_text(t,u);
+    same_prefix(src,t,p,rs,other,u,q,ss,rs.len() as int);
+    assert(ext_equal(p.take(rs.len() as int),p));
+    assert(ext_equal(q.take(ss.len() as int),q));
+    let a=standard::events(rs);
+    let b=standard::events(ss);
+    assert forall |i:int| 0<=i<rs.len() implies #[trigger] a[i]==b[i] by {
+        assert(equal_row(rs[i],ss[i]));
+    }
+    assert(ext_equal(a,b));
+}
+
 #[derive(Debug)]
 pub enum Rejection {
     Source,
@@ -115,21 +177,25 @@ proof fn recover_archive_cost(t:Expected,mmb:Seq<u8>)
     file::sound(mmb,u);
 }
 
-pub fn consume(src:&[u8],t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
-    ensures out.is_ok() ==> canonical_text(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
+pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
+    ensures out.is_ok() ==> vstd::utf8::valid_utf8(source.spec_bytes()) &&
+        source.spec_bytes().len()<=524288 && t.bodies.len()==126 && t.names.len()==129 &&
+        canonical_text(t) && 0<(t.rows.len()/2)<=4096 && t.rows.len()==2*(t.rows.len()/2) &&
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
         archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
         file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
         3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
-        standard::rust_bound(src@,program@,PREFIX@,(t.rows.len()/2)) &&
-        (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src@,src@.len() as int,p,rs)
-        && rs.len()==(t.rows.len()/2) && claims::boards(rs)
+        standard::rust_bound(source.spec_bytes(),program@,PREFIX@,(t.rows.len()/2)) &&
+        (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(source.spec_bytes(),source.spec_bytes().len() as int,p,rs)
+        && represents(source.spec_bytes(),t,p,rs) && rs.len()==(t.rows.len()/2) && claims::boards(rs)
         && (forall |k:int,j:int,w:u64| w<64 ==> #[trigger] claims::conclusions(rs,k,j,w))
         && (forall |h:int| 0<=h<rs.len() ==> #[trigger] proved(t,p,rs,h))),
 {
+    let src=source.as_bytes();
+    proof { vstd::utf8::encode_utf8_valid_utf8(source@); }
     let rs=match parse(src) { Ok(rs)=>rs, Err(_)=>return Err(Rejection::Source) };
     if t.labels.len()!=2*rs.len() || t.rows.len()!=t.labels.len()
-        || t.names.len()<129 {return Err(Rejection::Shape);}
+        || t.names.len()!=129 || t.bodies.len()!=126 {return Err(Rejection::Shape);}
     if let Err(e)=reference::check(t,mmb) {return Err(Rejection::Proof(e));}
     let n=match verify_strict(GENESIS,t.source.0,mmb) {Ok(n)=>n,Err(e)=>return Err(Rejection::Proof(e))};
     if n!=t.rows.len() {return Err(Rejection::Shape);}
@@ -217,6 +283,7 @@ pub fn consume(src:&[u8],t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rej
         assert forall |k:int,j:int,w:u64| w<64 implies #[trigger] claims::conclusions(rs@,k,j,w)
             by {claims::section_38_25(rs@,k,j,w);}
     }
+    assert(represents(src@,t,p,rs@));
     match standard::render_rows(src,&rs,Some((program,PREFIX))) {
         Ok(_) => Ok(()),
         Err(e) => Err(Rejection::Program(e)),

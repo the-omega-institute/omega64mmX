@@ -36,6 +36,18 @@ fn main() {
     let rewire = Delivery::load(seed, "rewire");
     let subtract = Delivery::load(seed, "subtract");
     let source = fs::read_to_string(format!("native-{seed}-original.o64")).unwrap();
+    if seed == 0 {
+        let check = |bytes: &[u8]| {
+            receiver::verify(bytes, &original.target, &original.proof, &original.program)
+                .expect("unchanged target")
+        };
+        let valid = [b"# \xe4\xb8\xad\n".as_slice(), source.as_bytes()].concat();
+        assert_eq!(check(&valid).unwrap(), 8);
+        for comment in [b"# \xff\n".as_slice(), b"# \xe4\xb8\n"] {
+            let bad = [comment, source.as_bytes()].concat();
+            assert!(matches!(check(&bad), Err(Rejection::Source)));
+        }
+    }
     let mut control = false;
     let mut observed = [0; 6];
     native::run_seed(seed, |case, src, target| {
