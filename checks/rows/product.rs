@@ -14,6 +14,8 @@ pub open spec fn exact(r:Row,p:Seq<u64>,x:u64,y:u64,z:u64)->bool {
 
 use omega64mm0_core::columns::{high,digit,call_text,logic_args,args_text};
 use omega64mm0_core::columns::inline_product::{shape,index,connected,connection,slot,entries,local,add,bits,summand};
+use omega64mm0_core::{columns as kernel,conversion::Definition,file};
+use omega64mm0_core::columns::inline_product::{response,visited};
 pub struct Input {
     pub slots:Vec<u8>,
     pub steps:Vec<u64>,
@@ -249,6 +251,150 @@ pub open spec fn ok_row(t:Expected,i:int,r:Row,p:Seq<u64>,b:&Input)->bool {
     &&& exact(r,p,r.left,r.right,b.value)
     &&& b.value==r.result
 }
+pub open spec fn meet_id(j:int)->int {5+j/4}
+pub open spec fn add_id(j:int,b:int)->int {113+4*(j/2%2)+2*b+j%2}
+pub open spec fn selected_branch(j:int)->int {if j/4==3 {1int} else {0int}}
+
+pub open spec fn expanded_slot(t:Expected,d:Seq<Definition>,j:int,p:int)->bool {
+    let b=selected_branch(j);
+    &&& file::definition_at(t,d,meet_id(j)-3)
+    &&& kernel::head(d,meet_id(j))==Some(b as usize)
+    &&& file::definition_at(t,d,add_id(j,0)-3)
+    &&& file::definition_at(t,d,add_id(j,1)-3)
+    &&& kernel::head(d,add_id(j,0))==Some(kernel::expected_slot(add_id(j,0)) as usize)
+    &&& kernel::head(d,add_id(j,1))==Some(kernel::expected_slot(add_id(j,1)) as usize)
+    &&& kernel::head(d,add_id(j,b))==Some(p as usize)
+}
+
+proof fn expand_slot(t:Expected,d:Seq<Definition>,j:int,p:int)
+    requires kernel::fixed_library(t,d),0<=j<16,p==response(j),
+    ensures expanded_slot(t,d,j,p),
+{
+    let a=add_id(j,0);
+    let b=add_id(j,1);
+    assert(113<=a<b<121);
+    assert(file::definition_at(t,d,meet_id(j)-3));
+    assert(file::definition_at(t,d,a-3));
+    assert(file::definition_at(t,d,b-3));
+    assert(kernel::expected_slot(add_id(j,selected_branch(j)))==p);
+}
+
+pub open spec fn expanded_cell(t:Expected,d:Seq<Definition>,w:Wiring,s:Seq<int>,k:int,j:int)->bool {
+    let id=index(w,k,j);
+    &&& connection(w,s,k,j) && expanded_slot(t,d,id,s[id])
+    &&& 0<=w.carry[k][j]<2 && 0<=w.carry[k][j+1]<2
+}
+
+// Successive half-open intervals enumerate the cells and flags by stage.
+pub open spec fn cell_offset(k:nat)->nat
+    decreases k,
+{
+    if k==0 {0} else {cell_offset((k-1) as nat)+(65-k) as nat}
+}
+
+pub open spec fn flag_offset(k:nat)->nat { cell_offset(k)+k }
+
+pub open spec fn dimensions(w:Wiring)->bool {
+    &&& w.subtotal.len()==65 && w.carry.len()==64
+    &&& cell_offset(0)==0 && cell_offset(64)==2080
+    &&& flag_offset(0)==0 && flag_offset(64)==2144
+    &&& forall |k:int| 0<=k<64 ==> (#[trigger] w.carry[k]).len()==65-k
+        && w.carry[k][0]==0
+        && cell_offset((k+1) as nat)==cell_offset(k as nat)+(64-k)
+        && flag_offset((k+1) as nat)==flag_offset(k as nat)+w.carry[k].len()
+}
+
+proof fn measure(w:Wiring,s:Seq<int>)
+    requires connected(w,s),
+    ensures dimensions(w),
+{
+    assert(cell_offset(64)==2080) by(compute);
+    assert forall |k:int| 0<=k<64 implies (#[trigger] w.carry[k]).len()==65-k
+        && w.carry[k][0]==0
+        && cell_offset((k+1) as nat)==cell_offset(k as nat)+(64-k)
+        && flag_offset((k+1) as nat)==flag_offset(k as nat)+w.carry[k].len() by {
+        assert(cell_offset((k+1) as nat)==cell_offset(k as nat)+(64-k));
+    }
+}
+
+pub open spec fn expanded_product(t:Expected,d:Seq<Definition>,i:int,w:Wiring,s:Seq<int>,z:u64)->bool {
+    &&& pair(t,i,s,w,z) && bodies(t,i,w.x,w.y)
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& z==w.value && z==((w.x as int)*(w.y as int))%18446744073709551616int
+    &&& active(w,build(w.x,w.y)) && dimensions(w)
+    &&& shape(s) && s[1]== -1 && s[3]== -1 && s[9]== -1 && s[11]== -1
+    &&& expanded_activity(t,d,w,s)
+    &&& forall |k:int| 0<=k<64 ==>
+        #[trigger] kernel::head(d,89+summand(w,k))==Some(digit(z as int,k) as usize)
+        && file::definition_at(t,d,86+summand(w,k))
+}
+
+pub open spec fn expanded_activity(t:Expected,d:Seq<Definition>,w:Wiring,s:Seq<int>)->bool {
+    &&& forall |j:int| 0<=j<16 ==> (#[trigger] s[j]>=0 <==> visited(w,j))
+    &&& forall |j:int| 0<=j<16 && s[j]>=0 ==> #[trigger] expanded_slot(t,d,j,s[j])
+    &&& forall |k:int,j:int| 0<=k<64 && 0<=j<64-k ==> #[trigger] expanded_cell(t,d,w,s,k,j)
+}
+
+proof fn expand_activity(t:Expected,d:Seq<Definition>,w:Wiring,b:Wiring,s:Seq<int>)
+    requires kernel::fixed_library(t,d),connected(w,s),s==table(b),
+    ensures expanded_activity(t,d,w,s),
+{
+    assert forall |j:int| 0<=j<16 implies (#[trigger] s[j]>=0 <==> visited(w,j)) by {
+        if s[j]>=0 {assert(visited(w,j));}
+        if visited(w,j) {
+            let (k,i)=choose |k:int,i:int| 0<=k<64 && 0<=i<64-k && #[trigger] index(w,k,i)==j;
+            assert(connection(w,s,k,i));
+        }
+        assert(s[j]==table(b)[j]);
+    }
+    assert forall |j:int| 0<=j<16 && s[j]>=0 implies #[trigger] expanded_slot(t,d,j,s[j]) by {
+        assert(s[j]==response(j));
+        expand_slot(t,d,j,s[j]);
+    }
+    assert forall |k:int,j:int| 0<=k<64 && 0<=j<64-k implies
+        #[trigger] expanded_cell(t,d,w,s,k,j) by {
+        assert(connection(w,s,k,j));
+        if j>0 {assert(connection(w,s,k,j-1));}
+        else {assert(w.carry[k][0]==0);}
+        assert(expanded_slot(t,d,index(w,k,j),s[index(w,k,j)]));
+    }
+}
+
+proof fn expand_product_witness(t:Expected,d:Seq<Definition>,w:Wiring,s:Seq<int>,z:u64)
+    requires kernel::fixed_library(t,d),connected(w,s),z==w.value,
+        forall |j:int| 0<=j<16 && s[j]>=0 ==> #[trigger] s[j]==response(j),
+    ensures forall |k:int| 0<=k<64 ==>
+        #[trigger] kernel::head(d,89+summand(w,k))==Some(digit(z as int,k) as usize)
+        && file::definition_at(t,d,86+summand(w,k)),
+{
+    assert forall |k:int| 0<=k<64 implies
+        #[trigger] kernel::head(d,89+summand(w,k))==Some(digit(z as int,k) as usize)
+        && file::definition_at(t,d,86+summand(w,k)) by {
+        let id=index(w,k,0);
+        assert(w.carry[k][0]==0 && connection(w,s,k,0));
+        assert(s[id]==response(id));
+        assert(summand(w,k)==4*(id/2%2)+2*selected_branch(id));
+        assert(digit(z as int,k)==kernel::sum_wire(summand(w,k)));
+        assert(file::definition_at(t,d,86+summand(w,k)));
+    }
+}
+
+pub proof fn product_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,w:Wiring,s:Seq<int>,z:u64)
+    requires reference::established(GENESIS@),canonical_text(t),kernel::fixed_library(t,d),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),pair(t,i,s,w,z),
+    ensures expanded_product(t,d,i,w,s,z),
+{
+    from_pair(t.source.0@,m,t.rows.len(),t,i,s,w,z);
+    let b=build(w.x,w.y);
+    assert(file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1));
+    measure(w,s);
+    expand_activity(t,d,w,b,s);
+    assert forall |j:int| 0<=j<16 && s[j]>=0 implies #[trigger] s[j]==response(j) by {
+        assert(s[j]==table(b)[j]);
+    }
+    expand_product_witness(t,d,w,s,z);
+}
+
 pub fn check(t:Expected,i:usize,r:&Row,b:&Input,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),t.names.len()>=129,canonical_text(t),
         reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),

@@ -58,6 +58,13 @@ resolved operand, result and ordered observation. The sources may use
 different whitespace, number spellings or comments. Equal MMB bytes alone
 do not imply equal targets.
 
+[`expanded_file`](checks/rows/receive.rs) is part of the success contract
+of `consume`. It supplies one sequence of expanded definitions for all
+rows in that graph. [`expanded_row`](checks/rows/receive.rs) covers the
+33 operations and binds each pair of conclusions to its row. This is a
+guarantee about accepted files. It leaves open whether the compiler can
+produce such a file for every valid source within its resource budget.
+
 For `pinch`, `coherence` and `transpose`, use [`matrix_row`](checks/rows/receive.rs)
 with the graph and expanded definitions from one successful `consume`.
 Both theorem bodies use the same definitions. For every output bit,
@@ -85,7 +92,9 @@ conclusions, the exact 16 slots, all carries and the bits read at
 each of the 2,080 positions from the two resolved operands. Slots
 1, 3, 9 and 11 are always empty. Stage k reads only the low 64-k
 bits of its subtotal. The final subtotal can change without affecting
-any checked position.
+any checked position. [`times_from_source`](checks/rows/receive.rs)
+also gives the 2,144 carry flags, both add branches of each active
+entry and the 64 witness bits.
 
 The [CRT receiver](checks/rows/crt.rs) binds all 14 words to the three
 residues. The [signed component receiver](checks/rows/hamilton.rs)

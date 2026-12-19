@@ -31,13 +31,15 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 接收器要求整份源码都是合法的 UTF-8，包括注释。目标只允许创世规格的 126 个定义，定理对之前不得追加定义。每次 `consume` 成功都给出满足 `represents` 的程序图。对两份逐字节相同的 MM0 目标，`same_target` 证明这两张图的操作、字面量或引用、解析后的操作数、结果和有序观测逐行相同。源码可以使用不同的空格、数字写法或注释。仅凭 MMB 相同无法判定原题相同。
 
+接收成功时，[`expanded_file`](checks/rows/receive.rs) 给出一份供整张程序图共用的展开定义库。[`expanded_row`](checks/rows/receive.rs) 覆盖 33 种操作，逐行绑定两条定理的结论。这项保证适用于通过接收的文件。编译器能否在资源预算内为每个合法源程序生成这种文件仍需证明。
+
 对 `pinch`、`coherence`、`transpose`，可将一次 `consume` 成功给出的程序图和展开定义库交给 [`matrix_row`](checks/rows/receive.rs)。两条定理正文共用这份定义库。[`matrix_column`](checks/rows/ordinary.rs) 逐位给出输入位置、掩码、选中的 `meet` 定义及结果。按矩阵布局，`pinch` 保留第 9 位，清除第 3 位。翻转输入第 3 位仍会改变应选的定义。转置的输出第 j 位取自输入第 `8*(j%8)+j/8` 位。
 
 [`routed_row`](checks/rows/receive.rs) 对左右移位、`plane`、`no11`、`zoom`、`cell`、`conj`、`shadow`、`meet`、`and`、`or`、`xor` 使用同一份库，给出输入范围、解析后的操作数和两条已核验的定理。[`routed_column`](checks/rows/ordinary.rs) 给出门的两个输入及选中的定义。右移一位时，输出第 63 位为零，输入第 0 位仍决定选哪个门。`no11` 排除地址 12，因为第 2 位和第 3 位的两个 1 跨组相邻。
 
 对于 `plus`、`minus`、`neg`，[`additive_row`](checks/rows/receive.rs) 将源码中的操作数绑定到两条定理。例如 `neg $0 0 0` 从零减去第 0 行的结果。[`additive_column`](checks/rows/ordinary.rs) 给出每列结果位与进借位所选的定义。65 个标志中，下标 0 是初始零，下标 64 是末列产生的进位或借位。
 
-对于 `times`，[接收器](checks/rows/product.rs) 从两个输入恢复两条结论、16 个槽、所有进位和 2,080 个位置实际读取的位。槽 1、3、9、11 必为空。第 k 级只读取小计的低 64−k 位，修改最后一个小计不影响任何已核对的位置。
+对于 `times`，[接收器](checks/rows/product.rs) 从两个输入恢复两条结论、16 个槽和 2,080 个位置实际读取的位。[`times_from_source`](checks/rows/receive.rs) 给出 2,144 个进位标志、各活动槽的两路加法定义和全部 64 个见证位。槽 1、3、9、11 必为空。第 k 级只读取小计的低 64−k 位，修改最后一个小计不影响任何已核对的位置。
 
 [CRT 接收器](checks/rows/crt.rs) 从三个余数恢复 14 个运算字。[有符号分量接收器](checks/rows/hamilton.rs) 从两个输入、分量和共轭选择恢复 `dot`、`spin`、`mulq` 的 132 个运算字。两者都核对 20 个槽和两条结论正文。点积与左共轭乘积的第零分量可以每一步都相同，仍须按原始操作和引用核对两个题名及 Rust 调用。
 

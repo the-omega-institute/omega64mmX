@@ -384,6 +384,91 @@ pub proof fn additive_from_source(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definit
     standard::ordinary::derive_additive(t,m,d,i,r,p.take(i));
 }
 
+pub open spec fn times_row(t:Expected,d:Seq<Definition>,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
+    let r=rs[i];
+    &&& named(t,i,r) && r.result==p[i] && r.z==Operand::Literal(0)
+    &&& operand_value(r.x,p.take(i))==Some(r.left) && operand_value(r.y,p.take(i))==Some(r.right)
+    &&& exists |b:prod::Input| #[trigger] prod::ok_row(t,i,r,p.take(i),&b)
+        && prod::expanded_product(t,d,i,prod::path(&b,r.left,r.right),prod::slots(&b),r.result)
+}
+
+pub proof fn times_from_source(src:Seq<u8>,t:Expected,m:Seq<u8>,d:Seq<Definition>,
+    p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),0<=i<rs.len(),rs[i].original==GraphOp::Times,
+        reference::established(GENESIS@),omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        kernel::fixed_library(t,d),
+    ensures times_row(t,d,p,rs,i),
+{
+    let r=rs[i];
+    assert(proved(t,p,rs,i));
+    let b=choose |b:prod::Input| #[trigger] prod::ok_row(t,i,r,p.take(i),&b);
+    prod::product_from_checked(t,m,d,i,prod::path(&b,r.left,r.right),prod::slots(&b),b.value);
+}
+
+// All rows of the parsed graph use one definition sequence. An added
+// opcode must supply its evidence in both exhaustive matches.
+pub open spec fn expanded_row(t:Expected,d:Seq<Definition>,rs:Seq<Row>,p:Seq<u64>,i:int)->bool {
+    let r=rs[i];
+    &&& named(t,i,r) && r.result==p[i]
+    &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
+    &&& match r.original {
+        GraphOp::Crt => exists |b:crt::Input| #[trigger] crt::ok_row(t,i,r,p.take(i),&b)
+            && expanded_words(t,d,i,crt::path(&b),crt::slots(&b),r.result)
+            && crt::path(&b).len()==14 && r.result<60,
+        GraphOp::Dot|GraphOp::Spin|GraphOp::Mulq => exists |b:hj::Input| #[trigger] hj::ok_row(t,i,r,p.take(i),&b)
+            && expanded_words(t,d,i,hj::path(&b,r.left,r.right,r.third).words,hj::slots(&b),r.result)
+            && hj::path(&b,r.left,r.right,r.third).words.len()==132,
+        GraphOp::Step|GraphOp::Hit => exists |b:lanejoin::Input| #[trigger] lanejoin::ok_row(t,i,r,p.take(i),&b)
+            && ({
+                let v=lanejoin::path(&b,r.left,r.right,r.third);
+                &&& expanded_words(t,d,i,v.words,lanejoin::slots(&b),r.result)
+                &&& v.words.len()==if v.miss[6]==1 {27int} else {39int}
+                &&& forall |j:int| 0<=j<6 ==> #[trigger] kernel::head(d,
+                    tally::sound_id(dv::lanes::flag_slot(v,j)))==Some(v.miss[j+1] as usize)
+            }),
+        GraphOp::Plus|GraphOp::Minus|GraphOp::Neg=>additive_row(t,d,p,rs,i),
+        GraphOp::Tick => tick_row(t,d,p,rs,i),
+        GraphOp::Div|GraphOp::Mod|GraphOp::Quot|GraphOp::Rem=>division_row(t,d,p,rs,i),
+        GraphOp::Count|GraphOp::Shell|GraphOp::Eyes=>exists |b:hj::Input|
+            #[trigger] tally::ok_row(t,i,r,p.take(i),&b)
+            && tally::expanded_count(t,d,i,tally::path(&b,r.left),hj::slots(&b),r.result),
+        GraphOp::Pinch|GraphOp::Coherence|GraphOp::Transpose=>standard::ordinary::matrix_pair(t,d,i,r),
+        GraphOp::Shl|GraphOp::Shr|GraphOp::No11|GraphOp::Plane|GraphOp::Meet|GraphOp::And|
+        GraphOp::Or|GraphOp::Xor|GraphOp::Cell|GraphOp::Zoom|GraphOp::Shadow|GraphOp::Conj=>
+            standard::ordinary::routed_pair(t,d,i,r.original,r.left,r.right,r.result),
+        GraphOp::Times=>times_row(t,d,p,rs,i),
+    }
+}
+
+pub open spec fn expanded_file(t:Expected,p:Seq<u64>,rows:Seq<Row>)->bool {
+    exists |d:Seq<Definition>| #[trigger] kernel::fixed_library(t,d)
+        && (forall |i:int| 0<=i<rows.len() ==> #[trigger] expanded_row(t,d,rows,p,i))
+}
+
+proof fn expand_file(bytes:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rows:Seq<Row>)
+    requires represents(bytes,t,p,rows),reference::established(GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),reference::verified_prefix(t,m),
+    ensures expanded_file(t,p,rows),
+{
+    let d=choose |d:Seq<Definition>| #[trigger] kernel::fixed_library(t,d);
+    assert forall |i:int| 0<=i<rows.len() implies #[trigger] expanded_row(t,d,rows,p,i) by {
+        match rows[i].original {
+            GraphOp::Crt=>crt_row(bytes,t,m,d,p,rows,i),
+            GraphOp::Dot|GraphOp::Spin|GraphOp::Mulq=>hamilton_row(bytes,t,m,d,p,rows,i),
+            GraphOp::Step|GraphOp::Hit=>lanes_row(bytes,t,m,d,p,rows,i),
+            GraphOp::Plus|GraphOp::Minus|GraphOp::Neg=>additive_from_source(bytes,t,m,d,p,rows,i),
+            GraphOp::Tick=>tick_from_source(bytes,t,m,d,p,rows,i),
+            GraphOp::Div|GraphOp::Mod|GraphOp::Quot|GraphOp::Rem=>division_from_source(bytes,t,m,d,p,rows,i),
+            GraphOp::Count|GraphOp::Shell|GraphOp::Eyes=>count_row(bytes,t,m,d,p,rows,i),
+            GraphOp::Pinch|GraphOp::Coherence|GraphOp::Transpose=>matrix_row(bytes,t,m,d,p,rows,i),
+            GraphOp::Shl|GraphOp::Shr|GraphOp::No11|GraphOp::Plane|GraphOp::Meet|GraphOp::And|
+            GraphOp::Or|GraphOp::Xor|GraphOp::Cell|GraphOp::Zoom|GraphOp::Shadow|GraphOp::Conj=>
+                routed_row(bytes,t,m,d,p,rows,i),
+            GraphOp::Times=>times_from_source(bytes,t,m,d,p,rows,i),
+        }
+    }
+}
+
 // Equal resolved inputs fix the bodies. Equal labels also require
 // the same position and raw operands, even across different targets.
 pub proof fn compare_ticks(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,i:int,
@@ -520,6 +605,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         standard::rust_bound(source.spec_bytes(),program@,PREFIX@,(t.rows.len()/2)) &&
         (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(source.spec_bytes(),source.spec_bytes().len() as int,p,rs)
         && represents(source.spec_bytes(),t,p,rs) && rs.len()==(t.rows.len()/2) && claims::boards(rs)
+        && expanded_file(t,p,rs)
         && (forall |k:int,j:int,w:u64| w<64 ==> #[trigger] claims::conclusions(rs,k,j,w))
         && (forall |extended:bool,w:u64| w<64 && claims::selected_source(source.spec_bytes(),extended)
             ==> #[trigger] claims::book_words(rs,extended,w))
@@ -626,6 +712,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         }
     }
     assert(represents(src@,t,p,rs@));
+    proof { expand_file(src@,t,mmb@,p,rs@); }
     match standard::render_rows(src,&rs,Some((program,PREFIX))) {
         Ok(_) => Ok(()),
         Err(e) => Err(Rejection::Program(e)),
