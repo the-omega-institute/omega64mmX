@@ -330,7 +330,7 @@ The 98-row selector also tests the following changes on the original binary.
 | Row 20 changes the borrow at bit 3 | 49446 | C125 UTerm 125 |
 
 At row 74 a rewire from row 73 to equal-valued row 54 preserves the stripped
-binary. The original question rejects the changed target at byte 249668
+binary. The original question rejects the changed target at zero-based byte 214700
 and the changed Rust at row 74. Removing or reversing direction changes
 the proof as well. Each alternative must pass on its own first. A weaker
 mask admits 40 alongside 42 while the shifted result stays one. The first
@@ -625,12 +625,17 @@ positions in the chapter and its selector extension.
 | Same blocks, high block larger | preceding pattern and 73, 74 | {42} |
 | Same blocks, low block larger | complementary pattern and 79, 80 | {21} |
 
-The reverse pattern needs the extension. The shift example at 40 through
-46 allows an unrelated row at 44. Changing the second plane from (42,42)
-to (40,40) adds address 40 while the final right shift still returns 1.
-The call verifies the joint assertion internally. A public success contract
-for the executable adapter and replay of the complete chapter on this
-protocol remain open.
+The selector checks `book_source` on the 75 original rows and the 98-row
+extension. The check uses the production parser and fixes the raw slots
+at 40 through 46, 49 through 74 and, for the extension, 79 and 80.
+It requires `count $43 0 0` at 44 and the strong plane (42,42) at 41.
+The weaker (40,40) adds address 40 while the right shift still returns 1.
+
+Given that check on the same source, the public success contract of
+[`consume`](checks/rows/receive.rs) supplies the exact words above at every
+address below 64. The general receiver can still verify other programs
+against their own premises. File selection, serialization, independent
+enumeration and the comparison with actual execution remain separate.
 
 ### Shifts
 

@@ -231,6 +231,8 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(source.spec_bytes(),source.spec_bytes().len() as int,p,rs)
         && represents(source.spec_bytes(),t,p,rs) && rs.len()==(t.rows.len()/2) && claims::boards(rs)
         && (forall |k:int,j:int,w:u64| w<64 ==> #[trigger] claims::conclusions(rs,k,j,w))
+        && (forall |extended:bool,w:u64| w<64 && claims::selected_source(source.spec_bytes(),extended)
+            ==> #[trigger] claims::book_words(rs,extended,w))
         && (forall |h:int| 0<=h<rs.len() ==> #[trigger] proved(t,p,rs,h))),
 {
     let src=source.as_bytes();
@@ -327,6 +329,10 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         }
         assert forall |k:int,j:int,w:u64| w<64 implies #[trigger] claims::conclusions(rs@,k,j,w)
             by {claims::section_38_25(rs@,k,j,w);}
+        assert forall |extended:bool,w:u64| w<64 && claims::selected_source(src@,extended)
+            implies #[trigger] claims::book_words(rs@,extended,w) by {
+            claims::book_from_boards(rs@,extended,w);
+        }
     }
     assert(represents(src@,t,p,rs@));
     match standard::render_rows(src,&rs,Some((program,PREFIX))) {
