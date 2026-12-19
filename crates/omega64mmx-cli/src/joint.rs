@@ -1451,6 +1451,8 @@ pub open spec fn exact_execution(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>
     let stmts=render::canonical_statements(nodes);
     let goals=events(rows);
     &&& graph::closed(nodes,goals)
+    &&& forall |i:int| 0<=i<nodes.len() ==>
+        #[trigger] graph::front_operands(goals[i],nodes[i].refs)
     &&& full_trace(stmts,goals,prior)
     &&& forall |i:int| 0<=i<rows.len() ==> {
         let g=#[trigger] goals[i];
