@@ -101,6 +101,48 @@ pub open spec fn represents(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)->bool
     &&& forall |i:int| 0<=i<rs.len() ==> #[trigger] proved(t,p,rs,i)
 }
 
+// Charge each byte twice for the two nibbles in mm0-c. Discount only a
+// prefix present in both labels, even if earlier rows share more bytes.
+pub open spec fn pair_slots(w:Seq<u8>,s:Seq<u8>)->int {
+    let n=w.len()-8;
+    let reused=if 0<=n<=s.len() && w.take(n)==s.take(n) { n } else { 0 };
+    2*(w.len()+s.len()-reused)
+}
+
+// The theorem trie starts with a sentinel and a root.
+pub open spec fn label_slots(t:Expected,n:nat)->int
+    recommends 2*n<=t.labels@.len(),
+    decreases n,
+{
+    if n==0 { 2 } else {
+        label_slots(t,(n-1) as nat)+pair_slots(t.labels@[2*n-2].0@,t.labels@[2*n-1].0@)
+    }
+}
+
+proof fn label_budget(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>,n:nat)
+    requires represents(src,t,p,rs),n<=rs.len(),2*n<=t.labels@.len(),
+    ensures label_slots(t,n)<=2+184*n,
+    decreases n,
+{
+    if n>0 {
+        let i=n-1;
+        label_budget(src,t,p,rs,i as nat);
+        parsed_row(src,src.len() as int,p,rs,i);
+        let r=rs[i];
+        let s=choose |s:Seq<u8>| #[trigger] denotes(s,p.take(i),r);
+        omega64mmx_core::arithmetic_question::identity_bound(
+            p.take(i).len() as u64,r.original,r.x,r.y,r.z);
+        assert(proved(t,p,rs,i));
+        assert(r.name@.len()<=78);
+        let w=t.labels@[2*i].0@;
+        let s=t.labels@[2*i+1].0@;
+        let k=r.name@.len() as int;
+        assert(ext_equal(w.take(k),r.name@));
+        assert(ext_equal(s.take(k),r.name@));
+        assert(pair_slots(w,s)<=184);
+    }
+}
+
 // The witness reads the sum of the last word. Every earlier word
 // selects its own add/sub entry in the shared sound table.
 pub open spec fn expanded_words(t:Expected,d:Seq<Definition>,i:int,w:Seq<kernel::Word>,
@@ -582,6 +624,7 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         reference::established(GENESIS@) && omega64mm0_core::checked(t.source.0@,mmb@,t.rows.len()) &&
         reference::verified_prefix(t,mmb@) && omega64mm0_core::pairing(t.labels@)==Some(None) &&
         t.source.0.len()<=16777216 && 48<=mmb.len()<=33554432 &&
+        label_slots(t,(t.rows.len()/2) as nat)<=753666 &&
         archive_cost(t,mmb@) && t.bodies.len()+t.rows.len()<=file::proof_commands(mmb@) &&
         file::proof_commands(mmb@)+2*t.bodies.len()+65*t.rows.len()<=64*mmb.len() &&
         3*126 + 132*(t.rows.len()/2) <= 64*mmb.len() &&
@@ -695,7 +738,10 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         }
     }
     assert(represents(src@,t,p,rs@));
-    proof { expand_file(src@,t,mmb@,p,rs@); }
+    proof {
+        label_budget(src@,t,p,rs@,rs@.len());
+        expand_file(src@,t,mmb@,p,rs@);
+    }
     match standard::render_rows(src,&rs,Some((program,PREFIX))) {
         Ok(_) => Ok(()),
         Err(e) => Err(Rejection::Program(e)),

@@ -9,6 +9,8 @@ use vstd::arithmetic::div_mod::{lemma_add_mod_noop, lemma_div_pos_is_pos, lemma_
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::mul::{lemma_mul_is_distributive_add, lemma_mul_nonnegative, lemma_mul_inequality, lemma_mul_is_commutative};
 #[cfg(verus_keep_ghost)]
+use vstd::arithmetic::power::{lemma_pow1, pow};
+#[cfg(verus_keep_ghost)]
 use vstd::bits::{lemma_nat_count_ones_bound, lemma_unsigned_int_max_is_pow2_minus_1, nat_count_ones};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1877,6 +1879,35 @@ spec fn operation(op:GraphOp,x:Operand,y:Operand,z:Operand)->Seq<u8> {
 }
 pub closed spec fn identity(row:u64,op:GraphOp,x:Operand,y:Operand,z:Operand)->Seq<u8> {
     seq![114u8,111u8,119u8] + (digits(row) + operation(op,x,y,z))
+}
+
+proof fn digits_bound(n:u64,k:nat)
+    requires 0<k,n<pow(10,k),
+    ensures digits(n).len()<=k,
+    decreases k,
+{
+    if n>=10 {
+        reveal(pow);
+        lemma_pow1(10);
+        lemma_fundamental_div_mod(n as int,10);
+        lemma_mod_bound(n as int,10);
+        assert(k>1);
+        assert(n/10<pow(10,(k-1) as nat));
+        digits_bound(n/10,(k-1) as nat);
+    }
+}
+
+pub proof fn identity_bound(row:u64,op:GraphOp,x:Operand,y:Operand,z:Operand)
+    requires row<4096,
+    ensures identity(row,op,x,y,z).len()<=78,
+{
+    assert(pow(10,4)==10000) by(compute_only);
+    assert(pow(10,20)==100000000000000000000int) by(compute_only);
+    digits_bound(row,4);
+    digits_bound(ordinal(x),20);
+    digits_bound(ordinal(y),20);
+    digits_bound(ordinal(z),20);
+    assert(opcode(op).len()<=2);
 }
 
 proof fn digits_law(n:u64)
