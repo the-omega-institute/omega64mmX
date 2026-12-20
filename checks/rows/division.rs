@@ -810,27 +810,60 @@ proof fn board_from_words(v:Request,s:Seq<int>)
 
 use omega64lang_core::{procedure::Function,front_guard::{self as vm,TrialLoop,TrialPair}};
 
-// This is a comparison with a successful trace, not an assumption made
-// by the receiver. The trace must start with the independently fixed seed.
-pub proof fn compare_trial_calls(v:Request,s:Seq<int>,scan:TrialLoop,first:TrialPair,second:TrialPair,
-    fs:Seq<Function>,id:usize,child:usize,neg:usize,slot:u64)
-    requires matches_board(v,s),outcome(v),slot<20,vm::trial_code(fs,child),
-        vm::trial_loop_code(fs,id,neg),scan.entry(id),scan.steps(fs,id,first.start),
+proof fn used_matches(sel:u64,w:Word)
+    ensures div_used(sel,w)==vm::used_bits(sel,w.left,w.right,w.value,if w.sub {8u64} else {0u64}),
+{
+}
+
+// The checked request gives the normalization, last trial and its borrow.
+// In particular the ordinary remainder subtracts y only when that trial fits.
+proof fn initial_from_request(v:Request,s:Seq<int>)
+    requires outcome(v),connected(v,s),matches_board(v,s),
+    ensures vm::div_seed(mode(v),v.x,v.work.y)==initial_board(v),
+        !v.quotient ==> answer(v)==gen_div::division_remainder(mode(v),v.x,v.work.y),
+{
+    let w=v.work;
+    let op=mode(v);
+    let a=guard_set(0,w.y);
+    assert(w.n==v.x as int-gen_div::division_offset(op));
+    if v.positive {
+        assert(v.before.value==v.x.wrapping_sub(1));
+        used_matches(guard_set(a,v.x),v.before);
+    }
+    if !v.quotient {
+        assert(trial_step(w,0));
+        gen_div::trial_exact(w.n,w.y,0);
+        gen_div::division_trial_slots(op,v.x,w.y,0,0,0);
+        let t=gen_div::trial_word(w.n,w.y,0);
+        assert(t==w.sub[0].left);
+        assert((w.sub[0].flags[64]==1)==(t<w.y));
+        let d=if t<w.y {0u64} else {w.y};
+        assert(w.r[0]==t.wrapping_sub(d));
+        let b=if v.positive {div_used(guard_set(a,v.x),v.before)} else {a};
+        used_matches(b,v.after);
+    }
+}
+
+// Compare a supplied VM trace to the checked request, starting at the
+// caller. The seed, mode and loop entry all follow from the prefix.
+pub proof fn compare_trial_calls(v:Request,s:Seq<int>,prefix:vm::DivPrefix,
+    scan:TrialLoop,first:TrialPair,second:TrialPair,
+    fs:Seq<Function>,id:usize,child:usize,slot:u64)
+    requires matches_board(v,s),outcome(v),connected(v,s),slot<20,vm::trial_code(fs,child),
+        vm::div_prefix_code(fs,id),prefix.args(mode(v),v.x,v.work.y,answer(v)),
+        prefix.steps(fs,id,scan.start),vm::trial_loop_code(fs,id,0),scan.steps(fs,id,first.start),
         vm::trial_pair_code(fs,id,child,245,21,8),vm::trial_pair_code(fs,id,child,255,23,12),
         first.steps(fs,id,child),second.steps(fs,id,child),first.next==second.start,
         first.start.active.vm.frame.pc==245,
-        ({
-            let l=scan.start.active.slots;
-            let w=v.work;
-            &&& l[0].value==mode(v) && l[1].value==w.n && l[2].value==w.y
-            &&& l[10].value==initial_board(v)
-            &&& (l[9].value!=0)==v.quotient && l[7].value==answer(v)
-        }),
-    ensures scan.visits.len()==64,second.next.active.vm.frame.pc==265,second.next.active.slots.len()==27,
+    ensures scan.entry(id),scan.start.active.slots[10].value==initial_board(v),
+        scan.visits.len()==64,second.next.active.vm.frame.pc==265,second.next.active.slots.len()==27,
         v.quotient ==> second.next.active.slots[15].value==answer(v),
         (second.next.active.slots[10].value & (1u64<<slot)!=0)==(s[slot as int]>=0),
 {
-    scan.finish(fs,id,neg,first.start);
+    initial_from_request(v,s);
+    prefix.prepare(fs,id,scan.start,mode(v),v.x,v.work.y,answer(v));
+    assert(scan.entry(id));
+    scan.finish(fs,id,0,first.start);
     first.board(second,fs,id,child,245,mode(v),v.x,v.work.y,0,slot);
     gen_div::division_trial_slots(mode(v),v.x,v.work.y,0,initial_board(v),slot);
 }
