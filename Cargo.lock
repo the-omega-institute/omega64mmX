@@ -5,12 +5,12 @@ version = 4
 [[package]]
 name = "omega64lang-core"
 version = "0.1.0"
-source = "git+https://github.com/the-omega-institute/omega64lang.git?rev=07646698e2982ca8a66c4fd75dae303e609a1493#07646698e2982ca8a66c4fd75dae303e609a1493"
+source = "git+https://github.com/the-omega-institute/omega64lang.git?rev=2f63c5f65e55843397d4a33daa98083805a178f5#2f63c5f65e55843397d4a33daa98083805a178f5"
 
 [[package]]
 name = "omega64mm0-core"
 version = "0.2.0"
-source = "git+https://github.com/the-omega-institute/omega64mm0.git?rev=78129ed9bc8c8029f5f4c2f524980faa7dfed321#78129ed9bc8c8029f5f4c2f524980faa7dfed321"
+source = "git+https://github.com/the-omega-institute/omega64mm0.git?rev=9a622530dfa72925c33cf85f642e6ecc383669b3#9a622530dfa72925c33cf85f642e6ecc383669b3"
 
 [[package]]
 name = "omega64mmx-cli"
