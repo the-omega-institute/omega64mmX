@@ -1922,6 +1922,64 @@ proof fn digits_law(n:u64)
     }
 }
 
+spec fn name_bytes(s:Seq<u8>)->bool {
+    forall |i:int| 0<=i<s.len() ==> 97<=#[trigger] s[i]<=122 || 48<=s[i]<=57
+}
+
+proof fn join_name(a:Seq<u8>,b:Seq<u8>)
+    requires name_bytes(a),name_bytes(b),
+    ensures name_bytes(a+b),
+{
+    assert forall |i:int| 0<=i<(a+b).len() implies
+        97<=#[trigger] (a+b)[i]<=122 || 48<=(a+b)[i]<=57 by {
+        if i<a.len() {assert((a+b)[i]==a[i]);}
+        else {assert((a+b)[i]==b[i-a.len()]);}
+    }
+}
+
+// Names are derived from the original operands, including their reference
+// flags, before reading either of the two declarations.
+pub proof fn identity_spelling(row:u64,op:GraphOp,x:Operand,y:Operand,z:Operand)
+    requires row<4096,
+    ensures 6<=identity(row,op,x,y,z).len()<=78,identity(row,op,x,y,z)[0]==114,
+        forall |i:int| 0<=i<identity(row,op,x,y,z).len() ==>
+            97<=#[trigger] identity(row,op,x,y,z)[i]<=122 || 48<=identity(row,op,x,y,z)[i]<=57,
+{
+    identity_bound(row,op,x,y,z);
+    digits_law(row);
+    digits_law(ordinal(x));
+    digits_law(ordinal(y));
+    digits_law(ordinal(z));
+    let a=digits(ordinal(x));
+    let b=digits(ordinal(y));
+    let c=digits(ordinal(z));
+    let zs=seq![122u8]+c;
+    let ys=seq![121u8]+(b+zs);
+    join_name(seq![122u8],c);
+    join_name(b,zs);
+    join_name(seq![121u8],b+zs);
+    join_name(a,ys);
+    let k=opcode(op);
+    assert forall |i:int| 0<=i<k.len() implies 48<=#[trigger] k[i]<=57 by {
+        if i==0 {} else {assert(i==1);}
+    }
+    let pre=seq![111u8,112u8];
+    let f=seq![114u8,101u8,102u8,(48+mask(x,y,z)) as u8,120u8];
+    assert(mask(x,y,z)<=7);
+    assert forall |i:int| 0<=i<f.len() implies 97<=#[trigger] f[i]<=122 || 48<=f[i]<=57 by {
+        if i==0 {} else if i==1 {} else if i==2 {} else if i==3 {}
+    }
+    join_name(pre,k);
+    join_name(pre+k,f);
+    join_name(pre+k+f,values(x,y,z));
+    join_name(digits(row),operation(op,x,y,z));
+    let start=seq![114u8,111u8,119u8];
+    assert forall |i:int| 0<=i<start.len() implies 97<=#[trigger] start[i]<=122 by {
+        if i==0 {} else if i==1 {}
+    }
+    join_name(start,digits(row)+operation(op,x,y,z));
+}
+
 proof fn unique_digits(a:u64,b:u64)
     requires digits(a)==digits(b),
     ensures a==b,

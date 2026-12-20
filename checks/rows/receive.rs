@@ -44,6 +44,295 @@ proof fn same_stem(r:Row,p:Seq<u64>,a:Seq<u8>,s:Row,q:Seq<u64>,b:Seq<u8>,tail:Se
     unique_identity(p.len() as u64,q.len() as u64,r.original,s.original,r.x,r.y,r.z,s.x,s.y,s.z);
 }
 
+// Derive the disjoint labels needed by the kernel before assuming a
+// canonical target or an accepted binary proof.
+proof fn distinct_labels(src:Seq<u8>,t:Expected,p:Seq<u64>,rs:Seq<Row>)
+    requires parsed(src,src.len() as int,p,rs),t.labels@.len()==2*rs.len(),
+        forall |i:int| 0<=i<rs.len() ==> named(t,i,#[trigger] rs[i]),
+    ensures omega64mm0_core::text::unique_names(t.labels@),
+{
+    let labels=t.labels@;
+    let w=seq![95u8,119u8,105u8,116u8,110u8,101u8,115u8,115u8];
+    let s=seq![95u8,115u8,111u8,117u8,110u8,100u8];
+    assert forall |i:int,j:int| 0<=i<j<labels.len() implies
+        #[trigger] labels[i].0@!=#[trigger] labels[j].0@ by {
+        let a=rs[i/2];
+        let b=rs[j/2];
+        assert(named(t,i/2,a) && named(t,j/2,b));
+        let x=if i%2==0 {w} else {s};
+        let y=if j%2==0 {w} else {s};
+        assert(labels[i].0@==a.name@+x && labels[j].0@==b.name@+y);
+        if labels[i].0@==labels[j].0@ {
+            if i%2!=j%2 {
+                assert((a.name@+x).last()==x.last());
+                assert((b.name@+y).last()==y.last());
+                assert(w.last()!=s.last());
+            } else {
+                parsed_row(src,src.len() as int,p,rs,i/2);
+                parsed_row(src,src.len() as int,p,rs,j/2);
+                let l=choose |l:Seq<u8>| #[trigger] denotes(l,p.take(i/2),a);
+                let r=choose |r:Seq<u8>| #[trigger] denotes(r,p.take(j/2),b);
+                same_stem(a,p.take(i/2),l,b,p.take(j/2),r,x);
+                assert(i/2==j/2);
+            }
+        }
+    }
+}
+
+// These inputs exclude the claimed answer. Resolve references against
+// earlier results and use the original operand tags in the declaration.
+pub open spec fn row_inputs(r:Row,prior:Seq<u64>)->bool {
+    &&& prior.len()<4096
+    &&& omega64mmx_core::arithmetic_question::graph_value(r.original,r.x,r.y,r.z,prior)
+        ==Some((r.op,r.left,r.right,r.third))
+    &&& r.name@==omega64mmx_core::arithmetic_question::identity(prior.len() as u64,r.original,r.x,r.y,r.z)
+}
+
+#[cfg(verus_keep_ghost)]
+pub fn prepare_row(t:Expected,r:&Row,Ghost(d):Ghost<Seq<Definition>>,
+    Ghost(prior):Ghost<Seq<u64>>)->(bytes:kernel::RowBytes)
+    requires canonical_text(t),t.bodies@.len()==126,kernel::fixed_library(t,d),row_inputs(*r,prior),
+    ensures kernel::template_bytes(t,r.name@,bytes),omega64mm0_core::text::row_stem(r.name@),
+        t.rows@.len()>0,
+{
+    proof {
+        omega64mm0_core::text::fixed_theorems(t);
+        omega64mmx_core::arithmetic_question::identity_spelling(prior.len() as u64,
+            r.original,r.x,r.y,r.z);
+    }
+    kernel::row_reference(t,r.name.as_slice(),Ghost(d))
+}
+
+#[cfg(verus_keep_ghost)]
+pub fn construct_logic(t:Expected,p:&Vec<usize>,r:&Row,
+    Ghost(d):Ghost<Seq<Definition>>,Ghost(prior):Ghost<Seq<u64>>)->(src:Vec<u8>)
+    requires canonical_text(t),t.bodies@.len()==126,kernel::fixed_library(t,d),
+        reference::established(GENESIS@),omega64mm0_core::text::short_names(t),
+        kernel::projections(d,p@),row_inputs(*r,prior),target::logic_domain(r.original),
+    ensures ({
+        let tag=target::logic_tag(r.original);
+        let (h,a,b)=kernel::logic_inputs(tag,r.left,r.right);
+        let refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+        let answer=kernel::logic_value(h,a,b);
+        let w=standard::ordinary::routed_word(r.original,r.left,r.right,answer);
+        &&& operand_value(r.x,prior)==Some(r.left) && operand_value(r.y,prior)==Some(r.right)
+        &&& r.z==Operand::Literal(0) && r.third==0
+        &&& kernel::logic_slots(tag,refs,r.left,r.right,0)
+        &&& (h,a,b)==(w.base,w.x,w.y)
+        &&& kernel::logic_pack(d,h,a,b,0)==answer
+        &&& answer==omega64mmx_core::arithmetic_question::computed(r.original,r.op,r.left,r.right,r.third)
+        &&& kernel::sized_pair(src@)
+        &&& exists |u:Expected,v:Expected| #[trigger] kernel::row_template(t,u,d,r.name@)
+            && #[trigger] kernel::constructed(u,v,d,src@) && named(v,0,*r)
+            && target::paired(v,*r,prior.len() as int)
+            && kernel::logic_pair(v,0,h,a,b,answer)
+            && (simple_logic(r.original) ==> kernel::logic_row(v,0,tag,refs,r.left,r.right,0,answer))
+    }),
+{
+    let bytes=prepare_row(t,r,Ghost(d),Ghost(prior));
+    let labels=[omega64mm0_core::reader::Cursor(bytes.witness.as_slice()),
+        omega64mm0_core::reader::Cursor(bytes.sound.as_slice())];
+    let rows=[t.rows[0],t.rows[0]];
+    let u=kernel::open_row(t,&bytes,&labels,&rows,Ghost(d),Ghost(r.name@));
+    let op=target::tag_for(&r.original);
+    let ghost refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+    proof {
+        target::logic_route(u,d,*r,prior);
+        assert(named(u,0,*r));
+    }
+    let src=kernel::logic_source(u,p,op,r.left,r.right,Ghost(d),Ghost(refs),Ghost(0u64));
+    proof {
+        let (h,a,b)=kernel::logic_inputs(op,r.left,r.right);
+        let answer=kernel::logic_value(h,a,b);
+        let v=choose |v:Expected| #[trigger] kernel::constructed(u,v,d,src@) && (
+            if kernel::boards::supported(op) {kernel::boards::pair(v,0,op,refs,r.left,r.right,0,answer)}
+            else if op==21 || 25<=op<=27 {kernel::logic_row(v,0,op,refs,r.left,r.right,0,answer)}
+            else {kernel::boards::address_pair(v,0,op,refs,r.left,r.right,0,answer)});
+        assert(named(v,0,*r));
+        assert(kernel::logic_pair(v,0,h,a,b,answer));
+        target::column_bytes(v,*r,prior);
+    }
+    src
+}
+
+pub open spec fn additive_tag(op:GraphOp)->u64 {
+    match op {GraphOp::Plus=>22u64,GraphOp::Minus=>24u64,_=>32u64}
+}
+
+#[cfg(verus_keep_ghost)]
+pub fn construct_additive(t:Expected,p:&Vec<usize>,r:&Row,
+    Ghost(d):Ghost<Seq<Definition>>,Ghost(prior):Ghost<Seq<u64>>)->(src:Vec<u8>)
+    requires canonical_text(t),t.bodies@.len()==126,kernel::fixed_library(t,d),
+        reference::established(GENESIS@),omega64mm0_core::text::short_names(t),
+        kernel::projections(d,p@),row_inputs(*r,prior),standard::ordinary::additive(r.original),
+    ensures ({
+        let tag=additive_tag(r.original);
+        let x=if tag==32 {r.right} else {r.left};
+        let y=if tag==32 {0u64} else {r.right};
+        let refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+        let w=kernel::canonical(r.left,r.right,tag!=22);
+        &&& operand_value(r.x,prior)==Some(x) && operand_value(r.y,prior)==Some(y)
+        &&& r.z==Operand::Literal(0) && r.third==0
+        &&& (tag==32 ==> r.left==0 && r.y==Operand::Literal(0))
+        &&& kernel::result(w) && w==standard::ordinary::additive_word(*r)
+        &&& w.value==omega64mmx_core::arithmetic_question::computed(r.original,r.op,r.left,r.right,r.third)
+        &&& kernel::sized_pair(src@)
+        &&& exists |u:Expected,v:Expected| #[trigger] kernel::row_template(t,u,d,r.name@)
+            && #[trigger] kernel::constructed(u,v,d,src@) && named(v,0,*r)
+            && target::paired(v,*r,prior.len() as int)
+            && kernel::arithmetic_pair(v,0,tag,refs,x,y,0,w,w.value)
+    }),
+{
+    let bytes=prepare_row(t,r,Ghost(d),Ghost(prior));
+    let labels=[omega64mm0_core::reader::Cursor(bytes.witness.as_slice()),
+        omega64mm0_core::reader::Cursor(bytes.sound.as_slice())];
+    let rows=[t.rows[0],t.rows[0]];
+    let u=kernel::open_row(t,&bytes,&labels,&rows,Ghost(d),Ghost(r.name@));
+    let op=match r.original {
+        GraphOp::Plus=>22u64,GraphOp::Minus=>24u64,_=>32u64,
+    };
+    // Negation has one source operand but is proved as subtraction from zero.
+    let x=if op==32 {r.right} else {r.left};
+    let y=if op==32 {0u64} else {r.right};
+    let ghost refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+    proof {
+        assert(r.z==Operand::Literal(0) && refs<4);
+        assert(op==32 ==> r.left==0 && r.y==Operand::Literal(0) && refs<2);
+        assert(kernel::direct_slots(op,refs,y,0));
+        assert(named(u,0,*r));
+    }
+    let src=kernel::arithmetic_source(u,p,op,x,y,Ghost(d),Ghost(refs),Ghost(0u64));
+    proof {
+        let w=kernel::canonical(r.left,r.right,op!=22);
+        assert(kernel::result(w));
+        let v=choose |v:Expected| #[trigger] kernel::constructed(u,v,d,src@)
+            && kernel::arithmetic_pair(v,0,op,refs,x,y,0,w,w.value);
+        assert(named(v,0,*r));
+        target::column_bytes(v,*r,prior);
+    }
+    src
+}
+
+#[cfg(verus_keep_ghost)]
+pub fn construct_table(t:Expected,p:&Vec<usize>,r:&Row,
+    ids:&[usize;64],used:&[bool;20],Ghost(req):Ghost<dv::Request>,Ghost(s):Ghost<Seq<int>>,
+    Ghost(d):Ghost<Seq<Definition>>,Ghost(prior):Ghost<Seq<u64>>)->(src:Vec<u8>)
+    requires canonical_text(t),t.bodies@.len()==126,kernel::fixed_library(t,d),
+        reference::established(GENESIS@),omega64mm0_core::text::short_names(t),
+        kernel::projections(d,p@),row_inputs(*r,prior),target::tabulated(r.original),
+        target::choices(d,*r,req,s,*ids,*used),
+    ensures kernel::sized_pair(src@),
+        target::path(r.original,r.op,r.left,r.right,r.third),
+        exists |u:Expected,v:Expected| #[trigger] kernel::row_template(t,u,d,r.name@)
+            && #[trigger] kernel::constructed(u,v,d,src@) && named(v,0,*r)
+            && target::paired(v,*r,prior.len() as int),
+{
+    let bytes=prepare_row(t,r,Ghost(d),Ghost(prior));
+    let labels=[omega64mm0_core::reader::Cursor(bytes.witness.as_slice()),
+        omega64mm0_core::reader::Cursor(bytes.sound.as_slice())];
+    let rows=[t.rows[0],t.rows[0]];
+    let u=kernel::open_row(t,&bytes,&labels,&rows,Ghost(d),Ghost(r.name@));
+    proof {target::resolve(r.original,r.x,r.y,r.z,prior,r.op,r.left,r.right,r.third);}
+    let src=dv::table_source(u,p,ids,used,Ghost(d),Ghost(req),Ghost(s));
+    proof {
+        let v=choose |v:Expected| #[trigger] kernel::constructed(u,v,d,src@)
+            && dv::construct::row_matches(v,0,req,s);
+        assert(named(v,0,*r));
+        assert(target::paired(v,*r,prior.len() as int));
+    }
+    src
+}
+
+#[cfg(verus_keep_ghost)]
+pub fn construct_product(t:Expected,p:&Vec<usize>,r:&Row,
+    ids:&[usize;64],used:&[bool;16],Ghost(d):Ghost<Seq<Definition>>,Ghost(prior):Ghost<Seq<u64>>)->(src:Vec<u8>)
+    requires canonical_text(t),t.bodies@.len()==126,kernel::fixed_library(t,d),
+        reference::established(GENESIS@),omega64mm0_core::text::short_names(t),
+        kernel::projections(d,p@),row_inputs(*r,prior),r.original==GraphOp::Times,
+        kernel::inline_product::routed(kernel::inline_product::replay(d,r.left,r.right),*ids,*used),
+    ensures kernel::sized_pair(src@),
+        target::path(r.original,r.op,r.left,r.right,r.third),
+        exists |u:Expected,v:Expected| #[trigger] kernel::row_template(t,u,d,r.name@)
+            && #[trigger] kernel::constructed(u,v,d,src@) && named(v,0,*r)
+            && target::paired(v,*r,prior.len() as int),
+{
+    let bytes=prepare_row(t,r,Ghost(d),Ghost(prior));
+    let labels=[omega64mm0_core::reader::Cursor(bytes.witness.as_slice()),
+        omega64mm0_core::reader::Cursor(bytes.sound.as_slice())];
+    let rows=[t.rows[0],t.rows[0]];
+    let u=kernel::open_row(t,&bytes,&labels,&rows,Ghost(d),Ghost(r.name@));
+    proof {kernel::inline_product::construct_path(r.left,r.right);}
+    let ghost refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+    let src=kernel::inline_product::product_source(u,p,ids,used,Ghost(d),Ghost(refs),
+        Ghost(r.left),Ghost(r.right),Ghost(r.third));
+    proof {
+        let w=kernel::inline_product::replay(d,r.left,r.right);
+        let v=choose |v:Expected| #[trigger] kernel::constructed(u,v,d,src@)
+            && kernel::inline_product::bodies(v,0,r.left,r.right)
+            && kernel::inline_product::pair(v,0,kernel::inline_product::replay_table(d,w),w,w.value);
+        assert(named(v,0,*r));
+        assert(target::paired(v,*r,prior.len() as int));
+    }
+    src
+}
+
+// The original names belong to the reference passed to each constructor.
+// The assembled view copies the resulting statements, in order.
+pub open spec fn copied(u:Expected,i:int,original:Expected,part:Expected,
+    d:Seq<Definition>,b:Seq<u8>,r:Row)->bool {
+    &&& named(original,0,r)
+    &&& omega64mm0_core::pairing(original.labels@)==Some(None)
+    &&& kernel::constructed(original,part,d,b)
+    &&& (kernel::sized_reference(original) ==> kernel::sized_pair(b))
+    &&& u.rows@[2*i].0@==part.rows@[0].0@ && u.rows@[2*i+1].0@==part.rows@[1].0@
+    &&& u.labels@[2*i].0@==part.labels@[0].0@ && u.labels@[2*i+1].0@==part.labels@[1].0@
+}
+
+proof fn copied_row(src:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,u:Expected,i:int,
+    original:Expected,part:Expected,d:Seq<Definition>,b:Seq<u8>)
+    requires parsed(src,src.len() as int,p,rs),0<=i<rs.len(),
+        u.rows@.len()==u.labels@.len()==2*rs.len(),reference::established(GENESIS@),
+        d.len()==126,copied(u,i,original,part,d,b,rs[i]),
+    ensures named(u,i,rs[i]),omega64mm0_core::text::at_pair(u,part,i),
+        kernel::fixed_library(part,d),omega64mm0_core::pairing(part.labels@)==Some(None),
+        part.source.0@==b,kernel::sized_pair(b),
+{
+    parsed_row(src,src.len() as int,p,rs,i);
+    let r=rs[i];
+    let line=choose |line:Seq<u8>| #[trigger] denotes(line,p.take(i),r);
+    omega64mmx_core::arithmetic_question::identity_bound(i as u64,r.original,r.x,r.y,r.z);
+    assert(r.name@.len()<=78);
+    assert(kernel::sized_reference(original));
+    assert(part.bodies@.len()==d.len());
+}
+
+pub proof fn assemble_rows(src:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,t:Expected,u:Expected,
+    d:Seq<Definition>,original:Seq<Expected>,parts:Seq<Expected>,rows:Seq<Seq<u8>>)
+    requires parsed(src,src.len() as int,p,rs),0<rs.len()==parts.len()==rows.len(),
+        reference::established(GENESIS@),original.len()==parts.len(),
+        canonical_text(t),kernel::fixed_library(t,d),t.bodies@.len()==126,
+        u.names@==t.names@,u.bodies@==t.bodies@,u.hyp.0@==t.hyp.0@,
+        u.rows@.len()==u.labels@.len()==2*rs.len(),u.source.0@==kernel::join_rows(rows),
+        forall |i:int| 0<=i<rs.len() ==> copied(u,i,original[i],#[trigger] parts[i],d,rows[i],rs[i]),
+    ensures canonical_text(u),kernel::fixed_library(u,d),file::expanded(u),
+        omega64mm0_core::pairing(u.labels@)==Some(None),u.source.0@.len()<=16777216,
+        u.source.0@==GENESIS@+omega64mm0_core::text::theorems(u,0),
+        forall |i:int| 0<=i<rs.len() ==> named(u,i,#[trigger] rs[i]),
+{
+    assert(d.len()==t.bodies@.len());
+    assert forall |i:int| 0<=i<parts.len() implies
+        omega64mm0_core::text::at_pair(u,#[trigger] parts[i],i) && named(u,i,rs[i])
+        && kernel::fixed_library(parts[i],d) && omega64mm0_core::pairing(parts[i].labels@)==Some(None)
+        && parts[i].source.0@==rows[i] && kernel::sized_pair(rows[i]) by {
+        copied_row(src,p,rs,u,i,original[i],parts[i],d,rows[i]);
+    }
+    assert forall |i:int| 0<=i<rs.len() implies named(u,i,#[trigger] rs[i]) by {
+        assert(omega64mm0_core::text::at_pair(u,parts[i],i));
+    }
+    distinct_labels(src,u,p,rs);
+    kernel::assemble(t,u,d,parts,rows);
+}
+
 pub proof fn no_rewire(t:Expected,u:Expected,i:int,r:Row,p:Seq<u64>,a:Seq<u8>,
     s:Row,q:Seq<u64>,b:Seq<u8>)
     requires canonical_text(t),canonical_text(u),t.source.0@==u.source.0@,
@@ -621,6 +910,140 @@ pub open spec fn archive_cost(t:Expected,mmb:Seq<u8>)->bool {
     &&& standard::billed(t,mmb)
 }
 
+pub open spec fn simple_logic(op:GraphOp)->bool {
+    matches!(op,GraphOp::Meet|GraphOp::And|GraphOp::Or|GraphOp::Xor)
+}
+
+pub open spec fn checked_logic_row(t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,i:int)->bool {
+    let r=rs[i];
+    let op=match r.original {
+        GraphOp::Meet=>21u64,GraphOp::And=>25u64,GraphOp::Or=>26u64,_=>27u64,
+    };
+    let refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+    &&& named(t,i,r)
+    &&& operand_value(r.x,p.take(i))==Some(r.left)
+    &&& operand_value(r.y,p.take(i))==Some(r.right)
+    &&& r.z==Operand::Literal(0)
+    &&& kernel::logic_row(t,i,op,refs,r.left,r.right,0,p[i])
+    &&& p[i]==dv::checked_output(t.source.0@,m,t.rows.len(),i)
+    &&& p[i]==if op==26 {r.left|r.right} else if op==27 {r.left^r.right} else {r.left&r.right}
+}
+
+proof fn read_logic(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>)
+    requires represents(src,t,p,rs),reference::established(GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),reference::verified_prefix(t,m),
+    ensures forall |i:int| 0<=i<rs.len() && simple_logic(rs[i].original)
+        ==> #[trigger] checked_logic_row(t,m,p,rs,i),
+{
+    assert forall |i:int| 0<=i<rs.len() && simple_logic(rs[i].original)
+        implies #[trigger] checked_logic_row(t,m,p,rs,i) by {
+        let r=rs[i];
+        let op=match r.original {
+            GraphOp::Meet=>21u64,GraphOp::And=>25u64,GraphOp::Or=>26u64,_=>27u64,
+        };
+        let refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+        let d=kernel::direct_logic(t,m,i,op,refs,r.left,r.right,0);
+        routed_row(src,t,m,d,p,rs,i);
+        assert(refs<4);
+        assert(kernel::logic_row(t,i,op,refs,r.left,r.right,0,p[i]));
+    }
+}
+
+proof fn read_columns(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),reference::established(GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),reference::verified_prefix(t,m),
+        0<=i<rs.len(),standard::ordinary::direct(rs[i].original),
+    ensures p[i]==dv::checked_output(t.source.0@,m,t.rows.len(),i),
+{
+    assert(proved(t,p,rs,i));
+    let r=rs[i];
+    let d=choose |d:Seq<Definition>| #[trigger] kernel::fixed_library(t,d);
+    match r.original {
+        GraphOp::Pinch|GraphOp::Coherence|GraphOp::Transpose=>{
+            matrix_row(src,t,m,d,p,rs,i);
+            kernel::logic_from_checked(t.source.0@,m,t.rows.len(),t,2*i,
+                standard::ordinary::matrix_word(r.original,r.left,r.result));
+        }
+        GraphOp::Shl|GraphOp::Shr|GraphOp::No11|GraphOp::Plane|GraphOp::Meet|GraphOp::And|
+        GraphOp::Or|GraphOp::Xor|GraphOp::Cell|GraphOp::Zoom|GraphOp::Shadow|GraphOp::Conj=>{
+            routed_row(src,t,m,d,p,rs,i);
+            kernel::logic_from_checked(t.source.0@,m,t.rows.len(),t,2*i,
+                standard::ordinary::routed_word(r.original,r.left,r.right,r.result));
+        }
+        GraphOp::Plus|GraphOp::Minus|GraphOp::Neg=>{
+            additive_from_source(src,t,m,d,p,rs,i);
+            parsed_row(src,src.len() as int,p,rs,i);
+            let line=choose |line:Seq<u8>| #[trigger] denotes(line,p.take(i),r);
+            standard::ordinary::read_additive(t,m,i,r,p.take(i));
+        }
+        _=>{assert(false);}
+    }
+}
+
+proof fn read_table(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>,i:int)
+    requires represents(src,t,p,rs),reference::established(GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),reference::verified_prefix(t,m),
+        0<=i<rs.len(),!standard::ordinary::direct(rs[i].original),
+    ensures p[i]==dv::checked_output(t.source.0@,m,t.rows.len(),i),
+{
+    assert(proved(t,p,rs,i));
+    let r=rs[i];
+    match r.original {
+        GraphOp::Crt=>{
+            let b=choose |b:crt::Input| #[trigger] crt::ok_row(t,i,r,p.take(i),&b);
+            dv::from_crt(t.source.0@,m,t.rows.len(),t,i,
+                crt::slots(&b),crt::path(&b),r.left,r.right,r.third,r.result);
+        }
+        GraphOp::Dot|GraphOp::Spin|GraphOp::Mulq=>{
+            let b=choose |b:hj::Input| #[trigger] hj::ok_row(t,i,r,p.take(i),&b);
+            dv::hamilton::from_pair(t.source.0@,m,t.rows.len(),t,i,
+                hj::slots(&b),hj::path(&b,r.left,r.right,r.third),r.result);
+        }
+        GraphOp::Step|GraphOp::Hit=>{
+            let b=choose |b:lanejoin::Input| #[trigger] lanejoin::ok_row(t,i,r,p.take(i),&b);
+            dv::lanes::from_pair(t.source.0@,m,t.rows.len(),t,i,
+                lanejoin::slots(&b),lanejoin::path(&b,r.left,r.right,r.third),r.result);
+        }
+        GraphOp::Tick=>{
+            let b=choose |b:clock::Input| #[trigger] clock::ok_row(t,i,r,p.take(i),&b);
+            dv::from_clock(t.source.0@,m,t.rows.len(),t,i,
+                clock::slots(&b),clock::path(&b,r.left,r.right),r.result);
+        }
+        GraphOp::Div|GraphOp::Mod|GraphOp::Quot|GraphOp::Rem=>{
+            let b=choose |b:div::Input| #[trigger] div::ok_row(t,i,r,p.take(i),&b);
+            dv::from_pair(t.source.0@,m,t.rows.len(),t,i,
+                div::slots(&b),div::path(&b,r.left,r.right),r.result);
+        }
+        GraphOp::Count|GraphOp::Shell|GraphOp::Eyes=>{
+            let b=choose |b:hj::Input| #[trigger] tally::ok_row(t,i,r,p.take(i),&b);
+            dv::counts::from_pair(t.source.0@,m,t.rows.len(),t,i,
+                hj::slots(&b),tally::path(&b,r.left),r.result);
+        }
+        GraphOp::Times=>{
+            let b=choose |b:prod::Input| #[trigger] prod::ok_row(t,i,r,p.take(i),&b);
+            kernel::inline_product::from_pair(t.source.0@,m,t.rows.len(),t,i,
+                prod::slots(&b),prod::path(&b,r.left,r.right),r.result);
+        }
+        _=>{assert(false);}
+    }
+}
+
+proof fn read_rows(src:Seq<u8>,t:Expected,m:Seq<u8>,p:Seq<u64>,rs:Seq<Row>)
+    requires represents(src,t,p,rs),reference::established(GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),reference::verified_prefix(t,m),
+    ensures forall |i:int| 0<=i<rs.len()
+        ==> p[i]== #[trigger] dv::checked_output(t.source.0@,m,t.rows.len(),i),
+{
+    assert forall |i:int| 0<=i<rs.len()
+        implies p[i]== #[trigger] dv::checked_output(t.source.0@,m,t.rows.len(),i) by {
+        if standard::ordinary::direct(rs[i].original) {
+            read_columns(src,t,m,p,rs,i);
+        } else {
+            read_table(src,t,m,p,rs,i);
+        }
+    }
+}
+
 pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),Rejection>)
     ensures
         matches!(out,Err(Rejection::Source)) <==> !admissible(source.spec_bytes()),
@@ -639,6 +1062,10 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
         (exists |p:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(source.spec_bytes(),source.spec_bytes().len() as int,p,rs)
         && represents(source.spec_bytes(),t,p,rs) && rs.len()==(t.rows.len()/2) && claims::boards(rs)
         && expanded_file(t,p,rs)
+        && (forall |i:int| 0<=i<rs.len()
+            ==> p[i]== #[trigger] dv::checked_output(t.source.0@,mmb@,t.rows.len(),i))
+        && (forall |i:int| 0<=i<rs.len() && simple_logic(rs[i].original)
+            ==> #[trigger] checked_logic_row(t,mmb@,p,rs,i))
         && (forall |k:int,j:int,w:u64| w<64 ==> #[trigger] claims::conclusions(rs,k,j,w))
         && (forall |extended:bool,w:u64| w<64 && claims::selected_source(source.spec_bytes(),extended)
             ==> #[trigger] claims::book_words(rs,extended,w))
@@ -750,6 +1177,8 @@ pub fn consume(source:&str,t:Expected,mmb:&[u8],program:&[u8])->(out:Result<(),R
     proof {
         label_budget(src@,t,p,rs@,rs@.len());
         expand_file(src@,t,mmb@,p,rs@);
+        read_logic(src@,t,mmb@,p,rs@);
+        read_rows(src@,t,mmb@,p,rs@);
         target::bind(src@,t,rs@,p);
     }
     match standard::render_rows(src,&rs,Some((program,PREFIX))) {

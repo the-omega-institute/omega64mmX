@@ -10,7 +10,7 @@ source = "git+https://github.com/the-omega-institute/omega64lang.git?rev=801a714
 [[package]]
 name = "omega64mm0-core"
 version = "0.2.0"
-source = "git+https://github.com/the-omega-institute/omega64mm0.git?rev=4b3d8cbf27ee1ec82c55433d8b3f01a5ff699113#4b3d8cbf27ee1ec82c55433d8b3f01a5ff699113"
+source = "git+https://github.com/the-omega-institute/omega64mm0.git?rev=f23a7a87d2205ca306f764ecfa0ece7f45d2fd38#f23a7a87d2205ca306f764ecfa0ece7f45d2fd38"
 
 [[package]]
 name = "omega64mmx-cli"

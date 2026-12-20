@@ -523,6 +523,174 @@ pub proof fn derive_additive(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,r:Row,
     assert(file::conclusion(t,d,2*i));
 }
 
+proof fn sum_label(t:Expected,c:Column,op:Operation,k:int)
+    requires !logical(op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        k==4*(c.left as int)+2*(c.right as int)+(c.incoming as int),
+    ensures t.names@[89+k].0@==family(op,true)+cell_digits(c,op),
+{
+    reference::selected_sum(t,k);
+    assert(k/4==c.left as int && (k/2)%2==c.right as int && k%2==c.incoming as int);
+    assert(ext_equal(reference::sum_name(k),family(op,true)+cell_digits(c,op)));
+}
+
+proof fn sum_args(t:Expected,c:Column,op:Operation,id:int,tail:Seq<u8>)
+    requires !logical(op),text::canonical_text(t),t.names@[id].0@==family(op,true)+cell_digits(c,op),
+    ensures seq![32u8]+kernel::call_text(t,id,kernel::logic_args(t,c.result as int,tail))
+        ==cell(c,op,true)+(seq![32u8]+tail),
+{
+    let p=c.result as int;
+    let head=seq![40u8,32u8]+t.names@[id].0@;
+    let args=slot(!c.result)+slot(c.result);
+    statement_tokens();
+    text::primitive_names(t);
+    assert(ext_equal(seq![32u8]+kernel::logic_args(t,p,tail),args+(seq![32u8,41u8,32u8]+tail)));
+    assert(ext_equal(cell(c,op,true),seq![32u8]+head+args+seq![32u8,41u8]));
+    let bits=kernel::call_text(t,id,kernel::logic_args(t,p,tail));
+    assert(ext_equal(bits,head+(seq![32u8]+kernel::logic_args(t,p,tail))));
+    assert(ext_equal(seq![32u8]+bits,cell(c,op,true)+(seq![32u8]+tail)));
+}
+
+// Reconstruct the witness from the same 64 columns as the sound row.
+proof fn sum_cell(t:Expected,cs:Seq<Column>,q:Question,i:int)
+    requires !logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<64,cs.len()==64,aligned(cs,q,i),
+    ensures ({
+        let v=kernel::division::sum_witness(word(cs,q.left,q.right,q.result,q.op));
+        seq![32u8]+kernel::division::bits(t,v,q.result,i)
+          ==cell(cs[i],q.op,true)+(seq![32u8]+kernel::division::bits(t,v,q.result,i+1))
+    }),
+{
+    let c=cs[i];
+    let r=word(cs,q.left,q.right,q.result,q.op);
+    let v=kernel::division::sum_witness(r);
+    let k=kernel::inputs(r,i);
+    sum_label(t,c,q.op,k);
+    shift_high(q.result,i as usize);
+    let tail=kernel::division::bits(t,v,q.result,i+1);
+    sum_args(t,c,q.op,89+k,tail);
+    assert(kernel::division::bits(t,v,q.result,i)==kernel::call_text(t,89+k,kernel::logic_args(t,c.result as int,tail)));
+}
+
+proof fn sum_board(t:Expected,cs:Seq<Column>,q:Question,i:int)
+    requires !logical(q.op),reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        0<=i<=64,cs.len()==64,forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j),
+    ensures ({
+        let v=kernel::division::sum_witness(word(cs,q.left,q.right,q.result,q.op));
+        board(cs,q.op,true,i)+(seq![32u8]+kernel::division::bits(t,v,q.result,i))
+            ==board(cs,q.op,true,64)+seq![32u8,41u8]
+    }),
+    decreases 64-i,
+{
+    let v=kernel::division::sum_witness(word(cs,q.left,q.right,q.result,q.op));
+    if i==64 {
+        assert(kernel::division::bits(t,v,q.result,i)==seq![41u8]);
+        assert(ext_equal(seq![32u8]+seq![41u8],seq![32u8,41u8]));
+    } else {
+        sum_cell(t,cs,q,i);
+        sum_board(t,cs,q,i+1);
+        assert(ext_equal(board(cs,q.op,true,i)+(seq![32u8]+kernel::division::bits(t,v,q.result,i)),
+            board(cs,q.op,true,i+1)+(seq![32u8]+kernel::division::bits(t,v,q.result,i+1))));
+    }
+}
+
+// Recover the exact two bodies from the kernel's 64 cells without
+// assuming that the receiver has already accepted the target.
+proof fn spelled(t:Expected,cs:Seq<Column>,q:Question,wit:bool)
+    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        cs.len()==64,forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j),
+    ensures ({
+        let w=word(cs,q.left,q.right,q.result,q.op);
+        let s=if logical(q.op) {kernel::logic_cells(t,logic_word(q),0)}
+            else if wit {kernel::division::bits(t,kernel::division::sum_witness(w),q.result,0)}
+            else {kernel::cells_text(t,w,0)};
+        kernel::call_text(t,2,s)==seq![40u8,32u8]+formula(cs,q.op,wit)+seq![32u8,41u8]
+    }),
+{
+    text::primitive_names(t);
+    let w=word(cs,q.left,q.right,q.result,q.op);
+    let s=if logical(q.op) {kernel::logic_cells(t,logic_word(q),0)}
+        else if wit {kernel::division::bits(t,kernel::division::sum_witness(w),q.result,0)}
+        else {kernel::cells_text(t,w,0)};
+    if logical(q.op) {logic_board(t,cs,q,0,wit);}
+    else if wit {sum_board(t,cs,q,0);}
+    else {whole_board(t,cs,q,0);}
+    let cells=seq![32u8]+s;
+    assert(board(cs,q.op,wit,0)==Seq::<u8>::empty());
+    assert(ext_equal(board(cs,q.op,wit,0)+cells,cells));
+    assert(ext_equal(kernel::call_text(t,2,s),seq![40u8,32u8]+board_name()+cells));
+    assert(ext_equal(kernel::call_text(t,2,s),seq![40u8,32u8]+formula(cs,q.op,wit)+seq![32u8,41u8]));
+}
+
+pub proof fn from_columns(t:Expected,op:GraphOp,x:u64,y:u64,q:Question)
+    requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
+        direct(op),t.rows@.len()==2,(q.op,q.left,q.right)==route(op,x,y),
+        q.result==answer(q.op,q.left,q.right),
+        forall |j:int| 0<=j<64 ==> #[trigger] connected(chain(q.op,q.left,q.right),q.left,q.right,q.result,q.op,j),
+        if logical(q.op) {
+            kernel::logic_request(t,0,logic_word(q)) && kernel::logic_request(t,1,logic_word(q))
+        } else {
+            let w=kernel::canonical(q.left,q.right,q.op==Operation::Sub);
+            &&& kernel::request(t,1,q.left,q.right,w.sub,w)
+            &&& t.rows@[0].0@==kernel::call_text(t,2,kernel::division::bits(t,kernel::division::sum_witness(w),q.result,0))
+        },
+    ensures bodies(t,0,op,x,y),
+{
+    let cs=chain(q.op,q.left,q.right);
+    assert forall |i:int| 0<=i<64 implies #[trigger] aligned(cs,q,i) by {
+        column_slots(cs,q.left,q.right,q.result,q.op,i);
+    }
+    if !logical(q.op) {
+        let r=word(cs,q.left,q.right,q.result,q.op);
+        let w=kernel::canonical(q.left,q.right,q.op==Operation::Sub);
+        kernel::all_inputs(q.left,q.right,w.sub);
+        assert forall |j:int| 0<=j<=64 implies #[trigger] r.flags[j]==w.flags[j] by {
+            if j>0 {assert(cs[j-1].outgoing==(w.flags[j]==1));}
+        }
+        assert(ext_equal(r.flags,w.flags));
+        assert(r==w);
+    }
+    spelled(t,cs,q,true);
+    spelled(t,cs,q,false);
+}
+
+// Keep raw operand positions distinct, including neg's implicit left zero.
+pub proof fn read_additive(t:Expected,m:Seq<u8>,i:int,r:Row,p:Seq<u64>)
+    requires ordinary(t,i,r),additive(r.original),0<=i,2*i+1<t.rows.len(),
+        graph_value(r.original,r.x,r.y,r.z,p)==Some((r.op,r.left,r.right,r.third)),
+        text::canonical_text(t),reference::verified_prefix(t,m),
+        reference::established(omega64mm0_core::GENESIS@),
+        omega64mm0_core::checked(t.source.0@,m,t.rows.len()),
+        r.z==Operand::Literal(0),r.original==GraphOp::Neg ==> r.y==Operand::Literal(0),
+    ensures r.result==kernel::division::checked_output(t.source.0@,m,t.rows.len(),i),
+{
+    let q=choose |q:Question| #[trigger] same_row(r,q) && arithmetic(t,i,q) && row_wiring(r,q);
+    resolve(r,p,q);
+    assert(!logical(q.op));
+    let cs=choose |cs:Seq<Column>| {
+        let w=word(cs,q.left,q.right,q.result,q.op);
+        &&& cs.len()==64
+        &&& #[trigger] actual(t,2*i,q,cs,true)
+        &&& forall |j:int| 0<=j<64 ==> #[trigger] aligned(cs,q,j)
+        &&& kernel::request(t,2*i+1,q.left,q.right,q.op==Operation::Sub,w)
+        &&& w==kernel::canonical(q.left,q.right,q.op==Operation::Sub)
+    };
+    let w=word(cs,q.left,q.right,q.result,q.op);
+    let v=kernel::division::sum_witness(w);
+    text::primitive_names(t);
+    sum_board(t,cs,q,0);
+    let cells=seq![32u8]+kernel::division::bits(t,v,q.result,0);
+    assert(board(cs,q.op,true,0)==Seq::<u8>::empty());
+    assert(ext_equal(board(cs,q.op,true,0)+cells,cells));
+    assert(ext_equal(kernel::call_text(t,2,kernel::division::bits(t,v,q.result,0)),seq![40u8,32u8]+board_name()+cells));
+    assert(ext_equal(t.rows@[2*i].0@,seq![40u8,32u8]+board_name()+cells));
+    let op=match r.original { GraphOp::Plus=>22u64,GraphOp::Minus=>24u64,_=>32u64 };
+    let x=if op==32 {r.right} else {r.left};
+    let y=if op==32 {0u64} else {r.right};
+    let refs=omega64mmx_core::arithmetic_question::mask(r.x,r.y,r.z) as u64;
+    assert(kernel::arithmetic_pair(t,i,op,refs,x,y,0,w,r.result));
+    kernel::direct_arithmetic(t,m,i,op,refs,x,y,0);
+}
+
 pub fn plain(t:Expected,i:usize,row:&Row,mmb:&[u8],n:usize,Ghost(p):Ghost<Seq<u64>>)->(ok:bool)
     requires 2*i+1<t.rows.len(),n==t.rows.len(),n%2==0,text::canonical_text(t),fixed_target(t),
         reference::established(omega64mm0_core::GENESIS@),omega64mm0_core::checked(t.source.0@,mmb@,n),
