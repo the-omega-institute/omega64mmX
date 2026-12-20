@@ -2,7 +2,7 @@
 set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
-kernel=09942120a64078e96a2535cbd540a5a57b2e0f47
+kernel=78129ed9bc8c8029f5f4c2f524980faa7dfed321
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
 compiler=07646698e2982ca8a66c4fd75dae303e609a1493
 compiler_source=e89cdf36bcffd6a9360907ae46fe9e7aa707d3740adeed9de4b664f78df0e177
