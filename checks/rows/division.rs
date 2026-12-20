@@ -979,7 +979,7 @@ pub proof fn compare_division_output(t:Expected,d:Seq<Definition>,i:int,v:Reques
     compare_trial_calls(v,s,prefix,scan,first,second,fs,id,child,0,0);
     prefix.prepare(fs,id,scan.start,mode(v),v.x,v.work.y,answer(v));
     let l=scan.start.active.slots;
-    assert(vm::trial_flags(l)=~=target_indices(v)) by {
+    assert(ext_equal(vm::trial_flags(l),target_indices(v))) by {
         assert forall |j:int| 0<=j<64 implies
             #[trigger] vm::trial_flags(l)[j]==target_indices(v)[j] by {
             compare_trial_calls(v,s,prefix,scan,first,second,fs,id,child,0,j as u64);
@@ -989,7 +989,7 @@ pub proof fn compare_division_output(t:Expected,d:Seq<Definition>,i:int,v:Reques
     scan.target(fs,id,0,first.start);
     first.board(second,fs,id,child,245,mode(v),v.x,v.work.y,0,0);
     let sel=tail.start.active.slots[10].value;
-    assert(vm::board_flags(sel)=~=sound_indices(s)) by {
+    assert(ext_equal(vm::board_flags(sel),sound_indices(s))) by {
         assert forall |j:int| 0<=j<21 implies
             #[trigger] vm::board_flags(sel)[j]==sound_indices(s)[j] by {
             if j<20 {
