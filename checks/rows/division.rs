@@ -884,6 +884,7 @@ pub proof fn compare_trial_calls(v:Request,s:Seq<int>,prefix:vm::DivPrefix,
         k<64,construct::active(v,construct::build(v.x,v.work.y,v.positive,v.quotient)),
     ensures scan.entry(id),scan.start.active.slots[10].value==initial_board(v),
         first.start.active.vm.frame.pc==245,
+        vm::trial_column(scan.start.active.slots,k)==target_indices(v)[k as int],
         vm::flag_appended(scan.visits[k as int].start,scan.at(k as int+1),
             ((if v.quotient {40int} else {0int})+kernel::division::triple(v,k as int)) as u64),
         scan.visits.len()==64,second.next.active.vm.frame.pc==265,second.next.active.slots.len()==27,
@@ -918,6 +919,86 @@ pub proof fn compare_trial_calls(v:Request,s:Seq<int>,prefix:vm::DivPrefix,
     }
     first.board(second,fs,id,child,245,mode(v),v.x,v.work.y,0,slot);
     gen_div::division_trial_slots(mode(v),v.x,v.work.y,0,initial_board(v),slot);
+}
+
+// These indices are derived from the checked request, independently of the
+// VM selector. The last entry is the table's shared 44-slot suffix.
+pub open spec fn target_indices(v:Request)->Seq<u64> {
+    Seq::new(64,|i:int| ((if v.quotient {40int} else {0int})+kernel::division::triple(v,i)) as u64)
+}
+
+pub open spec fn sound_indices(s:Seq<int>)->Seq<u64> {
+    Seq::new(21,|i:int| if i==20 {41u64} else if s[i]<0 {40u64}
+        else if i<16 {i as u64} else {(24+2*(i-16)) as u64})
+}
+
+proof fn selected_index(sel:u64,s:Seq<int>,i:int)
+    requires 0<=i<20,(sel & (1u64<<(i as u64))!=0)==(s[i]>=0),
+    ensures vm::board_index(sel,i as u64)==sound_indices(s)[i],
+{
+    let k=i as u64;
+    assert(((sel>>k)&1u64==0)==(sel & (1u64<<k)==0)) by(bit_vector) requires k<20;
+}
+
+// A successful trace writes the two buffers given by the caller. Require
+// the indexed sources to be readable and distinct from their destinations.
+// The strings in these tables are the responsibility of the builder.
+pub proof fn compare_division_output(t:Expected,d:Seq<Definition>,i:int,v:Request,s:Seq<int>,z:u64,
+    prefix:vm::DivPrefix,scan:TrialLoop,first:TrialPair,second:TrialPair,tail:vm::BoardCall,
+    fs:Seq<Function>,id:usize,child:usize,board:usize)
+    requires expanded_division(t,d,i,v,s,z),vm::trial_code(fs,child),
+        vm::div_prefix_code(fs,id),prefix.args(mode(v),v.x,v.work.y,answer(v)),
+        prefix.steps(fs,id,scan.start),vm::trial_loop_code(fs,id,0),scan.steps(fs,id,first.start),
+        vm::trial_pair_code(fs,id,child,245,21,8),vm::trial_pair_code(fs,id,child,255,23,12),
+        first.steps(fs,id,child),second.steps(fs,id,child),first.next==second.start,
+        vm::board_call_code(fs,id,board),second.next==tail.start,tail.steps(fs,id,board),
+        scan.start.heaps.len()>0,({
+            let a=prefix.caller.active.vm.stack;
+            let n=a.len() as int;
+            &&& a[n-5].value!=a[n-4].value
+            &&& vm::cat_ready(&scan.start.heaps.last(),a[n-5].value,a[n-3].value,target_indices(v))
+            &&& vm::cat_ready(&tail.start.heaps.last(),a[n-4].value,a[n-2].value,sound_indices(s))
+        }),
+    ensures scan.visits.len()==64,tail.board.bodies.len()==20,
+        tail.next.active.vm.frame.pc==269,tail.next.heaps.len()==scan.start.heaps.len()+170,({
+            let a=prefix.caller.active.vm.stack;
+            let n=a.len() as int;
+            let goal=a[n-5].value;
+            let sound=a[n-4].value;
+            let h=scan.start.heaps.last();
+            let b=tail.start.heaps.last();
+            let f=tail.next.heaps.last();
+            &&& vm::cat_prefix(&h,&b,goal,a[n-3].value,target_indices(v),64)
+            &&& vm::cat_prefix(&b,&f,sound,a[n-2].value,sound_indices(s),21)
+            &&& f.words()[goal as int]@==h.words()[goal as int]@
+                +vm::cat_words(&h,a[n-3].value,target_indices(v),64)
+            &&& f.words()[sound as int]@==h.words()[sound as int]@
+                +vm::cat_words(&b,a[n-2].value,sound_indices(s),21)
+        }),
+{
+    compare_trial_calls(v,s,prefix,scan,first,second,fs,id,child,0,0);
+    prefix.prepare(fs,id,scan.start,mode(v),v.x,v.work.y,answer(v));
+    let l=scan.start.active.slots;
+    assert(vm::trial_flags(l)=~=target_indices(v)) by {
+        assert forall |j:int| 0<=j<64 implies
+            #[trigger] vm::trial_flags(l)[j]==target_indices(v)[j] by {
+            compare_trial_calls(v,s,prefix,scan,first,second,fs,id,child,0,j as u64);
+        }
+    }
+    scan.finish(fs,id,0,first.start);
+    scan.target(fs,id,0,first.start);
+    first.board(second,fs,id,child,245,mode(v),v.x,v.work.y,0,0);
+    let sel=tail.start.active.slots[10].value;
+    assert(vm::board_flags(sel)=~=sound_indices(s)) by {
+        assert forall |j:int| 0<=j<21 implies
+            #[trigger] vm::board_flags(sel)[j]==sound_indices(s)[j] by {
+            if j<20 {
+                compare_trial_calls(v,s,prefix,scan,first,second,fs,id,child,j as u64,0);
+                selected_index(sel,s,j);
+            }
+        }
+    }
+    tail.advance(fs,id,board);
 }
 
 pub open spec fn expanded_division(t:Expected,d:Seq<Definition>,i:int,v:Request,s:Seq<int>,z:u64)->bool {
