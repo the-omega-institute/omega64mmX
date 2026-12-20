@@ -844,18 +844,48 @@ proof fn initial_from_request(v:Request,s:Seq<int>)
     }
 }
 
+// Table indices count triples of input bits. A quotient uses the high
+// borrow of its own trial, a remainder uses column k of the last word.
+proof fn packed_column(t:Word,j:u64)
+    requires j<64,kernel::links(t),kernel::division::valid_word(t),
+    ensures ({
+        let c=t.left^t.right^t.value;
+        let h=(((t.left>>j)&1u64)<<2u64) | (((t.right>>j)&1u64)<<1u64) | ((c>>j)&1u64);
+        &&& h==inputs(t,j as int) && h<8
+        &&& j==63 ==> h==(((t.left>>63u64)<<2u64) | ((t.right>>63u64)<<1u64) | (c>>63u64))
+    }),
+{
+    assert(kernel::equation(t,j as int));
+    assert(0<=t.flags[j as int]<2);
+    crate::clock::incoming(t,j as usize);
+    let a=t.left;
+    let b=t.right;
+    let c=a^b^t.value;
+    let x=(a>>j)&1u64;
+    let y=(b>>j)&1u64;
+    let z=(c>>j)&1u64;
+    assert(x<=1 && y<=1 && z<=1);
+    assert(((x<<2u64) | (y<<1u64) | z)==4*x+2*y+z)
+        by(bit_vector) requires x<=1,y<=1,z<=1;
+    assert(((a>>63u64)&1u64)==a>>63u64 && ((b>>63u64)&1u64)==b>>63u64
+        && ((c>>63u64)&1u64)==c>>63u64) by(bit_vector);
+}
+
 // Compare a supplied VM trace to the checked request, starting at the
 // caller. The seed, mode and loop entry all follow from the prefix.
 pub proof fn compare_trial_calls(v:Request,s:Seq<int>,prefix:vm::DivPrefix,
     scan:TrialLoop,first:TrialPair,second:TrialPair,
-    fs:Seq<Function>,id:usize,child:usize,slot:u64)
+    fs:Seq<Function>,id:usize,child:usize,slot:u64,k:u64)
     requires matches_board(v,s),outcome(v),connected(v,s),slot<20,vm::trial_code(fs,child),
         vm::div_prefix_code(fs,id),prefix.args(mode(v),v.x,v.work.y,answer(v)),
         prefix.steps(fs,id,scan.start),vm::trial_loop_code(fs,id,0),scan.steps(fs,id,first.start),
         vm::trial_pair_code(fs,id,child,245,21,8),vm::trial_pair_code(fs,id,child,255,23,12),
         first.steps(fs,id,child),second.steps(fs,id,child),first.next==second.start,
-        first.start.active.vm.frame.pc==245,
+        k<64,construct::active(v,construct::build(v.x,v.work.y,v.positive,v.quotient)),
     ensures scan.entry(id),scan.start.active.slots[10].value==initial_board(v),
+        first.start.active.vm.frame.pc==245,
+        vm::flag_appended(scan.visits[k as int].start,scan.at(k as int+1),
+            ((if v.quotient {40int} else {0int})+kernel::division::triple(v,k as int)) as u64),
         scan.visits.len()==64,second.next.active.vm.frame.pc==265,second.next.active.slots.len()==27,
         v.quotient ==> second.next.active.slots[15].value==answer(v),
         (second.next.active.slots[10].value & (1u64<<slot)!=0)==(s[slot as int]>=0),
@@ -864,12 +894,34 @@ pub proof fn compare_trial_calls(v:Request,s:Seq<int>,prefix:vm::DivPrefix,
     prefix.prepare(fs,id,scan.start,mode(v),v.x,v.work.y,answer(v));
     assert(scan.entry(id));
     scan.finish(fs,id,0,first.start);
+    let w=v.work;
+    let l=scan.start.active.slots;
+    assert(w.n==l[1].value);
+    assert(first.start.active.vm.frame.pc==245);
+    scan.column(fs,id,0,first.start,k);
+    if v.quotient {
+        let t=w.sub[k as int];
+        assert(trial_step(w,k as int));
+        gen_div::trial_exact(w.n,w.y,k);
+        assert(t.left==gen_div::trial_word(w.n,w.y,k));
+        assert(t.value==t.left.wrapping_sub(w.y));
+        packed_column(t,63);
+        assert(vm::trial_column(l,k)==40+inputs(t,63));
+    } else {
+        assert(trial_step(w,0));
+        gen_div::trial_exact(w.n,w.y,0);
+        let t=v.after;
+        adjustment(t);
+        packed_column(t,k);
+        assert(l[17].value==t.left && l[18].value==t.right);
+        assert(vm::trial_column(l,k)==inputs(t,k as int));
+    }
     first.board(second,fs,id,child,245,mode(v),v.x,v.work.y,0,slot);
     gen_div::division_trial_slots(mode(v),v.x,v.work.y,0,initial_board(v),slot);
 }
 
 pub open spec fn expanded_division(t:Expected,d:Seq<Definition>,i:int,v:Request,s:Seq<int>,z:u64)->bool {
-    &&& matches_board(v,s)
+    &&& matches_board(v,s) && construct::active(v,construct::build(v.x,v.work.y,v.positive,v.quotient))
     &&& pair(t,i,s,v,z) && outcome(v) && z==answer(v)
     &&& construct::bodies(t,i,v.x,v.work.y,v.positive,v.quotient)
     &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
