@@ -808,30 +808,30 @@ proof fn board_from_words(v:Request,s:Seq<int>)
     }
 }
 
-use omega64lang_core::{procedure::Function,front_guard::{self as vm,TrialPair}};
+use omega64lang_core::{procedure::Function,front_guard::{self as vm,TrialLoop,TrialPair}};
 
 // This is a comparison with a successful trace, not an assumption made
 // by the receiver. The trace must start with the independently fixed seed.
-pub proof fn compare_trial_calls(v:Request,s:Seq<int>,first:TrialPair,second:TrialPair,
-    fs:Seq<Function>,id:usize,child:usize,p:int,slot:u64)
+pub proof fn compare_trial_calls(v:Request,s:Seq<int>,scan:TrialLoop,first:TrialPair,second:TrialPair,
+    fs:Seq<Function>,id:usize,child:usize,neg:usize,slot:u64)
     requires matches_board(v,s),outcome(v),slot<20,vm::trial_code(fs,child),
-        vm::trial_pair_code(fs,id,child,p,21,8),vm::trial_pair_code(fs,id,child,p+10,23,12),
+        vm::trial_loop_code(fs,id,neg),scan.entry(id),scan.steps(fs,id,first.start),
+        vm::trial_pair_code(fs,id,child,245,21,8),vm::trial_pair_code(fs,id,child,255,23,12),
         first.steps(fs,id,child),second.steps(fs,id,child),first.next==second.start,
-        first.start.active.id==id,first.start.active.vm.frame.pc==p,
+        first.start.active.vm.frame.pc==245,
         ({
-            let l=first.start.active.slots;
+            let l=scan.start.active.slots;
             let w=v.work;
-            &&& l.len()==27 && l[0].value==mode(v) && l[1].value==w.n && l[2].value==w.y
+            &&& l[0].value==mode(v) && l[1].value==w.n && l[2].value==w.y
             &&& l[10].value==initial_board(v)
-            &&& l[21].value==gen_div::trial_mask(w.n,w.y,8,64)
-            &&& l[22].value==gen_div::trial_mask(w.n,w.y,9,64)
-            &&& l[23].value==gen_div::trial_mask(w.n,w.y,12,64)
-            &&& l[24].value==gen_div::trial_mask(w.n,w.y,13,64)
+            &&& (l[9].value!=0)==v.quotient && l[7].value==answer(v)
         }),
-    ensures second.next.active.vm.frame.pc==p+20,second.next.active.slots.len()==27,
+    ensures scan.visits.len()==64,second.next.active.vm.frame.pc==265,second.next.active.slots.len()==27,
+        v.quotient ==> second.next.active.slots[15].value==answer(v),
         (second.next.active.slots[10].value & (1u64<<slot)!=0)==(s[slot as int]>=0),
 {
-    first.board(second,fs,id,child,p,mode(v),v.x,v.work.y,0,slot);
+    scan.finish(fs,id,neg,first.start);
+    first.board(second,fs,id,child,245,mode(v),v.x,v.work.y,0,slot);
     gen_div::division_trial_slots(mode(v),v.x,v.work.y,0,initial_board(v),slot);
 }
 
