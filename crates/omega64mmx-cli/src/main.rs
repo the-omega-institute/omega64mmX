@@ -233,11 +233,17 @@ mod selector_tests {
         .unwrap_err()
         .contains("node 74"));
         let reversed = SRC.replace("plane 32 32 0\nmeet $72 $73", "plane 32 0 0\nmeet $72 $73");
-        let changed = include_str!("../../../tests/ch38.goal").replace(
-            "meet 4398048608256 18446744069414584320 0 4398046511104",
-            "meet 4398048608256 4294967295 0 2097152",
+        let changed = GOAL.replace(
+            "plane 32 32 0 18446744069414584320\nmeet 4398048608256 18446744069414584320 0 4398046511104",
+            "plane 32 0 0 4294967295\nmeet 4398048608256 4294967295 0 2097152",
         );
-        assert!(selector_inputs(&reversed, &changed).is_err());
+        assert_ne!(reversed, SRC);
+        assert!(changed.lines().take(73).eq(GOAL.lines().take(73)));
+        assert!(changed.lines().skip(73).eq(goal.lines().skip(79).take(2)));
+        assert_eq!(
+            selector_inputs(&reversed, &changed).unwrap_err(),
+            "section 38.25 graph mismatch at node 73"
+        );
         let wrong_total = goal.replace("minus 512 343 0 169", "minus 512 343 0 170");
         assert_ne!(goal, wrong_total);
         assert!(super::claims::verify(&src, &wrong_total).is_err());
