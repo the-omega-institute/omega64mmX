@@ -464,7 +464,379 @@ pub proof fn expand_run(t:Expected,d:Seq<Definition>,s:Seq<int>,w:Run)
     }
 }
 
+use omega64lang_core::division_proof as gen_div;
+
+// Compare the independent MM0 expansion with the generator's four masks.
+// A slot can already have been supplied by a guard or an adjustment.
+pub open spec fn mode(v:Request)->u64 {
+    if v.positive {if v.quotient {11} else {12}}
+    else {if v.quotient {30} else {31}}
+}
+
+proof fn match_trial(w:Run,slot:u64)
+    requires trials(w),8<=slot<16,
+    ensures (exists |i:int| 0<=i<64 && visits(#[trigger] w.sub[i],slot as int))
+        <==> (exists |k:u64,j:u64| k<64 && j<64 &&
+            #[trigger] gen_div::trial_column(gen_div::trial_word(w.n,w.y,k),w.y,j)==slot),
+{
+    use omega64mm0_core::columns::division::{trial_visits,trial_column};
+    trial_visits(w,slot);
+    if exists |k:u64,j:u64| k<64 && j<64 &&
+        #[trigger] trial_column((((w.n>>k) as int)%(2*w.y)) as u64,w.y,j)==slot {
+        let (k,j)=choose |k:u64,j:u64| k<64 && j<64 &&
+            #[trigger] trial_column((((w.n>>k) as int)%(2*w.y)) as u64,w.y,j)==slot;
+        gen_div::trial_exact(w.n,w.y,k);
+        assert(gen_div::trial_column(gen_div::trial_word(w.n,w.y,k),w.y,j)==slot);
+    }
+    if exists |k:u64,j:u64| k<64 && j<64 &&
+        #[trigger] gen_div::trial_column(gen_div::trial_word(w.n,w.y,k),w.y,j)==slot {
+        let (k,j)=choose |k:u64,j:u64| k<64 && j<64 &&
+            #[trigger] gen_div::trial_column(gen_div::trial_word(w.n,w.y,k),w.y,j)==slot;
+        gen_div::trial_exact(w.n,w.y,k);
+        assert(trial_column((((w.n>>k) as int)%(2*w.y)) as u64,w.y,j)==slot);
+    }
+}
+
+spec fn initial_slot(v:Request,id:int)->bool {
+    ||| visits_guard(v.work.y,v.gy,id)
+    ||| v.positive && (visits_guard(v.x,v.gx,id) || visits(v.before,id))
+    ||| !v.quotient && visits(v.after,id)
+}
+
+proof fn board_slot(v:Request,seed:u64,slot:u64)
+    requires outcome(v),slot<20,
+        (seed & (1u64<<slot)!=0)==initial_slot(v,slot as int),
+    ensures (gen_div::trial_board(seed,v.work.n,v.work.y,64) & (1u64<<slot)!=0)
+        ==visited(v,slot as int),
+{
+    let w=v.work;
+    assert(gen_div::division_domain(mode(v),v.x,w.y,0));
+    gen_div::division_trial_slots(mode(v),v.x,w.y,0,seed,slot);
+    if 8<=slot<16 {
+        match_trial(w,slot);
+    } else if exists |i:int| 0<=i<64 && visits(#[trigger] w.sub[i],slot as int) {
+        let i=choose |i:int| 0<=i<64 && visits(#[trigger] w.sub[i],slot as int);
+        let t=w.sub[i];
+        let j=choose |j:int| 0<=j<64 && #[trigger] index(t,j)==slot;
+        assert(trial_step(w,i));
+        assert(0<=t.flags[j]<2);
+        assert(8<=index(t,j)<16);
+    }
+}
+
+// The successful branch of selectors.o64 guard_set. All arithmetic
+// involving the first one is at word width, including the shift of bit 63.
+pub open spec fn guard_set(sel:u64,a:u64)->u64 {
+    let first=a & 0u64.wrapping_sub(a);
+    let rest=a ^ first;
+    let upper=0u64.wrapping_sub(first << 1u64);
+    let s=sel | 131072u64;
+    let s=if first!=1 {s | 65536u64} else {s};
+    let s=if rest!=upper {s | 262144u64} else {s};
+    if rest!=0 {s | 524288u64} else {s}
+}
+
+// Bits whose columns consume the same OR entry.
+spec fn guard_mask(a:u64,slot:u64)->u64 {
+    let first=a & 0u64.wrapping_sub(a);
+    let rest=a ^ first;
+    let upper=0u64.wrapping_sub(first << 1u64);
+    if slot==16 {first.wrapping_sub(1)}
+    else if slot==17 {first}
+    else if slot==18 {upper ^ rest}
+    else if slot==19 {rest}
+    else {0}
+}
+
+proof fn guard_prefix(a:u64,j:u64)
+    requires j<64,
+    ensures high(a as int,j as int)==a>>j,
+        (digit(a as int,j as int)==1)==(a & (1u64<<j)!=0),
+        construct::seen(a,j as int)==(a & (1u64<<j).wrapping_sub(1)!=0),
+    decreases j,
+{
+    if j>0 {
+        let k=(j-1) as u64;
+        guard_prefix(a,k);
+        assert((a>>k)/2u64==a>>j) by(bit_vector) requires j<64,j>0,k==j-1;
+        assert((a & (1u64<<j).wrapping_sub(1)!=0)==
+            (a & (1u64<<k).wrapping_sub(1)!=0 || a & (1u64<<k)!=0))
+            by(bit_vector) requires j<64,j>0,k==j-1;
+    } else {
+        assert(a>>j==a && a & (1u64<<j).wrapping_sub(1)==0)
+            by(bit_vector) requires j==0;
+    }
+    assert(((a>>j)%2u64==1)==(a & (1u64<<j)!=0)) by(bit_vector);
+}
+
+proof fn guard_column(a:u64,j:u64,slot:u64)
+    requires a>0,j<64,slot<64,
+    ensures (guard_mask(a,slot) & (1u64<<j)!=0)==
+        (guard_id(a,construct::scan(a),j as int)==slot),
+{
+    guard_prefix(a,j);
+    let bit=1u64<<j;
+    let earlier=a & bit.wrapping_sub(1)!=0;
+    let one=a & bit!=0;
+    let first=a & 0u64.wrapping_sub(a);
+    let rest=a ^ first;
+    let upper=0u64.wrapping_sub(first<<1u64);
+    assert((first & bit!=0)==(!earlier && one)) by(bit_vector)
+        requires first==a & 0u64.wrapping_sub(a),one==(a & bit!=0),
+            earlier==(a & bit.wrapping_sub(1)!=0),bit==1u64<<j,j<64;
+    assert((first.wrapping_sub(1) & bit!=0)==(!earlier && !one)) by(bit_vector)
+        requires first==a & 0u64.wrapping_sub(a),one==(a & bit!=0),
+            earlier==(a & bit.wrapping_sub(1)!=0),bit==1u64<<j,j<64,a>0;
+    assert((rest & bit!=0)==(earlier && one)) by(bit_vector)
+        requires rest==a ^ first,one==(a & bit!=0),bit==1u64<<j,
+            (first & bit!=0)==(!earlier && one);
+    assert(((upper ^ rest) & bit!=0)==(earlier && !one)) by(bit_vector)
+        requires first==a & 0u64.wrapping_sub(a),rest==a ^ first,
+            upper==0u64.wrapping_sub(first<<1u64),one==(a & bit!=0),
+            earlier==(a & bit.wrapping_sub(1)!=0),bit==1u64<<j,j<64,a>0;
+    if slot<16 || slot>=20 {
+        assert(0u64 & bit==0) by(bit_vector);
+    }
+}
+
+proof fn guard_witness(m:u64,i:u64)->(j:u64)
+    requires i<64,m>>i!=0,
+    ensures j<64,m & (1u64<<j)!=0,
+    decreases 64-i,
+{
+    if m & (1u64<<i)!=0 {i} else {
+        assert(i<63 && m>>((i+1) as u64)!=0) by(bit_vector)
+            requires i<64,m>>i!=0,m & (1u64<<i)==0;
+        guard_witness(m,(i+1) as u64)
+    }
+}
+
+pub proof fn guard_set_exact(sel:u64,a:u64,slot:u64)
+    requires a>0,slot<64,
+    ensures (guard_set(sel,a) & (1u64<<slot)!=0)==
+        (sel & (1u64<<slot)!=0 || visits_guard(a,construct::scan(a),slot as int)),
+{
+    let first=a & 0u64.wrapping_sub(a);
+    let rest=a ^ first;
+    let upper=0u64.wrapping_sub(first<<1u64);
+    let m=guard_mask(a,slot);
+    let s=guard_set(sel,a);
+    assert(first!=0) by(bit_vector) requires a>0,first==a & 0u64.wrapping_sub(a);
+    assert((s & (1u64<<slot)!=0)==(sel & (1u64<<slot)!=0 || m!=0)) by(bit_vector)
+        requires first!=0,slot<64,
+            m==(if slot==16 {first.wrapping_sub(1)} else if slot==17 {first}
+                else if slot==18 {upper ^ rest} else if slot==19 {rest} else {0u64}),
+            s==({
+                let z=sel | 131072u64;
+                let z=if first!=1 {z | 65536u64} else {z};
+                let z=if rest!=upper {z | 262144u64} else {z};
+                if rest!=0 {z | 524288u64} else {z}
+            });
+    if m!=0 {
+        assert(m>>0u64!=0) by(bit_vector) requires m!=0;
+        let j=guard_witness(m,0);
+        guard_column(a,j,slot);
+        assert(guard_id(a,construct::scan(a),j as int)==slot);
+    } else if visits_guard(a,construct::scan(a),slot as int) {
+        let j=choose |j:int| 0<=j<64 && #[trigger] guard_id(a,construct::scan(a),j)==slot;
+        let i=j as u64;
+        guard_column(a,i,slot);
+        assert(m & (1u64<<i)==0) by(bit_vector) requires m==0;
+    }
+}
+
+// Columns classified by the two operands and the incoming carry or borrow.
+pub open spec fn used_columns(w:Word,k:int)->u64 {
+    let one=w.left^w.right;
+    let c=one^w.value;
+    let group=if k<2 {(w.left|w.right)^u64::MAX}
+        else if k<4 {one&w.right} else if k<6 {one&w.left} else {w.left&w.right};
+    if k<0 || k>=8 {0} else if k%2==1 {group&c} else {(group|c)^c}
+}
+
+pub open spec fn div_used(sel:u64,w:Word)->u64 {
+    let mask=(if used_columns(w,1)!=0 {2u64} else {0u64})
+        | (if used_columns(w,0)!=0 {1u64} else {0u64})
+        | (if used_columns(w,7)!=0 {128u64} else {0u64})
+        | (if used_columns(w,6)!=0 {64u64} else {0u64})
+        | (if used_columns(w,5)!=0 {32u64} else {0u64})
+        | (if used_columns(w,4)!=0 {16u64} else {0u64})
+        | (if used_columns(w,3)!=0 {8u64} else {0u64})
+        | (if used_columns(w,2)!=0 {4u64} else {0u64});
+    sel|(mask<<(if w.sub {8u64} else {0u64}))
+}
+
+proof fn used_column(w:Word,k:int,j:usize)
+    requires kernel::links(w),kernel::division::valid_word(w),j<64,
+    ensures ((used_columns(w,k)>>j)&1!=0)==(inputs(w,j as int)==k),
+{
+    assert(kernel::equation(w,j as int));
+    assert(0<=w.flags[j as int]<2);
+    crate::clock::incoming(w,j);
+    let a=w.left;
+    let b=w.right;
+    let c=a^b^w.value;
+    let x=(a>>j)&1;
+    let y=(b>>j)&1;
+    let z=(c>>j)&1;
+    assert(x<=1 && y<=1 && z<=1);
+    if 0<=k<8 {
+        let g=if k<2 {(a|b)^u64::MAX} else if k<4 {(a^b)&b}
+            else if k<6 {(a^b)&a} else {a&b};
+        let h=(g>>j)&1;
+        if k<2 {
+            assert((h!=0)==(x==0 && y==0)) by(bit_vector)
+                requires j<64, h==((g>>j)&1), x==((a>>j)&1), y==((b>>j)&1), g==(a|b)^u64::MAX;
+        } else if k<4 {
+            assert((h!=0)==(x==0 && y==1)) by(bit_vector)
+                requires h==((g>>j)&1), x==((a>>j)&1), y==((b>>j)&1), g==(a^b)&b;
+        } else if k<6 {
+            assert((h!=0)==(x==1 && y==0)) by(bit_vector)
+                requires h==((g>>j)&1), x==((a>>j)&1), y==((b>>j)&1), g==(a^b)&a;
+        } else {
+            assert((h!=0)==(x==1 && y==1)) by(bit_vector)
+                requires h==((g>>j)&1), x==((a>>j)&1), y==((b>>j)&1), g==a&b;
+        }
+        let m=used_columns(w,k);
+        if k%2==1 {
+            assert((((m>>j)&1)!=0)==(h!=0 && z==1)) by(bit_vector)
+                requires m==g&c,h==((g>>j)&1),z==((c>>j)&1);
+        } else {
+            assert((((m>>j)&1)!=0)==(h!=0 && z==0)) by(bit_vector)
+                requires m==(g|c)^c,h==((g>>j)&1),z==((c>>j)&1);
+        }
+    } else {assert(((0u64>>j)&1)==0) by(bit_vector);}
+}
+
+pub proof fn div_used_exact(sel:u64,w:Word,slot:u64)
+    requires kernel::links(w),kernel::division::valid_word(w),slot<64,
+    ensures (div_used(sel,w)&(1u64<<slot)!=0)==(sel&(1u64<<slot)!=0 || visits(w,slot as int)),
+{
+    let off=if w.sub {8u64} else {0u64};
+    let k=slot as int-off as int;
+    let m=used_columns(w,k);
+    if m!=0 {
+        assert(m>>0usize!=0) by(bit_vector) requires m!=0;
+        let p=guard_witness(m,0);
+        let j=p as usize;
+        assert(((m>>j)&1)!=0) by(bit_vector) requires m & (1u64<<p)!=0,p<64,j==p;
+        used_column(w,k,j);
+        assert(index(w,j as int)==slot);
+    } else if visits(w,slot as int) {
+        let i=choose |i:int| 0<=i<64 && #[trigger] index(w,i)==slot;
+        let j=i as usize;
+        used_column(w,k,j);
+        assert((0u64>>j)&1==0) by(bit_vector);
+        assert(false);
+    }
+    let a=used_columns(w,0);
+    let b=used_columns(w,1);
+    let c=used_columns(w,2);
+    let d=used_columns(w,3);
+    let e=used_columns(w,4);
+    let f=used_columns(w,5);
+    let g=used_columns(w,6);
+    let h=used_columns(w,7);
+    let out=div_used(sel,w);
+    assert((out&(1u64<<slot)!=0)==(sel&(1u64<<slot)!=0
+        || (slot==off && a!=0) || (slot==off+1 && b!=0) || (slot==off+2 && c!=0)
+        || (slot==off+3 && d!=0) || (slot==off+4 && e!=0) || (slot==off+5 && f!=0)
+        || (slot==off+6 && g!=0) || (slot==off+7 && h!=0))) by(bit_vector)
+        requires slot<64,off==0 || off==8,
+            out==sel|(((if b!=0 {2u64} else {0u64})|(if a!=0 {1u64} else {0u64})
+            | (if h!=0 {128u64} else {0u64})|(if g!=0 {64u64} else {0u64})
+            | (if f!=0 {32u64} else {0u64})|(if e!=0 {16u64} else {0u64})
+            | (if d!=0 {8u64} else {0u64})|(if c!=0 {4u64} else {0u64}))<<off);
+}
+
+// Inputs for long_div are fixed by the source, including the optional
+// decrement, restoration and positive-remainder increment.
+pub open spec fn initial_board(v:Request)->u64 {
+    let a=guard_set(0,v.work.y);
+    let b=if v.positive {div_used(guard_set(a,v.x),v.before)} else {a};
+    if v.quotient {b} else {div_used(b,v.after)}
+}
+
+proof fn adjustment(w:Word)
+    requires w==kernel::canonical(w.left,w.right,w.sub),
+    ensures kernel::links(w),kernel::division::valid_word(w),
+{
+    kernel::all_inputs(w.left,w.right,w.sub);
+    assert forall |j:int| 0<=j<64 implies #[trigger] kernel::equation(w,j) by {
+        assert(kernel::encoded(w,j));
+        assert(0<=w.flags[j]<2);
+        kernel::column_identity(digit(w.left as int,j),digit(w.right as int,j),w.flags[j],w.sub);
+    }
+}
+
+proof fn initial_exact(v:Request,slot:u64)
+    requires outcome(v),slot<20,
+        construct::active(v,construct::build(v.x,v.work.y,v.positive,v.quotient)),
+    ensures (initial_board(v) & (1u64<<slot)!=0)==initial_slot(v,slot as int),
+{
+    assert(0u64 & (1u64<<slot)==0) by(bit_vector);
+    guard_set_exact(0,v.work.y,slot);
+    let a=guard_set(0,v.work.y);
+    if v.positive {
+        guard_set_exact(a,v.x,slot);
+        adjustment(v.before);
+        div_used_exact(guard_set(a,v.x),v.before,slot);
+    }
+    if !v.quotient {
+        let b=if v.positive {div_used(guard_set(a,v.x),v.before)} else {a};
+        adjustment(v.after);
+        div_used_exact(b,v.after,slot);
+    }
+}
+
+pub open spec fn matches_board(v:Request,s:Seq<int>)->bool {
+    let board=gen_div::trial_board(initial_board(v),v.work.n,v.work.y,64);
+    &&& gen_div::division_domain(mode(v),v.x,v.work.y,0)
+    &&& forall |slot:u64| slot<20 ==> (#[trigger] s[slot as int]>=0 <==> board & (1u64<<slot)!=0)
+}
+
+proof fn board_from_words(v:Request,s:Seq<int>)
+    requires outcome(v),construct::active(v,construct::build(v.x,v.work.y,v.positive,v.quotient)),
+        forall |id:int| 0<=id<20 ==> (#[trigger] s[id]>=0 <==> visited(v,id)),
+    ensures matches_board(v,s),
+{
+    let board=gen_div::trial_board(initial_board(v),v.work.n,v.work.y,64);
+    assert forall |slot:u64| slot<20 implies
+        (#[trigger] s[slot as int]>=0 <==> board & (1u64<<slot)!=0) by {
+        initial_exact(v,slot);
+        board_slot(v,initial_board(v),slot);
+    }
+}
+
+use omega64lang_core::{procedure::Function,front_guard::{self as vm,TrialPair}};
+
+// This is a comparison with a successful trace, not an assumption made
+// by the receiver. The trace must start with the independently fixed seed.
+pub proof fn compare_trial_calls(v:Request,s:Seq<int>,first:TrialPair,second:TrialPair,
+    fs:Seq<Function>,id:usize,child:usize,p:int,slot:u64)
+    requires matches_board(v,s),outcome(v),slot<20,vm::trial_code(fs,child),
+        vm::trial_pair_code(fs,id,child,p,21,8),vm::trial_pair_code(fs,id,child,p+10,23,12),
+        first.steps(fs,id,child),second.steps(fs,id,child),first.next==second.start,
+        first.start.active.id==id,first.start.active.vm.frame.pc==p,
+        ({
+            let l=first.start.active.slots;
+            let w=v.work;
+            &&& l.len()==27 && l[0].value==mode(v) && l[1].value==w.n && l[2].value==w.y
+            &&& l[10].value==initial_board(v)
+            &&& l[21].value==gen_div::trial_mask(w.n,w.y,8,64)
+            &&& l[22].value==gen_div::trial_mask(w.n,w.y,9,64)
+            &&& l[23].value==gen_div::trial_mask(w.n,w.y,12,64)
+            &&& l[24].value==gen_div::trial_mask(w.n,w.y,13,64)
+        }),
+    ensures second.next.active.vm.frame.pc==p+20,second.next.active.slots.len()==27,
+        (second.next.active.slots[10].value & (1u64<<slot)!=0)==(s[slot as int]>=0),
+{
+    first.board(second,fs,id,child,p,mode(v),v.x,v.work.y,0,slot);
+    gen_div::division_trial_slots(mode(v),v.x,v.work.y,0,initial_board(v),slot);
+}
+
 pub open spec fn expanded_division(t:Expected,d:Seq<Definition>,i:int,v:Request,s:Seq<int>,z:u64)->bool {
+    &&& matches_board(v,s)
     &&& pair(t,i,s,v,z) && outcome(v) && z==answer(v)
     &&& construct::bodies(t,i,v.x,v.work.y,v.positive,v.quotient)
     &&& file::conclusion(t,d,2*i) && file::conclusion(t,d,2*i+1)
@@ -489,6 +861,7 @@ pub proof fn division_from_checked(t:Expected,m:Seq<u8>,d:Seq<Definition>,i:int,
         assert(visited(v,id)==visited(built,id));
         assert(s[id]==construct::table(built)[id]);
     }
+    board_from_words(v,s);
     expand_slots(t,d,s);
     assert forall |j:int| 0<=j<64 implies #[trigger] uses(v.work.sub[j],s) by { assert(step(v.work,j)); }
     expand_run(t,d,s,v.work);

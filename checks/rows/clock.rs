@@ -414,7 +414,7 @@ proof fn trial_value(w:Run,i:usize)
     }
 }
 
-proof fn incoming(t:Word,j:usize)
+pub proof fn incoming(t:Word,j:usize)
     requires j<64,omega64mm0_core::columns::equation(t,j as int),
         0<=t.flags[j as int]<2,
     ensures (((t.left^t.right^t.value)>>j)&1) as int==t.flags[j as int],
