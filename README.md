@@ -511,7 +511,7 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 ```
 
 Use the independently selected source and the genesis of the
-[pinned MM0 verifier](https://github.com/the-omega-institute/omega64mm0/commit/45f8edcf77a1ade242903f86f3bad69b035b5fed).
+[pinned MM0 verifier](https://github.com/the-omega-institute/omega64mm0/commit/dff407b0dd02a31917eb22912208b707689fd3e5).
 The two earlier modes only compare the question. This mode also requires
 the compiled MMB (up to 32 MiB). Both proof modes run `graph_views` on
 the source slots. For example, `meet $0 0 0` rejects a reference to a

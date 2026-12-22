@@ -185,7 +185,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 33 条直线指令的联合核验
 
-接收者独立指定原始程序与[已固定的内核规格](https://github.com/the-omega-institute/omega64mm0/commit/45f8edcf77a1ade242903f86f3bad69b035b5fed)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`、`meet`、`and`、`or`、`xor`、`shl`、`shr`、`plane`、`no11`、`pinch`、`coherence`、`transpose`、`zoom`、`cell`、`conj`、`shadow`、`count`、`eyes`、`shell`、`quot`、`rem`、`div`、`mod`、`times`、`tick`、`crt`、`dot`、`spin`、`mulq`、`step`、`hit`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
+接收者独立指定原始程序与[已固定的内核规格](https://github.com/the-omega-institute/omega64mm0/commit/dff407b0dd02a31917eb22912208b707689fd3e5)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`、`meet`、`and`、`or`、`xor`、`shl`、`shr`、`plane`、`no11`、`pinch`、`coherence`、`transpose`、`zoom`、`cell`、`conj`、`shadow`、`count`、`eyes`、`shell`、`quot`、`rem`、`div`、`mod`、`times`、`tick`、`crt`、`dot`、`spin`、`mulq`、`step`、`hit`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
 
 ```sh
 target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
