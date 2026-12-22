@@ -7,13 +7,13 @@ case "$#:${1-}" in
 esac
 sh tests/verdict.sh
 cargo test --locked --workspace
-# Export all three actual libraries for the protocol call. The standalone core
-# check has no --export, and its rlib alone does not carry Verus contracts.
+# A full replay builds and verifies its own receiver from the locked libraries.
+# Only the standalone check needs a separate build here.
+if [ "$#" = 0 ]; then
+    exec sh replay.sh
+fi
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 . ./checks/verdict.sh
 cargo build --release --locked --workspace --message-format=json-render-diagnostics > "$dir/release.json"
 build_receiver "$dir"
-if [ "$#" = 0 ]; then
-    sh replay.sh
-fi

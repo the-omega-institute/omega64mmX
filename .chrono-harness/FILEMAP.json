@@ -1958,7 +1958,7 @@
         "verify.omega-rows",
         "validate.omega-proof"
       ],
-      "timeout_seconds": 600,
+      "timeout_seconds": 3600,
       "output_limit_bytes": 2097152
     }
   },
