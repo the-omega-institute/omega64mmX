@@ -24,35 +24,102 @@ set -eu
     invalid C "$digest" extra
 )
 
+# Every import must bind both the source and the rlib to one pinned artifact.
 # A failed import must stop the consumer even in a caller testing its status.
 (
+    kernel=1111111111111111111111111111111111111111
+    compiler=2222222222222222222222222222222222222222
     jq() {
-        [ "$1" = -ser ] || return 98
+        [ "$#" = 6 ] && [ "$1 $2 $3" = '-r --arg name' ] &&
+            [ "$6" = '/work dir/release.json' ] || return 98
         case "$4" in
-            source) printf '%s\n' '/locked/src/lib.rs' ;;
-            library) printf '%s\n' '/locked/lib.rlib' ;;
+            omega64mm0_core) repo=omega64mm0 rev=1111111111111111111111111111111111111111 ;;
+            omega64lang_core) repo=omega64lang rev=2222222222222222222222222222222222222222 ;;
             *) return 98 ;;
         esac
+        fault=
+        if [ "$4" = "$target" ]; then fault=$scenario; fi
+        case "$fault" in
+            missing) return 0 ;;
+            revision) rev=${rev%?}3 ;;
+            longer) rev=${rev}a ;;
+            abbreviated) rev=${rev%?} ;;
+            origin) repo=other ;;
+        esac
+        printf 'git+https://github.com/the-omega-institute/%s.git?rev=%s#%s-core@0.1.0\n' "$repo" "$rev" "${4%_core}"
+        printf '/locked dir/%s/src/lib.rs\n' "$4"
+        [ "$fault" != no_library ] || return 0
+        printf '/built dir/lib%s.rlib\n' "$4"
+        case "$fault" in
+            duplicate) printf 'other package\n/other/src/lib.rs\n/other.rlib\n' ;;
+            two_libraries) printf '/other.rlib\n' ;;
+            command) printf 'read failed\n' >&2; return 5 ;;
+        esac
     }
-    rustc() { [ "$2" = --test ] && [ "$7" = '/work dir/genesis-reference' ] || return 97; }
+    rustc() {
+        if [ "$2" = --test ]; then
+            [ "$#" = 7 ] && [ "$3" = '/locked dir/omega64mm0_core/tests/cases.rs' ] &&
+                [ "$4" = --extern ] && [ "$5" = 'omega64mm0_core=/built dir/libomega64mm0_core.rlib' ] &&
+                [ "$7" = '/work dir/genesis-reference' ] || return 97
+            printf 'reference\n'
+        else
+            [ "$#" = 6 ] && [ "$2" = checks/rows/prefix.rs ] && [ "$3" = --extern ] &&
+                [ "$4" = 'omega64lang_core=/built dir/libomega64lang_core.rlib' ] &&
+                [ "$6" = '/work dir/prefix' ] || return 97
+            printf 'prefix\n'
+            return 123
+        fi
+    }
     check_genesis_reference() { [ "$1" = '/work dir/genesis-reference' ]; }
     run_verus() {
-        [ "$1 $2 $3 $4 $5 $6 $7 $8" = '--crate-type=lib --edition=2021 --no-cheating --no-external-by-default --num-threads 2 --compile --crate-name' ] || return 98
+        [ "$#" = 14 ] && [ "$1 $2 $3 $4 $5 $6 $7 $8" = '--crate-type=lib --edition=2021 --no-cheating --no-external-by-default --num-threads 2 --compile --crate-name' ] || return 98
         case "$9" in
-            omega64mm0_core) return 0 ;;
-            omega64lang_core) return 124 ;;
+            omega64mm0_core|omega64lang_core) [ "${12}" = "/locked dir/$9/src/lib.rs" ] || return 96 ;;
+            omega64mmx_core) [ "${12}" = crates/omega64mmx-core/src/lib.rs ] || return 96 ;;
             *) return 96 ;;
         esac
+        printf '%s\n' "$9"
+        if [ "$9" = omega64lang_core ]; then return "$verus_status"; fi
     }
     sha256sum() { return 95; }
     cmp() { return 94; }
-    status=0
-    prepare_imports '/work dir' || status=$?
-    [ "$status" = 124 ] || exit 1
-    jq() { return 5; }
-    status=0
-    prepare_imports '/work dir' || status=$?
-    [ "$status" = 5 ]
+    check_import() {
+        status=0
+        report=$(prepare_imports '/work dir' 2>&1) || status=$?
+        [ "$status" = "$1" ] && [ "$report" = "$2" ] || {
+            printf '%s %s: expected %s %s, got %s %s\n' "$target" "$scenario" "$1" "$2" "$status" "$report" >&2
+            exit 1
+        }
+    }
+    verus_status=0
+    for target in omega64lang_core omega64mm0_core; do
+        for scenario in revision longer origin; do
+            check_import 1 "$target: unexpected Cargo package"
+        done
+        for scenario in missing duplicate no_library two_libraries; do
+            check_import 1 "$target: expected one source and one rlib"
+        done
+        scenario=command
+        check_import 5 'read failed'
+        (
+            scenario=abbreviated
+            case "$target" in
+                omega64mm0_core) kernel=${kernel%?} ;;
+                omega64lang_core) compiler=${compiler%?} ;;
+            esac
+            check_import 1 "expected a pinned ${target%_core} commit"
+        )
+    done
+    scenario=valid
+    check_import 123 'reference
+omega64mm0_core
+omega64lang_core
+omega64mmx_core
+prefix'
+    verus_status=124
+    check_import 124 'reference
+omega64mm0_core
+omega64lang_core'
 )
 (
     sha256sum() {
@@ -420,9 +487,9 @@ pair 124' ] || exit 1
 # digest written in the delivery. The source checkout must agree with it.
 (
     revision=0123456789abcdef0123456789abcdef01234567
-    require_language_pin "$revision"
+    require_revision omega64lang "$revision"
     for invalid in '' trial-delivery2 dev "${revision%?}" "${revision}a" "${revision%?}G"; do
-        if require_language_pin "$invalid" >/dev/null 2>&1; then exit 1; fi
+        if require_revision omega64lang "$invalid" >/dev/null 2>&1; then exit 1; fi
     done
     git() {
         [ "$*" = '-C /lang checkout --detach 0123456789abcdef0123456789abcdef01234567' ] ||

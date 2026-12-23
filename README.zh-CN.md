@@ -64,7 +64,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 ## 接收器的验证
 
 本仓将 [receive.rs](checks/rows/receive.rs) 登记为 `verify.omega-rows`。
-[构建脚本](checks/verus.sh)把核心库检查直接交给固定版 Verus。验证接收器时，脚本先读取 Cargo 锁定的构建结果，执行创世规格参考测试，再按严格参数验证内核、语言和接收核心库。每个库在新的临时目录中导出库文件及对应的 Verus 合约。[登记检查和交付构建](checks/verdict.sh)使用相同的三对导入，任一步失败即停止。
+[构建脚本](checks/verus.sh)把核心库检查直接交给固定版 Verus。验证接收器时，脚本先在 Cargo 锁定的构建结果中核对内核和语言两个目标，各自只能有一份源码和库，包标识须匹配预期仓库及完整提交。随后执行创世规格参考测试，再按严格参数验证内核、语言和接收核心库。每个库在新的临时目录中导出库文件及对应的 Verus 合约。[登记检查和交付构建](checks/verdict.sh)使用相同的三对导入，任一步失败即停止。
 
 脚本向标准错误输出依赖摘要和最终实参。判官检查接收器的原始 JSON、库文件和源码摘要，跨库配对由本仓脚本负责。[运行时前缀](checks/rows/runtime.prefix)取自编译器生成的 `program.rs` 前 16,372 字节，包含入口行。两种构建都要从锁定的语言库独立提取前缀，核对摘要并逐字节比较。更新时须从编译器重新生成。
 
@@ -186,7 +186,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 `program.nodes` 的 `tick` 行在原十二列后追加普通余数序列，末项为零。接收者按独立源码和目标解析前行引用，绑定节点号、物理行号、操作和实参，逐步检查余数、除数严格下降、最大公约数不变以及自然停在零。生产 `--finite-check` 同时读取实际 `finite.nodes`、有限批源码、目标和观察结果，复算 2,016 对输入的 6,404 步。只有 `(55,34)` 需要八步。离线复验交付主图零基节点 25、26 的九步，节点 25 从节点 24 取被除数。这些具体轨迹由 Rust 独立重放。
 
-[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/ee413410611d7d226cdd18a5e12ea8a51d76afa1/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/ee413410611d7d226cdd18a5e12ea8a51d76afa1/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。在该入口语法下，行数、操作码以及三个槽位中的字面量或引用都有唯一解析。语言仓闭合检查后，接收端用生成的域检查、元数和求值函数复验图与目标的投影。证明覆盖复验成功与图闭合的双向等价，并从已核实的操作数构造数值轨迹。审计器检查引用的视图，并报告首个不兼容的槽位。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。接收端再次读取源码和目标字节。[业务判决](https://github.com/the-omega-institute/omega64lang/blob/ee413410611d7d226cdd18a5e12ea8a51d76afa1/crates/omega64lang-core/src/business_verdict.rs)使用固定的助记符表。字节判决成功当且仅当源码和目标符合语法，图闭合且所有引用的视图相容，参考文件入口唯一，并且 Rust 逐字节等于该入口前的前缀与规范语句的拼接。成功时，规范入口有完整正常轨迹，且所有完整正常轨迹都与唯一的目标观测逐行相符。与冻结解析器的等价性、所有合法输入都能编译、运行时重建与提取、打印和外部工具仍在这项证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与闭合检查共同核对实际轨迹。
+[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/a7da65f795ac43131e0c879030e70f7edb697070/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/a7da65f795ac43131e0c879030e70f7edb697070/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。在该入口语法下，行数、操作码以及三个槽位中的字面量或引用都有唯一解析。语言仓闭合检查后，接收端用生成的域检查、元数和求值函数复验图与目标的投影。证明覆盖复验成功与图闭合的双向等价，并从已核实的操作数构造数值轨迹。审计器检查引用的视图，并报告首个不兼容的槽位。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。接收端再次读取源码和目标字节。[业务判决](https://github.com/the-omega-institute/omega64lang/blob/a7da65f795ac43131e0c879030e70f7edb697070/crates/omega64lang-core/src/business_verdict.rs)使用固定的助记符表。字节判决成功当且仅当源码和目标符合语法，图闭合且所有引用的视图相容，参考文件入口唯一，并且 Rust 逐字节等于该入口前的前缀与规范语句的拼接。成功时，规范入口有完整正常轨迹，且所有完整正常轨迹都与唯一的目标观测逐行相符。与冻结解析器的等价性、所有合法输入都能编译、运行时重建与提取、打印和外部工具仍在这项证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与闭合检查共同核对实际轨迹。
 
 ## 三段有序轨迹
 

@@ -179,8 +179,10 @@ The pins here are integration candidates. Adoption and freeze remain open.
 
 The host registers `verify.omega-rows` for [receive.rs](checks/rows/receive.rs).
 [The driver](checks/verus.sh) delegates the core check directly to the pinned
-Verus binary. For the receiver it uses Cargo's locked artifacts, runs the
-genesis reference test, and verifies the kernel, language and receiver core
+Verus binary. The receiver build checks Cargo’s locked artifacts for a single
+source and library for each of the kernel and language targets. Both package
+IDs must name the expected repository and full commit. The build then runs
+the genesis reference test and verifies the kernel, language and receiver core
 with both strict flags. Each exports a library and its Verus contracts into
 a fresh directory. [The build](checks/verdict.sh) supplies the same three
 pairs to the scheduled check and the delivered receiver. The first failed
@@ -310,13 +312,13 @@ independent Rust replay of these concrete inputs. On the selector graph,
 nodes 54 and 73 return the same word. Node 74 must reference 73.
 Substituting 54 or changing the final remainder on node 95 fails replay.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/ee413410611d7d226cdd18a5e12ea8a51d76afa1/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/a7da65f795ac43131e0c879030e70f7edb697070/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/ee413410611d7d226cdd18a5e12ea8a51d76afa1/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/a7da65f795ac43131e0c879030e70f7edb697070/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
@@ -329,7 +331,7 @@ reference and reports the first incompatible slot. It also reconstructs the runt
 row wrapper, then compares it with both the generated Rust and the verified
 implementation. A second read of the source and goal bytes binds unique nodes
 and observations to execution for a fixed mnemonic table. The production
-[business verdict](https://github.com/the-omega-institute/omega64lang/blob/ee413410611d7d226cdd18a5e12ea8a51d76afa1/crates/omega64lang-core/src/business_verdict.rs)
+[business verdict](https://github.com/the-omega-institute/omega64lang/blob/a7da65f795ac43131e0c879030e70f7edb697070/crates/omega64lang-core/src/business_verdict.rs)
 accepts exactly when the source and goals parse, the graph is closed,
 the operand layouts agree, the reference has a unique entry, and the Rust
 bytes equal its prefix followed by the canonical statements. On success

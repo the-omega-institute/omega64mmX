@@ -2,9 +2,7 @@
 set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
-kernel=dff407b0dd02a31917eb22912208b707689fd3e5
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
-compiler=ee413410611d7d226cdd18a5e12ea8a51d76afa1
 compiler_source=da7aa2c44f18b7729a602e07577e2d410b2b7376728022e75c349fb43cf4134b
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
@@ -303,9 +301,10 @@ publish_result() {
 
 generation=
 mode=${1-}
+require_revision omega64lang "$compiler"
+require_revision omega64mm0 "$kernel"
 case "$#:${1-}" in
     2:--offline|4:--offline)
-        require_language_pin "$compiler"
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
         shift 2
         offline_identity "$@" || exit 2
@@ -326,7 +325,6 @@ case "$#:${1-}" in
     *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
-require_language_pin "$compiler"
 work=$(mktemp -d)
 scratch=$work
 publish_dir=
@@ -341,15 +339,6 @@ git -C "$work/omega64mm0" checkout -q --detach "$kernel"
 cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
 cargo build --locked --release --bin omega64mmx-cli --message-format=json-render-diagnostics > "$work/release.json"
-# Link the independent reference test to the library used by this release.
-jq -ser --arg pin "$kernel" '
-    [.[] | select(.reason == "compiler-artifact" and .target.name == "omega64mm0_core" and
-        .target.kind == ["lib"] and (.package_id | startswith(
-            "git+https://github.com/the-omega-institute/omega64mm0.git?rev=" + $pin + "#")))]
-    | if length == 1 then .[0] else error("expected one pinned MM0 library") end
-    | .target.src_path, ([.filenames[] | select(endswith(".rlib"))]
-        | if length == 1 then .[0] else error("expected one MM0 rlib") end)
-' "$work/release.json" > "$work/kernel-artifact"
 build_receiver "$work"
 bin="$work/omega64mm0/target/release"
 curl -fsSL "https://codeload.github.com/the-omega-institute/mm0/tar.gz/$reference" -o "$work/mm0.tar.gz"

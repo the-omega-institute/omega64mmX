@@ -1,4 +1,7 @@
 # Use the same pinned sources and export order in verification and delivery.
+kernel=dff407b0dd02a31917eb22912208b707689fd3e5
+compiler=a7da65f795ac43131e0c879030e70f7edb697070
+
 run_verus() { .chrono-harness/bin/verus "$@"; }
 
 check_row_prefix() (
@@ -8,34 +11,50 @@ check_row_prefix() (
 
 prepare_imports() (
     dir=$1
+    # Select by target before checking the pin, so a second build at a
+    # different revision cannot disappear from the uniqueness check.
     artifact() {
-        jq -ser --arg field "$1" --arg name "$2" '
-            [.[] | select(.reason == "compiler-artifact" and
-                .target.name == $name and .target.kind == ["lib"])]
-            | if length == 1 then .[0] else error("expected one built library for \($name)") end
-            | if $field == "source" then .target.src_path else
-                [.filenames[] | select(endswith(".rlib"))]
-                | if length == 1 then .[0] else error("expected one rlib for \($name)") end end
-        ' "$dir/release.json"
+        require_revision "$1" "$2" || return $?
+        fields=$(jq -r --arg name "${1}_core" '
+            select(.reason == "compiler-artifact" and
+                .target.name == $name and .target.kind == ["lib"])
+            | (.package_id, .target.src_path, (.filenames[] | select(endswith(".rlib"))))
+            | if type == "string" and length > 0 and index("\n") == null and index("\u0000") == null
+              then . else error("invalid field for \($name)") end
+        ' "$dir/release.json") || return $?
+        if ! {
+            IFS= read -r package && IFS= read -r source_file &&
+                IFS= read -r library && ! IFS= read -r extra
+        } <<EOF
+$fields
+EOF
+        then
+            printf '%s_core: expected one source and one rlib\n' "$1" >&2
+            return 1
+        fi
+        case "$package" in
+            "git+https://github.com/the-omega-institute/$1.git?rev=$2#$1-core@"?*) ;;
+            *) printf '%s_core: unexpected Cargo package\n' "$1" >&2; return 1 ;;
+        esac
     }
-    kernel=$(artifact source omega64mm0_core) || return $?
-    library=$(artifact library omega64mm0_core) || return $?
-    language=$(artifact source omega64lang_core) || return $?
+    artifact omega64mm0 "$kernel" || return $?
+    kernel_source=$source_file kernel_library=$library
+    artifact omega64lang "$compiler" || return $?
+    language_source=$source_file language_library=$library
     # Link the independent meet proof to the receiver's release artifact.
-    rustc --edition=2021 --test "${kernel%/src/lib.rs}/tests/cases.rs" \
-        --extern "omega64mm0_core=$library" -o "$dir/genesis-reference" || return $?
+    rustc --edition=2021 --test "${kernel_source%/src/lib.rs}/tests/cases.rs" \
+        --extern "omega64mm0_core=$kernel_library" -o "$dir/genesis-reference" || return $?
     check_genesis_reference "$dir/genesis-reference" || return $?
     prove() {
         run_verus --crate-type=lib --edition=2021 --no-cheating \
             --no-external-by-default --num-threads 2 --compile "$@"
     }
     prove --crate-name omega64mm0_core --export "$dir/kernel.vir" \
-        "$kernel" -o "$dir/libomega64mm0_core.rlib" || return $?
+        "$kernel_source" -o "$dir/libomega64mm0_core.rlib" || return $?
     prove --crate-name omega64lang_core --export "$dir/language.vir" \
-        "$language" -o "$dir/libomega64lang_core.rlib" || return $?
+        "$language_source" -o "$dir/libomega64lang_core.rlib" || return $?
     prove --crate-name omega64mmx_core --export "$dir/receiver.vir" \
         crates/omega64mmx-core/src/lib.rs -o "$dir/libomega64mmx_core.rlib" || return $?
-    language_library=$(artifact library omega64lang_core) || return $?
     rustc --edition=2021 checks/rows/prefix.rs \
         --extern "omega64lang_core=$language_library" -o "$dir/prefix" || return $?
     "$dir/prefix" > "$dir/runtime" || return $?
@@ -286,10 +305,10 @@ bootstrap_error() {
     return 1
 }
 
-require_language_pin() {
-    [ "${#1}" = 40 ] || { bootstrap_error 'expected a pinned omega64lang commit'; return 1; }
-    case "$1" in
-        *[!0123456789abcdef]*) bootstrap_error 'expected a pinned omega64lang commit'; return 1 ;;
+require_revision() {
+    [ "${#2}" = 40 ] || { bootstrap_error "expected a pinned $1 commit"; return 1; }
+    case "$2" in
+        *[!0123456789abcdef]*) bootstrap_error "expected a pinned $1 commit"; return 1 ;;
     esac
 }
 
