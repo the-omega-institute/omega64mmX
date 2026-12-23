@@ -23,8 +23,8 @@ digest and exact rustc version. The source digest is fixed by the receiver.
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 After B and C pass, this publishes C. Obtain this checkout and its
 [manifest](spec/replay.sha256) independently. Use `sh replay.sh --tools NEW_BIN`
-to build the pure Rust checker, standard C checker, question and research
-receivers, paired receiver, business auditor and same-build reference test. Keep these seven
+to build the pure Rust checker, standard C checker, research
+receiver, paired receiver, business auditor and same-build reference test. Keep these six
 executables, genesis and checker.receipt together in a trusted directory.
 Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE` from
 the checkout. Before and after replay the receiver compares local build
@@ -225,9 +225,9 @@ Wrong graph, changed output, proof failure or missing evidence --> reject
 Each MM0 conversion assumes a board of 64 literal ok entries. The kernel
 candidate checks only MM0 and MMB under the selected genesis. The receiver
 chooses the original question. The language auditor and bootstrap use the
-language repository's own closed-calculation checks. The frozen K5 relation
-is retained there as a mathematical specification, with historical comparisons
-in a separate test workspace. Remaining proof and adoption obligations are
+language repository's own closed-calculation checks. The K5 relation
+is retained there as a mathematical specification. The separate test workspace
+uses the local language core directly. Remaining proof and adoption obligations are
 tracked by [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
 
 ## What a successful replay establishes
@@ -310,13 +310,13 @@ independent Rust replay of these concrete inputs. On the selector graph,
 nodes 54 and 73 return the same word. Node 74 must reference 73.
 Substituting 54 or changing the final remainder on node 95 fails replay.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/15bad81e5f4c02ce706402c9202bf1c02881acee/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/897ae77ded6abff22d885376784e2b37d1b322a8/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/15bad81e5f4c02ce706402c9202bf1c02881acee/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/897ae77ded6abff22d885376784e2b37d1b322a8/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
@@ -329,7 +329,7 @@ reference and reports the first incompatible slot. It also reconstructs the runt
 row wrapper, then compares it with both the generated Rust and the verified
 implementation. A second read of the source and goal bytes binds unique nodes
 and observations to execution for a fixed mnemonic table. The production
-[business verdict](https://github.com/the-omega-institute/omega64lang/blob/15bad81e5f4c02ce706402c9202bf1c02881acee/crates/omega64lang-core/src/business_verdict.rs)
+[business verdict](https://github.com/the-omega-institute/omega64lang/blob/897ae77ded6abff22d885376784e2b37d1b322a8/crates/omega64lang-core/src/business_verdict.rs)
 accepts exactly when the source and goals parse, the graph is closed,
 the operand layouts agree, the reference has a unique entry, and the Rust
 bytes equal its prefix followed by the canonical statements. On success

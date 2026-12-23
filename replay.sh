@@ -4,8 +4,8 @@ set -eu
 repo=$(pwd -P)
 kernel=dff407b0dd02a31917eb22912208b707689fd3e5
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
-compiler=15bad81e5f4c02ce706402c9202bf1c02881acee
-compiler_source=728e09d1a8314ebb8c65b4fc308e243526bbd7be82f70a2fccdc7c4beeb7b8fa
+compiler=897ae77ded6abff22d885376784e2b37d1b322a8
+compiler_source=da7aa2c44f18b7729a602e07577e2d410b2b7376728022e75c349fb43cf4134b
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 bundle_artifacts='program.nodes program.rs program.mm0 program.mm1 program.mmb actual trajectory
@@ -38,7 +38,7 @@ select_bootstrap_compiler() {
 prepare_checkers() {
     mkdir -- "$1"
     cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli \
-        target/release/omega64mmx-question "$work/omega64mmx-receive" "$business_audit" "$work/genesis-reference" "$1/"
+        "$work/omega64mmx-receive" "$business_audit" "$work/genesis-reference" "$1/"
     cp -- "$work/omega64mm0/spec/genesis.mm0" "$1/"
     checker_record "$1" > "$1/checker.receipt"
 }
@@ -340,7 +340,7 @@ git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-instit
 git -C "$work/omega64mm0" checkout -q --detach "$kernel"
 cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
-cargo build --locked --release --workspace --message-format=json-render-diagnostics > "$work/release.json"
+cargo build --locked --release --bin omega64mmx-cli --message-format=json-render-diagnostics > "$work/release.json"
 # Link the independent reference test to the library used by this release.
 jq -ser --arg pin "$kernel" '
     [.[] | select(.reason == "compiler-artifact" and .target.name == "omega64mm0_core" and

@@ -734,14 +734,15 @@
     },
     {
       "path": "spec/catalog.json",
-      "owner": "host",
-      "surface": "documentation",
+      "owner": "omega-certificate",
+      "surface": "test",
       "cost": "unmeasured",
-      "edges": [],
-      "verification": {
-        "role": "data",
-        "roots": []
-      }
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        }
+      ]
     },
     {
       "path": "Cargo.toml",

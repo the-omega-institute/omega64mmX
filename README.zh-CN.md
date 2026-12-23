@@ -17,7 +17,7 @@
 
 四进制按轴读作 `10|10|10`，每一位为 2。二进制分块读作 `101|010`，高三位为 5，低三位为 2。二者指向同一个六位字。按位重排以保留坐标是另外的操作。末行得到 1 不能单独说明唯一性，例如 {40,42} 右移 42 位也得到 1。
 
-编译器和业务程序都由 .o64 生成 Rust。新核验器只对照选定的 MM0 与 MMB。接收方独立重建原题、验证 Rust 字节，再由生产端编译运行并核对输出。引导和语言审计使用语言仓自身的闭合计算检查，冻结的 K5 关系作为数学规格保留，历史对照在独立测试工作区运行。剩余证明与采用义务由 #42 跟踪。
+编译器和业务程序都由 .o64 生成 Rust。新核验器只对照选定的 MM0 与 MMB。接收方独立重建原题、验证 Rust 字节，再由生产端编译运行并核对输出。引导和语言审计使用语言仓自身的闭合计算检查，K5 关系作为本地数学规格保留，独立测试工作区直接引用语言核心库。剩余证明与采用义务由 #42 跟踪。
 
 ## 候选证明的逐行验收
 
@@ -85,7 +85,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 逐行查证
 
-以去注释后的零基序号连接 [源操作和前行引用](tests/ch38.o64)、[展开输入和期望](tests/ch38.goal) 与 [目录](spec/catalog.json)。formulasZeroBasedInclusive 给出公式所在小节，domainByInstructionId 数组第 i 项给出第 i 行在 [K0 域表](https://github.com/the-omega-institute/omega64mm0/blob/e9d4734c37c8a189145b9a2d697d7d2c33ed90b2/spec/judgments.md#L80) 的规则号。例 11 行读第 9 行的结果，规则 7 在再次失配时保留原字。独立模型还原质指数向量所指整数 12 和 130。
+以去注释后的零基序号连接 [源操作和前行引用](tests/ch38.o64)、[展开输入和期望](tests/ch38.goal) 与 [目录](spec/catalog.json)。formulasZeroBasedInclusive 给出公式所在小节，domainByInstructionId 数组第 i 项给出第 i 行在 [K0 域表](https://github.com/the-omega-institute/omega64mm0/blob/dff407b0dd02a31917eb22912208b707689fd3e5/spec/judgments.md#L64-L96) 的规则号。例 11 行读第 9 行的结果，规则 7 在再次失配时保留原字。独立模型还原质指数向量所指整数 12 和 130。
 
 原 49 行有 23 次引用，使用 28 种操作。扩展到 75 行后有 47 次引用、29 种操作，尚缺 and、xor、shl、neg。正例涵盖双次变焦、命中后失配、两种除法和两种乘法顺序。另测进借位、溢出、零除、非互素不相容和约束重复或矛盾。只对独立且相容的 k 个二元线性条件使用 2^k × 2^(6−k)。完整枚举范围限于指定的 64 个地址、60 种余数组合、2016 对时钟输入及三代吸收的 64³ 种情形。计数没有涵盖全部 u64 输入和所有指令分支。
 
@@ -100,7 +100,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 用 `sh replay.sh --bootstrap B1_DELIVERY NEW_DIR` 试跑本地语言交付。新目录保留两代的包、SHA-256 清单、进程记录和 `status`。两代通过且互换包被拒绝时写入试跑回执 `replay.receipt`。标准导出以科研仓固定的语言提交作为版本身份。[B2](https://github.com/the-omega-institute/omega64mmX/issues/7) 记录首次双代交付，[B4](https://github.com/the-omega-institute/omega64mmX/issues/19) 跟踪独立编译器采用。
 引导的 provenance 保留三行，记录编译器源摘要、种子摘要与准确的 rustc 版本。编译器源摘要由接收者固定。
 
-用 `sh replay.sh --export NEW_DIR` 在两代通过后导出 C。接收方独立取得科研提交、[摘要清单](spec/replay.sha256)、原始源码和目标，运行 `sh replay.sh --tools NEW_BIN`。工具目录包含纯 Rust 核验器、标准 C 核验器、原题检查器、科研检查器、逐行接收器、语言审计器、同构建参考测试和 genesis。保留本地 checker.receipt，在可信 PATH 最前端加入工具目录，运行 `sh replay.sh --offline BUNDLE`。前后均核对工具摘要和本地输入。接收者须控制源码、构建、工具和记录，检查期间保持工具和包只读。记录和工具若同时被替换，单靠摘要无法认证来源。
+用 `sh replay.sh --export NEW_DIR` 在两代通过后导出 C。接收方独立取得科研提交、[摘要清单](spec/replay.sha256)、原始源码和目标，运行 `sh replay.sh --tools NEW_BIN`。工具目录包含纯 Rust 核验器、标准 C 核验器、科研检查器、逐行接收器、语言审计器、同构建参考测试和 genesis。单步原题检查器单独构建。保留本地 checker.receipt，在可信 PATH 最前端加入工具目录，运行 `sh replay.sh --offline BUNDLE`。前后均核对工具摘要和本地输入。接收者须控制源码、构建、工具和记录，检查期间保持工具和包只读。记录和工具若同时被替换，单靠摘要无法认证来源。
 
 对 `--bootstrap` 交付的两份原包，分别用 `sh replay.sh --offline NEW_DIR/B/bundle B EXECUTABLE_SHA256` 和对应的 C 命令复验。由收方指定预期代次，从独立核实的 B1 对应编译器取得可执行文件摘要。不得从待验包读取这两项作为预期。即使两代编译器逐字相同，也要同时核对代次和摘要。生产重放在出具回执前检查两份原包，并确认互换代次或给错摘要会被拒绝。
 
@@ -186,7 +186,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 `program.nodes` 的 `tick` 行在原十二列后追加普通余数序列，末项为零。接收者按独立源码和目标解析前行引用，绑定节点号、物理行号、操作和实参，逐步检查余数、除数严格下降、最大公约数不变以及自然停在零。生产 `--finite-check` 同时读取实际 `finite.nodes`、有限批源码、目标和观察结果，复算 2,016 对输入的 6,404 步。只有 `(55,34)` 需要八步。离线复验交付主图零基节点 25、26 的九步，节点 25 从节点 24 取被除数。这些具体轨迹由 Rust 独立重放。
 
-[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/15bad81e5f4c02ce706402c9202bf1c02881acee/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/15bad81e5f4c02ce706402c9202bf1c02881acee/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。在该入口语法下，行数、操作码以及三个槽位中的字面量或引用都有唯一解析。语言仓闭合检查后，接收端用生成的域检查、元数和求值函数复验图与目标的投影。证明覆盖复验成功与图闭合的双向等价，并从已核实的操作数构造数值轨迹。审计器检查引用的视图，并报告首个不兼容的槽位。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。接收端再次读取源码和目标字节。[业务判决](https://github.com/the-omega-institute/omega64lang/blob/15bad81e5f4c02ce706402c9202bf1c02881acee/crates/omega64lang-core/src/business_verdict.rs)使用固定的助记符表。字节判决成功当且仅当源码和目标符合语法，图闭合且所有引用的视图相容，参考文件入口唯一，并且 Rust 逐字节等于该入口前的前缀与规范语句的拼接。成功时，规范入口有完整正常轨迹，且所有完整正常轨迹都与唯一的目标观测逐行相符。与冻结解析器的等价性、所有合法输入都能编译、运行时重建与提取、打印和外部工具仍在这项证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与闭合检查共同核对实际轨迹。
+[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/897ae77ded6abff22d885376784e2b37d1b322a8/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/897ae77ded6abff22d885376784e2b37d1b322a8/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。在该入口语法下，行数、操作码以及三个槽位中的字面量或引用都有唯一解析。语言仓闭合检查后，接收端用生成的域检查、元数和求值函数复验图与目标的投影。证明覆盖复验成功与图闭合的双向等价，并从已核实的操作数构造数值轨迹。审计器检查引用的视图，并报告首个不兼容的槽位。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。接收端再次读取源码和目标字节。[业务判决](https://github.com/the-omega-institute/omega64lang/blob/897ae77ded6abff22d885376784e2b37d1b322a8/crates/omega64lang-core/src/business_verdict.rs)使用固定的助记符表。字节判决成功当且仅当源码和目标符合语法，图闭合且所有引用的视图相容，参考文件入口唯一，并且 Rust 逐字节等于该入口前的前缀与规范语句的拼接。成功时，规范入口有完整正常轨迹，且所有完整正常轨迹都与唯一的目标观测逐行相符。与冻结解析器的等价性、所有合法输入都能编译、运行时重建与提取、打印和外部工具仍在这项证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与闭合检查共同核对实际轨迹。
 
 ## 三段有序轨迹
 
@@ -199,6 +199,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 接收者独立指定原始程序与[已固定的内核规格](https://github.com/the-omega-institute/omega64mm0/commit/dff407b0dd02a31917eb22912208b707689fd3e5)。目前支持 1 至 4096 行 `plus`、`minus`、`neg`、`meet`、`and`、`or`、`xor`、`shl`、`shr`、`plane`、`no11`、`pinch`、`coherence`、`transpose`、`zoom`、`cell`、`conj`、`shadow`、`count`、`eyes`、`shell`、`quot`、`rem`、`div`、`mod`、`times`、`tick`、`crt`、`dot`、`spin`、`mulq`、`step`、`hit`。单独的 `--o64` 只核对题面。核验编译后的证明时运行
 
 ```sh
+cargo build --locked --release --bin omega64mmx-question
 target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
 ```
 

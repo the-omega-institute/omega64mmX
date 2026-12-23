@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "omega64lang-core"
 version = "0.1.0"
-source = "git+https://github.com/the-omega-institute/omega64lang.git?rev=15bad81e5f4c02ce706402c9202bf1c02881acee#15bad81e5f4c02ce706402c9202bf1c02881acee"
+source = "git+https://github.com/the-omega-institute/omega64lang.git?rev=897ae77ded6abff22d885376784e2b37d1b322a8#897ae77ded6abff22d885376784e2b37d1b322a8"
 
 [[package]]
 name = "omega64mm0-core"

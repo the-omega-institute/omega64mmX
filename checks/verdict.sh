@@ -94,7 +94,7 @@ checker_record() (
         crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs \
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
-        crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs \
+        crates/omega64mmx-cli/src/joint.rs \
         checks/rows/receive.rs checks/rows/target.rs checks/rows/clock.rs checks/rows/division.rs \
         checks/rows/product.rs checks/rows/hamilton.rs checks/rows/lanes.rs \
         checks/rows/transition.rs checks/rows/counts.rs checks/rows/crt.rs \
@@ -103,7 +103,7 @@ checker_record() (
         crates/omega64mmx-cli/src/tick.rs \
         tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256 || exit 1
     CDPATH='' cd -P "$1" || exit 1
-    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64mmx-receive omega64-audit genesis-reference; do
+    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
             printf 'invalid local checker %s\n' "$name" >&2
             exit 1
@@ -114,7 +114,7 @@ checker_record() (
         printf '%s\n' 'invalid local genesis.mm0' >&2
         exit 1
     }
-    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64mmx-receive omega64-audit genesis-reference genesis.mm0
+    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference genesis.mm0
 )
 
 check_local_tools() {
