@@ -280,13 +280,13 @@ independent Rust replay of these concrete inputs. On the selector graph,
 nodes 54 and 73 return the same word. Node 74 must reference 73.
 Substituting 54 or changing the final remainder on node 95 fails replay.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/d5d5e50d60a59a317531a08a6bae6d3f64cc54af/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/aa393426393f341963fd8ccce45cb1e491ccb249/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/d5d5e50d60a59a317531a08a6bae6d3f64cc54af/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/aa393426393f341963fd8ccce45cb1e491ccb249/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
@@ -299,7 +299,7 @@ reference and reports the first incompatible slot. It also reconstructs the runt
 row wrapper, then compares it with both the generated Rust and the verified
 implementation. A second read of the source and goal bytes binds unique nodes
 and observations to execution for a fixed mnemonic table. The production
-[business verdict](https://github.com/the-omega-institute/omega64lang/blob/d5d5e50d60a59a317531a08a6bae6d3f64cc54af/crates/omega64lang-core/src/business_verdict.rs)
+[business verdict](https://github.com/the-omega-institute/omega64lang/blob/aa393426393f341963fd8ccce45cb1e491ccb249/crates/omega64lang-core/src/business_verdict.rs)
 accepts exactly when the source and goals parse, the graph is closed,
 the operand layouts agree, the reference has a unique entry, and the Rust
 bytes equal its prefix followed by the canonical statements. On success
