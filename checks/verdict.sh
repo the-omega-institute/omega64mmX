@@ -240,6 +240,17 @@ bootstrap_digest_text() {
     case "$1" in *[!0123456789abcdef]*) return 1 ;; esac
 }
 
+# A standard export carries only the C label. A bootstrap bundle also
+# requires the generation and executable digest selected by the receiver.
+offline_identity() {
+    generation= boot_digest=
+    [ "$#" != 0 ] || return 0
+    [ "$#" = 2 ] || return 2
+    case "$1" in B|C) ;; *) return 2 ;; esac
+    bootstrap_digest_text "$2" || return 2
+    generation=$1 boot_digest=$2
+}
+
 bootstrap_manifest() (
     seen=' '
     while IFS= read -r line || [ -n "$line" ]; do

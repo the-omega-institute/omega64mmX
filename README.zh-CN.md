@@ -102,6 +102,8 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 用 `sh replay.sh --export NEW_DIR` 在两代通过后导出 C。接收方独立取得科研提交、[摘要清单](spec/replay.sha256)、原始源码和目标，运行 `sh replay.sh --tools NEW_BIN`。工具目录包含纯 Rust 核验器、标准 C 核验器、原题检查器、科研检查器、逐行接收器、语言审计器、同构建参考测试和 genesis。保留本地 checker.receipt，在可信 PATH 最前端加入工具目录，运行 `sh replay.sh --offline BUNDLE`。前后均核对工具摘要和本地输入。接收者须控制源码、构建、工具和记录，检查期间保持工具和包只读。记录和工具若同时被替换，单靠摘要无法认证来源。
 
+对 `--bootstrap` 交付的两份原包，分别用 `sh replay.sh --offline NEW_DIR/B/bundle B EXECUTABLE_SHA256` 和对应的 C 命令复验。由收方指定预期代次，从独立核实的 B1 对应编译器取得可执行文件摘要。不得从待验包读取这两项作为预期。即使两代编译器逐字相同，也要同时核对代次和摘要。生产重放在出具回执前检查两份原包，并确认互换代次或给错摘要会被拒绝。
+
 ### 48 件原始证据的去向
 
 [原清单](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) 包含 47 件，另有 versions。保留 35 个路径，替代 13 件，另增两件选择器产物和六件闭合计算产物。新包有 42 个固定摘要和单独的 versions，共 43 个普通文件。缺件、多件、链接、摘要和版本错误均拒绝。

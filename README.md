@@ -32,6 +32,15 @@ inputs, versions and tool hashes against the receipt. Protect the checkout,
 bundle and tools throughout. Simultaneous replacement of the tools and
 receipt cannot be detected by this comparison alone.
 
+For each **unmodified** bundle from `--bootstrap`, use
+`sh replay.sh --offline NEW_DIR/B/bundle B EXECUTABLE_SHA256` and the
+corresponding C command. Take the generation from the expected delivery
+slot and the digest from the independently verified B1 compiler in that slot.
+Never derive either expectation from the supplied bundle. The receiver
+checks both fields even when the two compiler executables are identical.
+The production replay checks both original bundles and rejects a swapped
+generation or a wrong digest before issuing its receipt.
+
 ### Candidate proof pairs
 
 For the current compiler use the receiver from the trusted tools directory.

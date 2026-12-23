@@ -279,6 +279,8 @@ cp -R "$out" "$damaged"
         "$genesis" "$question" "$other/program.mm0" "$other/program.mmb" "$other/program.rs"
     expect_failure axis-foreign-rust 1 'Row(195)' omega64mmx-receive \
         "$genesis" "$question" "$original.mm0" "$original.mmb" "$other/program.rs"
+    expect_failure axis-original-source 1 'business Rust row 195: line 1058, byte 26883:' \
+        "$business_audit" --business "$question" "$goal" "$other/program.rs" "$trusted_program"
     expect_failure axis-original-goal 1 'Premise(195)' "$business_audit" --business \
         "$other.o64" "$goal" "$other/program.rs" "$trusted_program"
     sed '225s/ 0$/ 1/' "$original.actual" > "$damaged/axis.actual"

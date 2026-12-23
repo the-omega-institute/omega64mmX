@@ -225,6 +225,7 @@ replay_generation() {
     bootstrap_rejections
     finite_cases
     . ./checks/comparison.sh
+    sh replay.sh --offline "$out" "$generation" "$boot_digest"
     cp -- "$selected/program.rs" "$result/selector.rs"
     sha256sum "$result/selector.rs" >> "$boot_log"
     finished=$(date +%s%N)
@@ -283,6 +284,10 @@ check_pair() {
             case "$generation" in B) other=C ;; C) other=B ;; esac
             select_bootstrap_compiler
             expect_receiver_failure "$generation-receives-$other" 'versions differ' "$destination/$other/bundle" || exit 1
+            expect_failure "$generation-offline-receives-$other" 1 'versions differ' \
+                sh replay.sh --offline "$destination/$other/bundle" "$generation" "$boot_digest" || exit 1
+            expect_failure "$generation-offline-wrong-digest" 1 'versions differ' \
+                sh replay.sh --offline "$destination/$generation/bundle" "$generation" "$boot_source_digest" || exit 1
         done
     ) >> "$destination/status" 2>&1 || { cat "$destination/status" >&2; return 1; }
     cat "$destination/status"
@@ -299,9 +304,11 @@ publish_result() {
 generation=
 mode=${1-}
 case "$#:${1-}" in
-    2:--offline)
+    2:--offline|4:--offline)
         require_language_pin "$compiler"
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
+        shift 2
+        offline_identity "$@" || exit 2
         checker=$(command -v omega64mm0-cli) || exit 1
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
         tools=${checker%/*}
@@ -316,7 +323,7 @@ case "$#:${1-}" in
         [ -n "$2" ] && [ -n "$3" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 2 ;;
     2:--export|2:--tools|2:--k3)
         [ -n "$2" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || exit 2 ;;
-    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
+    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
 require_language_pin "$compiler"

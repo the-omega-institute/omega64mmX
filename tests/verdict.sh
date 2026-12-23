@@ -2,6 +2,28 @@
 set -eu
 . ./checks/verdict.sh
 
+# Only the receiver selects the generation and executable identity.
+(
+    digest=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    for expected in B C; do
+        offline_identity "$expected" "$digest"
+        [ "$generation" = "$expected" ] && [ "$boot_digest" = "$digest" ] || exit 1
+    done
+    offline_identity
+    [ -z "$generation" ] && [ -z "$boot_digest" ] || exit 1
+    invalid() {
+        rc=0
+        offline_identity "$@" || rc=$?
+        [ "$rc" = 2 ]
+    }
+    invalid B
+    invalid D "$digest"
+    invalid "" "$digest"
+    invalid C "${digest%?}"
+    invalid B "${digest%?}F"
+    invalid C "$digest" extra
+)
+
 # A failed import must stop the consumer even in a caller testing its status.
 (
     jq() {
