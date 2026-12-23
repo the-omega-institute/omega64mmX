@@ -260,6 +260,36 @@ expect_failure mmb-version 255 'Wrong version' mm0-c "$work/version.mmb" < "$out
 # a manifest mismatch cannot hide a missing semantic check.
 damaged="$work/damaged"
 cp -R "$out" "$damaged"
+
+# The receiver keeps both the request and the expected observations. Even a
+# valid proof for a different connection cannot establish this request.
+(
+    question="$repo/tests/axis.o64"
+    goal="$repo/tests/axis.goal"
+    original="$out/axis"
+    other="$work/axis-other"
+    sed '44s/\$41 /$16 /' "$question" > "$work/axis-equal.o64"
+    expect_failure axis-equal 1 'Name(43)' omega64mmx-receive \
+        "$genesis" "$work/axis-equal.o64" "$original.mm0" "$original.mmb" "$original.rs"
+    sed '196s/\$193 /$190 /' "$question" > "$other.o64"
+    compile_input "$other.o64" "$genesis" "$other"
+    "$mm1" compile -W -s "$other/program.mm1" "$other/program.mmb"
+    verify_business "$other.o64" "$other/program"
+    expect_failure axis-rewired 1 'Name(195)' omega64mmx-receive \
+        "$genesis" "$question" "$other/program.mm0" "$other/program.mmb" "$other/program.rs"
+    expect_failure axis-foreign-rust 1 'Row(195)' omega64mmx-receive \
+        "$genesis" "$question" "$original.mm0" "$original.mmb" "$other/program.rs"
+    expect_failure axis-original-goal 1 'Premise(195)' "$business_audit" --business \
+        "$other.o64" "$goal" "$other/program.rs" "$trusted_program"
+    sed '225s/ 0$/ 1/' "$original.actual" > "$damaged/axis.actual"
+    reject_goal axis-false-result 224 "$question" "$damaged/axis.actual" "$original.rs"
+    expect_receiver_failure axis-execution 'axis.actual: FAILED' "$damaged"
+    cp "$original.actual" "$damaged/"
+    mv "$damaged/axis.mmb" "$work/absent-axis.mmb"
+    expect_receiver_failure axis-absent 'expected 43 regular files, got 42' "$damaged"
+    mv "$work/absent-axis.mmb" "$damaged/axis.mmb"
+    verify_bundle "$damaged"
+)
 # Nodes 54 and 73 have equal values. Only the original reference is valid.
 sed 's/^74 75 meet board64 3 72 73 /74 75 meet board64 3 72 54 /' "$out/selector.nodes" > "$damaged/selector.nodes"
 expect_failure selector-rewire 1 'node 74 source line 75: reference bits or raw operands differ' omega64mmx-cli --selectors "$damaged"
@@ -328,10 +358,10 @@ cp "$out/part2."* "$damaged/"
 cp "$out/part0.mmb" "$damaged/part1.mmb"
 expect_receiver_failure swapped-selector 'part1.mmb: FAILED' "$damaged"
 mv "$damaged/part1.mmb" "$work/swapped-proof"
-expect_receiver_failure missing-selector 'expected 37 regular files, got 36' "$damaged"
+expect_receiver_failure missing-selector 'expected 43 regular files, got 42' "$damaged"
 cp "$out/part1.mmb" "$damaged/"
 cp "$damaged/part1.mm0" "$damaged/.extra"
-expect_receiver_failure undeclared 'expected 37 regular files, got 38' "$damaged"
+expect_receiver_failure undeclared 'expected 43 regular files, got 44' "$damaged"
 mv "$damaged/.extra" "$work/extra"
 mv "$damaged/part1.mm0" "$work/missing"
-expect_receiver_failure absent-proof 'expected 37 regular files, got 36' "$damaged"
+expect_receiver_failure absent-proof 'expected 43 regular files, got 42' "$damaged"

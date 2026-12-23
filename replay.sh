@@ -12,7 +12,8 @@ bundle_artifacts='program.nodes program.rs program.mm0 program.mm1 program.mmb a
 part0.actual part0.mm0 part0.mm1 part0.mmb part0.nodes part0.o64 part0.rs
 part1.actual part1.mm0 part1.mm1 part1.mmb part1.nodes part1.o64 part1.rs
 part2.actual part2.mm0 part2.mm1 part2.mmb part2.nodes part2.o64 part2.rs
-selector.o64 selector.goal selector.mm0 selector.mm1 selector.mmb selector.actual selector.nodes selector.rs'
+selector.o64 selector.goal selector.mm0 selector.mm1 selector.mmb selector.actual selector.nodes selector.rs
+axis.mm0 axis.mm1 axis.mmb axis.actual axis.nodes axis.rs'
 versions() {
     printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
 }
@@ -92,6 +93,11 @@ verify_bundle() {
     "$tools/omega64mmx-cli" "$1/actual" || return 1
     addresses=$("$tools/omega64mmx-cli" --selectors "$1") || return 1
     verify_business "$1/selector.o64" "$1/selector" || return 1
+    # Bind the independent question, not the producer's description of it.
+    verify_business "$repo/tests/axis.o64" "$1/axis" || return 1
+    "$tools/omega64mm0-cli" verify --genesis "$genesis" --target "$1/axis.mm0" \
+        --proof "$1/axis.mmb" --require-witness || return 1
+    cmp "$repo/tests/axis.goal" "$1/axis.actual" || return 1
     "$tools/omega64mmx-cli" --trajectory "$1" || return 1
     for segment in part0 part1 part2; do
         base="$1/$segment"
@@ -108,7 +114,7 @@ verify_bundle() {
     printf '%s\n' 'Section 38.25, fixed board premise, 64/64 addresses. No11 has 21 members, maximum 42.' "$addresses" \
         'Interleaved node 59 = {42}. Complement with No11 node 72 = {21,42}. Forward node 74 = {42}. Reverse selector node 80 = {21}.'
     printf '%s\n' "$record"
-    sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
+    sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256
 }
 
 expect_receiver_failure() {
@@ -151,6 +157,16 @@ produce_bundle() {
         "$mm1" compile -W -s "$trace/$part.mm1" "$trace/$part.mmb"
     done
     mv "$trace"/* "$out/"
+    # Sixteen batches of 64 independent F4 cases, with two differences per batch.
+    axis="$work/axis"
+    compile_input "$repo/tests/axis.o64" "$genesis" "$axis"
+    compile_rust "$axis/program.rs" "$work/axis-native" "$repo/tests/axis.o64" "$repo/tests/axis.goal"
+    run_rust "$work/axis-native" > "$out/axis.actual"
+    cmp "$repo/tests/axis.goal" "$out/axis.actual"
+    for ext in mm0 mm1 nodes rs; do
+        mv -- "$axis/program.$ext" "$out/axis.$ext"
+    done
+    "$mm1" compile -W -s "$out/axis.mm1" "$out/axis.mmb"
     bundle_versions > "$out/versions"
 }
 

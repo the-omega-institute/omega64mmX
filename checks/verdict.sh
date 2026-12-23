@@ -90,7 +90,7 @@ build_receiver() (
 checker_record() (
     versions || exit 1
     sha256sum Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml \
-        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs \
+        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-core/src/affine.rs \
         crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs \
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
@@ -101,7 +101,7 @@ checker_record() (
         checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs checks/rows/runtime.prefix \
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         crates/omega64mmx-cli/src/tick.rs \
-        tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256 || exit 1
+        tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256 || exit 1
     CDPATH='' cd -P "$1" || exit 1
     for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
@@ -375,6 +375,8 @@ verify_delivered_rust() (
         audit_business "$auditor" "$base.o64" "$base.actual" "$base.rs" \
             "$reference_program" || return $?
     done
+    audit_business "$auditor" "$repo/tests/axis.o64" "$repo/tests/axis.goal" \
+        "$1/axis.rs" "$reference_program" || return $?
 )
 
 compile_rust() (

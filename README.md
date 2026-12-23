@@ -188,8 +188,8 @@ extraction digest. Changes require fresh compiler output.
 ### Evidence mapping
 
 The [original manifest](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) listed 47 files alongside versions.
-Of those 48 paths, 35 remain, 13 have replacements and two new paths carry the selector code and graph.
-The current export has 36 hashed regular files and a separate versions file.
+Of those 48 paths, 35 remain and 13 have replacements. Two new paths carry the selector code and graph. Six more carry the affine program.
+The current export has 42 hashed regular files and a separate versions file.
 Links, missing or extra members, wrong versions and changed bytes fail replay.
 
 | Original members | Current evidence and consumer |
@@ -204,6 +204,7 @@ Links, missing or extra members, wrong versions and changed bytes fail replay.
 | partN.selector.{mm0,mm1,mmb} (9) | For each N and extension, partN now carries the selector columns in its sound rows. The corresponding MM0 states the claims, MM1 produces the proof and MMB carries the compiled proof. |
 | selector.o64, selector.goal, selector.actual and selector.{mm0,mm1,mmb} (6) | Keep all six. The receiver rebuilds the source and goals and checks the observed words and proof. |
 | Added selector.rs and selector.nodes (2) | The auditor checks the fifth Rust file offline. `--selectors` checks the 98 node records against the local request, including views, raw references and ten remainders on three tick rows. |
+| Added axis.mm0, axis.mm1, axis.mmb, axis.nodes, axis.rs and axis.actual (6) | Both generations use the receiver’s [fixed source](tests/axis.o64) and [expected trace](tests/axis.goal). Verify the proof and wiring, check all six digests and compare every output row. |
 
 ```text
 Receiver source and goals --> graph, constraints and observed results
@@ -222,9 +223,29 @@ tracked by [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
 
 ## What a successful replay establishes
 
+### Affine closure in section 38.58
+
+The [v0.2.0 release condition](https://github.com/the-omega-institute/omega64mm0/issues/35)
+uses three independent two-bit coordinates over F4, with w² = w + 1.
+The [Verus proof](crates/omega64mmx-core/src/affine.rs) checks composition
+in order, closure, identity and the correspondence between packed bits
+and the scalar operation. The [Rust test](crates/omega64mmx-core/tests/affine.rs)
+uses a multiplication table to check every ordered pair of maps on each
+of 64 inputs and reconstruct the receiver's source and goals.
+
+One coordinate has 16 affine maps. For each of 16 outer maps, the 64 bits
+cover every inner map and input. Each 45-row batch compares both coefficients
+of sequential and composed evaluation. B and C each deliver 720 rows with
+1,440 MM0 theorems. All 32 difference words must vanish. Exchanging two
+zero-valued references on line 44 still changes the required wiring. Offline
+replay checks the recorded trace against local goals and audits the Rust
+source without running the supplied code.
+
+### Program and proof boundaries
+
 Before each business compilation, the pinned language auditor checks the
 emitted Rust against the source edges, independent goals and a runtime prefix
-from a manifest-checked program. This covers the main program, selector and
+from a manifest-checked program. This covers the main program, selector, affine program and
 three segments in each generation. It assumes an isolated workspace with
 stable files. The offline receiver checks the delivered bytes, targets and
 proofs. It does not rebuild the compiler or run the selector Rust.

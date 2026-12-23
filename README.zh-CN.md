@@ -104,7 +104,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ### 48 件原始证据的去向
 
-[原清单](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) 包含 47 件，另有 versions。保留 35 个路径，替代 13 件，新增两件。新包有 36 个固定摘要和单独的 versions，共 37 个普通文件。缺件、多件、链接、摘要和版本错误均拒绝。
+[原清单](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) 包含 47 件，另有 versions。保留 35 个路径，替代 13 件，另增两件选择器产物和六件闭合计算产物。新包有 42 个固定摘要和单独的 versions，共 43 个普通文件。缺件、多件、链接、摘要和版本错误均拒绝。
 
 | 原文件和件数 | 当前证据与验收 |
 | --- | --- |
@@ -118,6 +118,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 | partN.selector.{mm0,mm1,mmb}，9 | 各段选择列并入同段同扩展名的 partN 文件。MM0 的 sound 行给出声明，MM1 构造证明，MMB 承载编译结果。 |
 | selector 的 .o64、.goal、.actual、.mm0、.mm1、.mmb，6 | 六件都保留。接收方重建原题和目标，核对实际输出和证明。 |
 | 新增 selector.rs 和 selector.nodes，2 | 离线审计第五份 Rust。`--selectors` 根据本地原题核对 98 行节点的视图、原始引用及三行 tick 的十个余数。 |
+| 新增 axis.mm0、axis.mm1、axis.mmb、axis.nodes、axis.rs 和 axis.actual，6 | 接收方固定[源码](tests/axis.o64)和[逐行预期](tests/axis.goal)。核对六件摘要、证明、原始接线和所有实际观测。 |
 
 节点 54 和 73 的值相同，第 74 号节点必须引用 73。改接到 54 或者改写节点 95 的最后一个余数都会使验收失败。
 
@@ -163,7 +164,15 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 通过后能确认什么
 
-生产端每次编译业务 Rust 前都调用固定语言版本的独立审计器。它按原始引用、独立目标和与证明源码绑定的运行时前缀，逐字节检查 B、C 两代的主程序、选择器和三段轨迹，再编译同一份字节。要求隔离工作区内的文件保持稳定。离线端独立校验交付的五份 Rust 及其证明。
+### 第 38.58 节的仿射闭合
+
+[v0.2.0 的发布条件](https://github.com/the-omega-institute/omega64mm0/issues/35)采用三个独立的二位坐标。每轴在四元域中计算，满足 ω² = ω + 1。[Verus 证明](crates/omega64mmx-core/src/affine.rs)核对复合次序、闭合性、单位元以及并行位与标量运算的对应。[Rust 测试](crates/omega64mmx-core/tests/affine.rs)按乘法表逐一比较全部有序乘积在 64 个输入上的作用，并重建原题和预期。
+
+单轴有 16 种变换。每批固定一个外层变换，64 位覆盖全部内层变换和输入。每批 45 行，分别比较顺序求值和合成求值的两个系数。B、C 各交付 720 行和 1440 条具体 MM0 定理，32 个差值均须为零。第 44 行换成另一个同值引用也必须拒绝。离线入口用本地预期逐行核对记录，并审计 Rust 源码，不执行交付的代码。
+
+### 程序与证明的边界
+
+生产端每次编译业务 Rust 前都调用固定语言版本的独立审计器。它按原始引用、独立目标和与证明源码绑定的运行时前缀，逐字节检查 B、C 两代的主程序、选择器、闭合计算和三段轨迹，再编译同一份字节。要求隔离工作区内的文件保持稳定。离线端独立校验交付的六份 Rust 及其证明。
 
 [掩码检查器](crates/omega64mmx-core/src/claims.rs) 用 Verus 证明验收通过时有效域非空、见证在域内、所有域内地址的输出位一致。发现差异时报告最早地址。固定图、文件解析、期望掩码的生成与轨迹控制另行审查。条件定理保留固定位板前提。生成 Rust 的一般语义及 rustc 的正确性仍在证明范围外。
 
