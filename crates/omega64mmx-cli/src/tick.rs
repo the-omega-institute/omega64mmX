@@ -1,4 +1,6 @@
 use super::{Finding, Verdict};
+use omega64lang_core::{layout, Layout};
+use omega64mmx_core::arithmetic_source::rust_names;
 use std::{fs::File, io::Read, path::Path};
 
 const MAX_ROWS: usize = 4096;
@@ -97,11 +99,13 @@ fn remainders(mut a: u64, mut b: u64, out: u64, trace: &[&str]) -> Result<(), St
     Ok(())
 }
 
-// verus-boundary de9c0ea9f707155dcf662cd7677be6c88c783ba4588d85f88ae7d95d238eea67 Reconstructs source ordinals, references and goal values before accepting the node trace.
+// verus-boundary f25e2241649eeb5cd77e808a087103a96f866a721846c21d7743626e07567b97 Decodes the node text, reconstructs source references and compares the declared views with layout results.
 fn verify(source: &str, goals: &str, nodes: &str) -> Result<Statistics, String> {
     let mut goal_rows = goals.lines();
     let mut node_rows = nodes.split_inclusive('\n');
     let mut outputs = Vec::new();
+    let mut views = Vec::new();
+    let names = rust_names();
     let mut stats = Statistics::default();
     for (index, line) in source.lines().enumerate() {
         let physical = index + 1;
@@ -121,6 +125,7 @@ fn verify(source: &str, goals: &str, nodes: &str) -> Result<Statistics, String> 
             ));
         };
         let (mut refs, mut raw, mut resolved) = (0, [0; 3], [0; 3]);
+        let mut inputs = [None; 3];
         for (slot, token) in [x, y, z].into_iter().enumerate() {
             let reference = token.strip_prefix('$');
             let value = match reference {
@@ -131,10 +136,12 @@ fn verify(source: &str, goals: &str, nodes: &str) -> Result<Statistics, String> 
             raw[slot] = value;
             resolved[slot] = if reference.is_some() {
                 refs |= 1 << slot;
-                usize::try_from(value)
+                let prior = usize::try_from(value)
                     .ok()
-                    .and_then(|i| outputs.get(i).copied())
-                    .ok_or_else(|| format!("{location}: invalid prior row {value}"))?
+                    .filter(|&i| i < outputs.len())
+                    .ok_or_else(|| format!("{location}: invalid prior row {value}"))?;
+                inputs[slot] = Some(views[prior]);
+                outputs[prior]
             } else {
                 value
             };
@@ -174,11 +181,31 @@ fn verify(source: &str, goals: &str, nodes: &str) -> Result<Statistics, String> 
         if [*ax, *ay, *az].map(decimal) != resolved.map(Some) || decimal(result) != Some(out) {
             return Err(format!("{location}: resolved operands or result differ"));
         }
+        let code = names
+            .iter()
+            .position(|&name| name == op.as_bytes())
+            .ok_or_else(|| format!("{location}: unknown operation {op}"))?;
+        let [x, y, z] = inputs;
+        let result_view = layout(code as u64 + 1, x, y, z)
+            .map_err(|slot| format!("{location}: incompatible layout at operand {slot}"))?;
+        let expected = match result_view {
+            Layout::Matrix => "matrix64",
+            Layout::Board => "board64",
+            Layout::Cell => "cell6",
+            Layout::Slots => "slots64",
+            Layout::Prime => "prime64",
+            Layout::Bool => "bool1",
+            Layout::Signed => "signed64",
+            Layout::Word => "word64",
+        };
+        if *view != expected {
+            return Err(format!("{location}: expected view {expected}, got {view}"));
+        }
 
         if op == "tick" {
-            if *view != "word64" || refs & 4 != 0 || raw[2] != 0 {
+            if refs & 4 != 0 || raw[2] != 0 {
                 return Err(format!(
-                    "{location}: tick requires word64 and literal zero third operand"
+                    "{location}: tick requires literal zero third operand"
                 ));
             }
             remainders(resolved[0], resolved[1], out, trace)
@@ -194,6 +221,7 @@ fn verify(source: &str, goals: &str, nodes: &str) -> Result<Statistics, String> 
             return Err(format!("{location}: unexpected trace on {op}"));
         }
         outputs.push(out);
+        views.push(result_view);
     }
     if goal_rows.next().is_some() || node_rows.next().is_some() {
         return Err(format!(
@@ -287,7 +315,7 @@ mod tests {
             ),
             ("55 34 0 8", "54 34 0 8", "resolved operands or result"),
             ("55 34 0 8", "55 34 0 7", "resolved operands or result"),
-            ("1 4 tick word64", "1 4 tick bool1", "tick requires word64"),
+            ("1 4 tick word64", "1 4 tick bool1", "expected view word64"),
         ] {
             let error = verify(SOURCE, GOAL, &NODES.replace(from, to)).unwrap_err();
             assert!(error.starts_with("node 1 source line 4"), "{error}");
@@ -300,5 +328,39 @@ mod tests {
         )
         .unwrap_err()
         .contains("missing or unterminated"));
+    }
+
+    #[test]
+    fn layout_follows_references_even_when_words_are_equal() {
+        let src = "plane 32 32 0\nplane 32 32 0\nmeet $0 $1 0\nshr $2 42 0\n";
+        let high = 0xffff_ffff_0000_0000u64;
+        let goal = format!(
+            "plane 32 32 0 {high}\nplane 32 32 0 {high}\nmeet {high} {high} 0 {high}\nshr {high} 42 0 4194303\n"
+        );
+        let nodes = format!(
+            "0 1 plane board64 0 32 32 0 32 32 0 {high}\n\
+             1 2 plane board64 0 32 32 0 32 32 0 {high}\n\
+             2 3 meet board64 3 0 1 0 {high} {high} 0 {high}\n\
+             3 4 shr board64 1 2 42 0 {high} 42 0 4194303\n"
+        );
+        verify(src, &goal, &nodes).unwrap();
+        for (from, to, reason) in [
+            (
+                "meet board64 3 0 1",
+                "meet board64 3 0 0",
+                "node 2 source line 3: reference bits",
+            ),
+            (
+                "shr board64",
+                "shr word64",
+                "node 3 source line 4: expected view board64",
+            ),
+        ] {
+            let altered = nodes.replace(from, to);
+            assert_ne!(altered, nodes);
+            assert!(verify(src, &goal, &altered)
+                .unwrap_err()
+                .starts_with(reason));
+        }
     }
 }

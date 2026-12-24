@@ -65,7 +65,7 @@ const REVERSE: [&str; 2] = ["plane 32 0 0", "meet $72 $79 0"];
 
 // Check the address predicates directly. The frozen verifier separately
 // checks all resolved operands and the validity of the actual proof.
-// verus-boundary 365a8648c3aaca4bf4e1b7055cb48c2720a344605f7844b9485db22303e1aa29 Matches canonical graph text and parses goals at the receiver boundary. The mask comparator is verified separately. Graph recognition and enumeration require independent review.
+// verus-boundary 25875ec9d05287c73f9387a404e6b19a23cda87fda678c5860f7eda1c4ef4a5d Matches canonical selector text and calls the verified graph check. Independent enumeration and goal decoding remain at the receiver boundary.
 pub(super) fn verify(source: &str, target: &str) -> Result<(), String> {
     let graph: Vec<_> = source.lines().collect();
     let goals: Vec<_> = target.lines().collect();
@@ -76,6 +76,15 @@ pub(super) fn verify(source: &str, target: &str) -> Result<(), String> {
                 return Err(format!("section 38.25 graph mismatch at node {node}"));
             }
         }
+    }
+    if !omega64mmx_core::claims::book_source(source.as_bytes(), true) {
+        return Err("section 38.25 selector graph mismatch".into());
+    }
+    // Three independent six-bit indices, split by the first one below eight.
+    let histories = 8 * 64 * 64 + 56 * 8 * 64 + 56 * 56 * 8;
+    let history_goal = format!("minus 512 343 0 {}", histories / 512);
+    if goals.get(39) != Some(&history_goal.as_str()) {
+        return Err("node 39 unequal history count or operands".into());
     }
     let mut expected = [0u64; 7];
     for w in 0u64..64 {

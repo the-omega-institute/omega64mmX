@@ -228,10 +228,195 @@ pub fn ranked_transition(before: u64, after: u64, add: u64, need: u64) -> bool {
     )
 }
 
+use crate::arithmetic_question::{GraphOp, Operand};
+use crate::arithmetic_source::{parse, Row};
 #[cfg(verus_keep_ghost)]
-use crate::arithmetic_question::{GraphOp, Operand, member};
+use crate::{arithmetic_question::member, arithmetic_source::{parsed,parsed_unique,equal_row,parsed_row,denotes}};
+
 #[cfg(verus_keep_ghost)]
-use crate::arithmetic_source::Row;
+verus! {
+pub open spec fn selected(p:Seq<Row>,extended:bool)->bool {
+    &&& p.len()==(if extended {98int} else {75int})
+    &&& literal(p[39],GraphOp::Minus,512,343) && p[39].z==Operand::Literal(0)
+    &&& shifted_graph(p,40)
+    &&& literal(p[41],GraphOp::Plane,42,42)
+    &&& p[44].original==GraphOp::Count && prior(p[44].x,43) && p[44].y==Operand::Literal(0)
+    &&& interleaved_graph(p,49)
+    &&& directed_graph(p,60,73) && forward(p,73)
+    &&& extended ==> directed_graph(p,60,79) && !forward(p,79)
+    &&& forall |i:int| 40<=i<=46 || 49<=i<=74 || (extended && 79<=i<=80)
+        ==> (#[trigger] p[i]).z==Operand::Literal(0)
+}
+
+pub open spec fn selected_source(src:Seq<u8>,extended:bool)->bool {
+    &&& exists |p:Seq<u64>,v:Seq<Row>| #[trigger] parsed(src,src.len() as int,p,v)
+    &&& forall |p:Seq<u64>,v:Seq<Row>| #[trigger] parsed(src,src.len() as int,p,v)
+        ==> selected(v,extended)
+}
+
+proof fn same_selection(a:Seq<Row>,b:Seq<Row>,extended:bool)
+    requires selected(a,extended),a.len()==b.len(),
+        forall |i:int| 0<=i<a.len() ==> #[trigger] equal_row(a[i],b[i]),
+    ensures selected(b,extended),
+{
+    assert forall |i:int| 0<=i<a.len() implies (#[trigger] b[i]).original==a[i].original
+        && b[i].x==a[i].x && b[i].y==a[i].y && b[i].z==a[i].z by {
+        assert(equal_row(a[i],b[i]));
+    }
+}
+
+// Derive the complete word from the six-bit predicate before counting it.
+proof fn no11_word(p:Seq<Row>,i:int)
+    requires boards(p),0<=i<p.len(),literal(p[i],GraphOp::No11,0,0),
+    ensures p[i].result==7932808202039u64,
+{
+    assert forall |w:u64| w<64 implies #[trigger] at(p,i,w)==((7932808202039u64>>w)&1==1) by {
+        no11(p,i,w);
+        assert((w & (w>>1)==0)==((7932808202039u64>>w)&1==1)) by(bit_vector) requires w<64;
+    }
+    exact(p,i,7932808202039);
+}
+
+// Keep the coordinates of row-major 8G+P and interleave each pair g_k,p_k.
+pub open spec fn morton(w:u64)->u64 {
+    (w&1) | ((w&2)<<1) | ((w&4)<<2) | ((w&8)>>2) | ((w&16)>>1) | (w&32)
+}
+
+pub open spec fn book_words(p:Seq<Row>,extended:bool,w:u64)->bool {
+    // Count equally weighted triples by their first index below eight.
+    &&& p[39].left==8*8*8 && p[39].right==7*7*7
+    &&& p[39].result*512==8*64*64 + 56*8*64 + 56*56*8
+    &&& p[39].result*512==86528 && p[39].result*512+56*56*56==64*64*64
+    &&& morton(w)<64 && morton(56)==42 && morton(42)==38
+    &&& at(p,59,morton(w))==(w==56) && at(p,74,w)==(morton(w)==38)
+    &&& p[43].result==p[71].result && p[44].left==p[43].result && p[44].result==21
+    &&& vstd::bits::nat_count_ones(p[71].result as nat)==21
+    &&& at(p,71,w)==(w & (w>>1)==0) && at(p,71,42) && (at(p,71,w) ==> w<=42)
+    &&& p[45].result==1u64<<42 && p[46].result==1
+    &&& p[59].result==1u64<<42 && at(p,59,w)==(w==42)
+    &&& p[72].result==((1u64<<21)|(1u64<<42)) && at(p,72,w)==(w==21 || w==42)
+    &&& p[74].result==1u64<<42 && at(p,74,w)==(w==42)
+    &&& extended ==> p[80].result==1u64<<21 && at(p,80,w)==(w==21)
+}
+
+pub proof fn book_from_boards(src:Seq<u8>,values:Seq<u64>,p:Seq<Row>,extended:bool,w:u64)
+    requires parsed(src,src.len() as int,values,p),boards(p),selected(p,extended),w<64,
+    ensures book_words(p,extended,w),
+{
+    parsed_row(src,src.len() as int,values,p,39);
+    let h=choose |s:Seq<u8>| #[trigger] denotes(s,values.take(39),p[39]);
+    assert(p[39].left==512 && p[39].right==343 && p[39].result==169);
+    no11_word(p,43);
+    no11_word(p,71);
+    no11(p,71,w);
+    no11(p,71,42);
+    assert(42u64 & (42u64>>1)==0) by(bit_vector);
+    assert(w & (w>>1)==0 ==> w<=42) by(bit_vector) requires w<64;
+    parsed_row(src,src.len() as int,values,p,43);
+    parsed_row(src,src.len() as int,values,p,44);
+    let s=choose |s:Seq<u8>| #[trigger] denotes(s,values.take(44),p[44]);
+    assert(values.take(44)[43]==values[43]);
+    assert(p[44].left==p[43].result);
+    assert(vstd::bits::nat_count_ones(7932808202039nat)==21) by(compute);
+    assert(p[44].result==21);
+    section_38_25(p,40,73,w);
+    section_38_25(p,49,73,w);
+    assert(morton(w)<64 && (morton(w)==42)==(w==56) && (morton(w)==38)==(w==42))
+        by(bit_vector) requires w<64;
+    assert(morton(56)==42 && morton(42)==38) by(compute);
+    section_38_25(p,49,73,morton(w));
+    section_38_25(p,60,73,w);
+    if extended {section_38_25(p,60,79,w);}
+}
+}
+
+// The book fixes raw slots independently of the submitted goals.
+#[cfg_attr(verus_keep_ghost,verus_spec(ok =>
+    ensures ok <==> r.x==x && r.y==y && r.z==Operand::Literal(0),
+))]
+fn slots(r: &Row, x: Operand, y: Operand) -> bool {
+    let (rx, vx) = r.x.raw();
+    let (ry, vy) = r.y.raw();
+    let (rz, vz) = r.z.raw();
+    let (a, b) = x.raw();
+    let (c, d) = y.raw();
+    rx == a && vx == b && ry == c && vy == d && !rz && vz == 0
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(ok =>
+    ensures ok <==> literal(*r,GraphOp::Plane,x,y) && r.z==Operand::Literal(0),
+))]
+fn exact_plane(r: &Row, x: u64, y: u64) -> bool {
+    matches!(r.original, GraphOp::Plane) && slots(r, Operand::Literal(x), Operand::Literal(y))
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(ok =>
+    ensures ok <==> pair(*r,if union {GraphOp::Or} else {GraphOp::Meet},a as int,b as int)
+        && r.z==Operand::Literal(0),
+))]
+fn exact_pair(r: &Row, union: bool, a: u64, b: u64) -> bool {
+    (if union { matches!(r.original, GraphOp::Or) } else { matches!(r.original, GraphOp::Meet) })
+        && slots(r, Operand::Prior(a), Operand::Prior(b))
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(ok =>
+    ensures ok ==> selected(p@,extended),
+))]
+fn book_graph(p: &[Row], extended: bool) -> bool {
+    use Operand::{Literal, Prior};
+    if p.len() != (if extended { 98 } else { 75 }) { return false; }
+    if !matches!(p[39].original, GraphOp::Minus) || !slots(&p[39], Literal(512), Literal(343))
+        || !exact_plane(&p[40], 21, 0) || !exact_plane(&p[41], 42, 42)
+        || !exact_pair(&p[42], false, 40, 41)
+        || !matches!(p[43].original, GraphOp::No11) || !slots(&p[43], Literal(0), Literal(0))
+        || !matches!(p[44].original, GraphOp::Count) || !slots(&p[44], Prior(43), Literal(0))
+        || !exact_pair(&p[45], false, 42, 43)
+        || !matches!(p[46].original, GraphOp::Shr) || !slots(&p[46], Prior(45), Literal(42))
+    { return false; }
+    if !exact_plane(&p[49], 1, 0) || !exact_plane(&p[50], 2, 2)
+        || !exact_plane(&p[51], 4, 0) || !exact_plane(&p[52], 8, 8)
+        || !exact_plane(&p[53], 16, 0) || !exact_plane(&p[54], 32, 32)
+        || !exact_pair(&p[55], false, 49, 51) || !exact_pair(&p[56], false, 55, 53)
+        || !exact_pair(&p[57], false, 50, 52) || !exact_pair(&p[58], false, 57, 54)
+        || !exact_pair(&p[59], false, 56, 58)
+    { return false; }
+    if !exact_plane(&p[60], 9, 1) || !exact_plane(&p[61], 9, 8)
+        || !exact_pair(&p[62], true, 60, 61)
+        || !exact_plane(&p[63], 18, 2) || !exact_plane(&p[64], 18, 16)
+        || !exact_pair(&p[65], true, 63, 64)
+        || !exact_plane(&p[66], 36, 4) || !exact_plane(&p[67], 36, 32)
+        || !exact_pair(&p[68], true, 66, 67)
+        || !exact_pair(&p[69], false, 62, 65) || !exact_pair(&p[70], false, 69, 68)
+        || !matches!(p[71].original, GraphOp::No11) || !slots(&p[71], Literal(0), Literal(0))
+        || !exact_pair(&p[72], false, 70, 71)
+        || !exact_plane(&p[73], 32, 32) || !exact_pair(&p[74], false, 72, 73)
+    { return false; }
+    if extended && (!exact_plane(&p[79], 32, 0) || !exact_pair(&p[80], false, 72, 79)) {
+        return false;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(ok =>
+    ensures ok ==> selected_source(src@,extended),
+))]
+pub fn book_source(src: &[u8], extended: bool) -> bool {
+    let rows = match parse(src) {
+        Ok(rows) => rows,
+        Err(_) => return false,
+    };
+    if !book_graph(&rows, extended) { return false; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let p=choose |p:Seq<u64>| parsed(src@,src.len() as int,p,rows@);
+        assert forall |q:Seq<u64>,v:Seq<Row>| #[trigger] parsed(src@,src.len() as int,q,v)
+            implies selected(v,extended) by {
+            parsed_unique(src@,src.len() as int,p,q,rows@,v);
+            same_selection(rows@,v,extended);
+        }
+    }
+    true
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -2,17 +2,16 @@
 set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
-kernel=d3a424595574eda50ce776bdfe8d350abb42733c
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
-compiler=202a7143f088198e9e75fbf4fa332ad48f4f14be
-compiler_source=998c43a9f2b93eef202e46912a0fc7c15416ff8547b6f28336fed0542bb39a12
+compiler_source=a916e14fbf4356cfbf6479dfb089cbb453892e76d13d72df637491242904ed4b
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 bundle_artifacts='program.nodes program.rs program.mm0 program.mm1 program.mmb actual trajectory
 part0.actual part0.mm0 part0.mm1 part0.mmb part0.nodes part0.o64 part0.rs
 part1.actual part1.mm0 part1.mm1 part1.mmb part1.nodes part1.o64 part1.rs
 part2.actual part2.mm0 part2.mm1 part2.mmb part2.nodes part2.o64 part2.rs
-selector.o64 selector.goal selector.mm0 selector.mm1 selector.mmb selector.actual selector.nodes selector.rs'
+selector.o64 selector.goal selector.mm0 selector.mm1 selector.mmb selector.actual selector.nodes selector.rs
+axis.mm0 axis.mm1 axis.mmb axis.actual axis.nodes axis.rs'
 versions() {
     printf 'kernel %s\ncompiler %s\nreference %s\n' "$kernel" "$compiler" "$reference"
 }
@@ -37,7 +36,7 @@ select_bootstrap_compiler() {
 prepare_checkers() {
     mkdir -- "$1"
     cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli \
-        target/release/omega64mmx-question "$business_audit" "$work/genesis-reference" "$1/"
+        "$work/omega64mmx-receive" "$business_audit" "$work/genesis-reference" "$1/"
     cp -- "$work/omega64mm0/spec/genesis.mm0" "$1/"
     checker_record "$1" > "$1/checker.receipt"
 }
@@ -49,7 +48,7 @@ bundle_checksums() (
 
 verify_business() (
     source=$1 base=$2
-    "$tools/omega64mmx-question" --verify-rust "$genesis" "$source" \
+    "$tools/omega64mmx-receive" "$genesis" "$source" \
         "$base.mm0" "$base.mmb" "$base.rs" || return $?
     "$tools/mm0-c" "$base.mmb" < "$base.mm0"
 )
@@ -92,6 +91,11 @@ verify_bundle() {
     "$tools/omega64mmx-cli" "$1/actual" || return 1
     addresses=$("$tools/omega64mmx-cli" --selectors "$1") || return 1
     verify_business "$1/selector.o64" "$1/selector" || return 1
+    # Bind the independent question, not the producer's description of it.
+    verify_business "$repo/tests/axis.o64" "$1/axis" || return 1
+    "$tools/omega64mm0-cli" verify --genesis "$genesis" --target "$1/axis.mm0" \
+        --proof "$1/axis.mmb" --require-witness || return 1
+    cmp "$repo/tests/axis.goal" "$1/axis.actual" || return 1
     "$tools/omega64mmx-cli" --trajectory "$1" || return 1
     for segment in part0 part1 part2; do
         base="$1/$segment"
@@ -108,7 +112,7 @@ verify_bundle() {
     printf '%s\n' 'Section 38.25, fixed board premise, 64/64 addresses. No11 has 21 members, maximum 42.' "$addresses" \
         'Interleaved node 59 = {42}. Complement with No11 node 72 = {21,42}. Forward node 74 = {42}. Reverse selector node 80 = {21}.'
     printf '%s\n' "$record"
-    sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256
+    sha256sum tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256
 }
 
 expect_receiver_failure() {
@@ -151,6 +155,16 @@ produce_bundle() {
         "$mm1" compile -W -s "$trace/$part.mm1" "$trace/$part.mmb"
     done
     mv "$trace"/* "$out/"
+    # Sixteen batches of 64 independent F4 cases, with two differences per batch.
+    axis="$work/axis"
+    compile_input "$repo/tests/axis.o64" "$genesis" "$axis"
+    compile_rust "$axis/program.rs" "$work/axis-native" "$repo/tests/axis.o64" "$repo/tests/axis.goal"
+    run_rust "$work/axis-native" > "$out/axis.actual"
+    cmp "$repo/tests/axis.goal" "$out/axis.actual"
+    for ext in mm0 mm1 nodes rs; do
+        mv -- "$axis/program.$ext" "$out/axis.$ext"
+    done
+    "$mm1" compile -W -s "$out/axis.mm1" "$out/axis.mmb"
     bundle_versions > "$out/versions"
 }
 
@@ -209,6 +223,7 @@ replay_generation() {
     bootstrap_rejections
     finite_cases
     . ./checks/comparison.sh
+    sh replay.sh --offline "$out" "$generation" "$boot_digest"
     cp -- "$selected/program.rs" "$result/selector.rs"
     sha256sum "$result/selector.rs" >> "$boot_log"
     finished=$(date +%s%N)
@@ -267,6 +282,10 @@ check_pair() {
             case "$generation" in B) other=C ;; C) other=B ;; esac
             select_bootstrap_compiler
             expect_receiver_failure "$generation-receives-$other" 'versions differ' "$destination/$other/bundle" || exit 1
+            expect_failure "$generation-offline-receives-$other" 1 'versions differ' \
+                sh replay.sh --offline "$destination/$other/bundle" "$generation" "$boot_digest" || exit 1
+            expect_failure "$generation-offline-wrong-digest" 1 'versions differ' \
+                sh replay.sh --offline "$destination/$generation/bundle" "$generation" "$boot_source_digest" || exit 1
         done
     ) >> "$destination/status" 2>&1 || { cat "$destination/status" >&2; return 1; }
     cat "$destination/status"
@@ -282,10 +301,13 @@ publish_result() {
 
 generation=
 mode=${1-}
+require_revision omega64lang "$compiler"
+require_revision omega64mm0 "$kernel"
 case "$#:${1-}" in
-    2:--offline)
-        require_language_pin "$compiler"
+    2:--offline|4:--offline)
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
+        shift 2
+        offline_identity "$@" || exit 2
         checker=$(command -v omega64mm0-cli) || exit 1
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
         tools=${checker%/*}
@@ -294,16 +316,18 @@ case "$#:${1-}" in
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
     0:) ;;
+    13:--registered-rows)
+        shift
+        [ "$9" = checks/rows/receive.rs ] && [ "${10}" = -o ] && [ -n "${11}" ] || exit 2 ;;
     3:--bootstrap)
         case "$2" in /*) delivery=$2 ;; *) delivery=$repo/$2 ;; esac
         case "$3" in /*) destination=$3 ;; *) destination=$repo/$3 ;; esac
         [ -n "$2" ] && [ -n "$3" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 2 ;;
     2:--export|2:--tools|2:--k3)
         [ -n "$2" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || exit 2 ;;
-    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
+    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
-require_language_pin "$compiler"
 work=$(mktemp -d)
 scratch=$work
 publish_dir=
@@ -317,23 +341,13 @@ git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-instit
 git -C "$work/omega64mm0" checkout -q --detach "$kernel"
 cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
-cargo build --locked --release --workspace --message-format=json-render-diagnostics > "$work/release.json"
-# Link the independent reference test to the library used by this release.
-jq -ser --arg pin "$kernel" '
-    [.[] | select(.reason == "compiler-artifact" and .target.name == "omega64mm0_core" and
-        .target.kind == ["lib"] and (.package_id | startswith(
-            "git+https://github.com/the-omega-institute/omega64mm0.git?rev=" + $pin + "#")))]
-    | if length == 1 then .[0] else error("expected one pinned MM0 library") end
-    | .target.src_path, ([.filenames[] | select(endswith(".rlib"))]
-        | if length == 1 then .[0] else error("expected one MM0 rlib") end)
-' "$work/release.json" > "$work/kernel-artifact"
-{
-    IFS= read -r kernel_source
-    IFS= read -r kernel_library
-} < "$work/kernel-artifact"
-rustc --edition=2021 --test "${kernel_source%/src/lib.rs}/tests/cases.rs" \
-    --extern "omega64mm0_core=$kernel_library" -o "$work/genesis-reference"
-check_genesis_reference "$work/genesis-reference"
+if [ "$mode" = --registered-rows ]; then
+    cargo build --locked --release --workspace --message-format=json-render-diagnostics > "$work/release.json"
+    build_receiver "$work" "$@"
+else
+    cargo build --locked --release --bin omega64mmx-cli --message-format=json-render-diagnostics > "$work/release.json"
+    build_receiver "$work"
+fi
 bin="$work/omega64mm0/target/release"
 curl -fsSL "https://codeload.github.com/the-omega-institute/mm0/tar.gz/$reference" -o "$work/mm0.tar.gz"
 printf '%s  %s\n' "$digest" "$work/mm0.tar.gz" | sha256sum -c -
@@ -382,6 +396,8 @@ case "$mode" in
     k3="$scratch/k3"
     mkdir -- "$k3"
     versions > "$k3/versions"
+    cmp "$scratch/B/native-verdicts" "$scratch/C/native-verdicts"
+    cp -- "$scratch/C/native-verdicts" "$k3/"
     cp -- "$scratch/C/planes.o64" "$scratch/C/planes.goal" "$control/program.mm0" "$control/program.mmb" \
         "$control/columns.mm0" "$control/columns.mmb" "$k3/"
     checked=0

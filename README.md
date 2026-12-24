@@ -23,8 +23,8 @@ digest and exact rustc version. The source digest is fixed by the receiver.
 For an independent handoff, run `sh replay.sh --export NEW_DIR` at the producer.
 After B and C pass, this publishes C. Obtain this checkout and its
 [manifest](spec/replay.sha256) independently. Use `sh replay.sh --tools NEW_BIN`
-to build the pure Rust checker, standard C checker, question and research
-receivers, business auditor and same-build reference test. Keep these six
+to build the pure Rust checker, standard C checker, research
+receiver, paired receiver, business auditor and same-build reference test. Keep these six
 executables, genesis and checker.receipt together in a trusted directory.
 Place NEW_BIN first on PATH and run `sh replay.sh --offline BUNDLE` from
 the checkout. Before and after replay the receiver compares local build
@@ -32,21 +32,199 @@ inputs, versions and tool hashes against the receipt. Protect the checkout,
 bundle and tools throughout. Simultaneous replacement of the tools and
 receipt cannot be detected by this comparison alone.
 
+For each **unmodified** bundle from `--bootstrap`, use
+`sh replay.sh --offline NEW_DIR/B/bundle B EXECUTABLE_SHA256` and the
+corresponding C command. Take the generation from the expected delivery
+slot and the digest from the independently verified B1 compiler in that slot.
+Never derive either expectation from the supplied bundle. The receiver
+checks both fields even when the two compiler executables are identical.
+The production replay checks both original bundles and rejects a swapped
+generation or a wrong digest before issuing its receipt.
+
+### Candidate proof pairs
+
+For the current compiler use the receiver from the trusted tools directory.
+
+```sh
+omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
+```
+
+[Replay](replay.sh) passes the independently selected source and the same
+target to [the receiver](checks/rows/receive.rs) and checks the proof again
+with MM0-C. Each source row has two named statements. The receiver checks
+the original operands, including reference tags, before checking the Rust
+bytes. It reconstructs intermediate values from the operands and the slots
+in the proof. For example, the final hit test with arguments 2 and 4 can
+have identical MMB bytes. A target swap fails at `Name(5)` and a Rust swap
+fails at `Row(5)`.
+
+The receiver requires valid UTF-8 throughout the source, including comments.
+It accepts exactly the 126 definitions in genesis and no extension before
+the theorem pairs. A successful call to `consume` gives a graph satisfying
+`represents`. For two such graphs with byte-identical MM0 targets,
+`same_target` proves equality of every operation, literal or reference,
+resolved operand, result and ordered observation. The sources may use
+different whitespace, number spellings or comments. Equal MMB bytes alone
+do not imply equal targets.
+
+[`expanded_file`](checks/rows/receive.rs) is part of the success contract
+of `consume`. It supplies one sequence of expanded definitions for all
+rows in that graph. [`expanded_row`](checks/rows/receive.rs) covers the
+33 operations and binds each pair of conclusions to its row. This is a
+guarantee about accepted files. It leaves open whether the compiler can
+produce such a file for every valid source within its resource budget.
+
+[`target::resolve`](checks/rows/target.rs) constructs the expected columns
+and active slots from valid operands and prior results. It takes no proof
+file or proposed answer. On success, `consume` gives `target::determined`.
+For any complete parse of these source bytes, the target consists of the
+fixed genesis followed by the named witness and sound statements in order.
+The first 129 names have the same spelling in every canonical layout.
+Use `target::unique_file` with two successful calls on the same source to
+obtain byte equality of the MM0 files. MMB proof bytes may differ.
+
+For `pinch`, `coherence` and `transpose`, use [`matrix_row`](checks/rows/receive.rs)
+with the graph and expanded definitions from one successful `consume`.
+Both theorem bodies use the same definitions. For every output bit,
+[`matrix_column`](checks/rows/ordinary.rs) identifies the input bit, mask,
+selected `meet` definition and result. In the matrix layout `pinch` keeps
+bit 9 and clears bit 3. Flipping input bit 3 still changes the required
+definition. Transpose reads bit `8*(j%8)+j/8` for output bit `j`.
+
+[`routed_row`](checks/rows/receive.rs) uses the same library for shifts,
+`plane`, `no11`, `zoom`, `cell`, `conj`, `shadow`, `meet`, `and`, `or` and
+`xor`. It gives the input bounds, resolved operands and two checked
+statements. [`routed_column`](checks/rows/ordinary.rs) gives both gate
+inputs and the selected definition. For a right shift by one, output
+bit 63 is zero but input bit 0 still selects the gate. For `no11`,
+address 12 fails because bits 2 and 3 are adjacent across the two groups.
+
+For `plus`, `minus` and `neg`, [`additive_row`](checks/rows/receive.rs)
+binds the source operands to the two statements. For example, `neg $0 0 0`
+subtracts the result of row 0 from zero. [`additive_column`](checks/rows/ordinary.rs)
+identifies the definitions selected for each result bit and outgoing carry
+or borrow. The 65 flags include the initial zero and the final carry or borrow.
+
+For `times`, [the receiver](checks/rows/product.rs) recovers both
+conclusions, the exact 16 slots, all carries and the bits read at
+each of the 2,080 positions from the two resolved operands. Slots
+1, 3, 9 and 11 are always empty. Stage k reads only the low 64-k
+bits of its subtotal. The final subtotal can change without affecting
+any checked position. [`times_from_source`](checks/rows/receive.rs)
+also gives the 2,144 carry flags, both add branches of each active
+entry and the 64 witness bits.
+
+The [CRT receiver](checks/rows/crt.rs) binds all 14 words to the three
+residues. The [signed component receiver](checks/rows/hamilton.rs)
+binds the 132 words of `dot`, `spin` and `mulq` to both inputs, component
+and conjugation choice. Both checks recover the 20 slots and both
+conclusion bodies. A dot product and component zero of a left-conjugated
+product can agree on every word. The operation and original references
+still have to match the two theorem names and the Rust call.
+
+For `step` and `hit`, [the receiver](checks/rows/lanes.rs) binds both
+conclusions, all 20 slots and the full path to the three resolved inputs
+and operation. A miss takes 27 words. A hit takes 39, including six
+increments and six range checks. With inputs 511, 1 and 1024 the
+second lane misses, so the first lane never increments. Changing 1024
+to zero makes both operations fail on overflow.
+
+[`crt_row`, `hamilton_row` and `lanes_row`](checks/rows/receive.rs)
+link these paths to the definitions in one accepted file. Each column
+selects an arithmetic entry. The last word supplies all 64 witness bits.
+For each of the six lanes the selected union entry gives the next miss flag.
+
+For `count`, `eyes` and `shell`, [the receiver](checks/rows/counts.rs)
+binds both conclusions, the 20 table slots and every counter update
+to the original input. For example, `eyes 1` and `eyes 2` both return 29
+but use different slots for their first pair of bits.
+After `consume` succeeds, [`count_row`](checks/rows/receive.rs) uses the
+same expanded library to identify every active slot and all 64 witness
+bits. The proof also gives the 65 flags for each counter update and
+excludes entries for unused slots.
+
+For `div`, `mod`, `quot` and `rem`, [the receiver](checks/rows/division.rs)
+binds both MM0 conclusions, 20 slots and the division history to the
+resolved operands and the selected operation. Only positive division
+uses the dividend guard and pre-decrement. Only remainders use a final
+adjustment word. At 64 and 8, `div` and `mod` give 8 and 0, while
+`quot` and `rem` give 7 and 8.
+
+For each accepted `tick` row, [the receiver](checks/rows/clock.rs)
+proves that the two MM0 conclusions, all 20 slots and the full division
+history match the construction from the resolved input words alone.
+This leaves open whether every valid input can be compiled and decoded.
+
+[`division_from_source` and `tick_from_source`](checks/rows/receive.rs)
+recover the definitions used by each guard, trial subtraction and witness
+bit from that same file. A quotient bit complements the last borrow of its
+trial subtraction. A remainder bit reads the final adjusted word. Each
+`tick` round also checks the increment of the counter.
+
+For any two accepted `tick` rows with equal resolved inputs,
+[`compare_ticks`](checks/rows/receive.rs) proves equal results and
+byte-identical witness and sound conclusions. Either corresponding label
+matches exactly when the row index and original operands also match.
+For example, if rows 0 and 1 both produce 55, replacing `tick $0 34 0`
+with `tick $1 34 0` keeps both bodies and changes both names. The receiver
+rejects the new target when given the original source.
+
+The standalone question command below describes the single-operation
+format. It does not cover the compiler's multi-step proofs. The new
+success contract covers accepted inputs. The file adapter, runtime
+extraction, rustc and external execution remain separate obligations.
+The pins here are integration candidates. Adoption and freeze remain open.
+
+### Verification of the receiver
+
+The host registers `verify.omega-rows` for [receive.rs](checks/rows/receive.rs).
+[The driver](checks/verus.sh) delegates the core check directly to the pinned
+Verus binary. The receiver build checks Cargo’s locked artifacts for a single
+source and library for each of the kernel and language targets. Both package
+IDs must name the expected repository and full commit. The build then runs
+the genesis reference test and verifies the kernel, language and receiver core
+with both strict flags. Each exports a library and its Verus contracts into
+a fresh directory. [The build](checks/verdict.sh) supplies the same three
+pairs to the scheduled check and the delivered receiver. The first failed
+step stops the build.
+
+In the registered plan the driver runs the complete replay during
+`verify.omega-rows`. It reserves stdout for the original Verus JSON and
+sends replay output, dependency digests and compiler arguments to stderr.
+The runner checks the original JSON, library and source checksums.
+The replay compares the original library to its private copy under
+rustc's required `libreceive.rlib` name before linking it. It records the
+compiler exit, library digest and original dep-info in the replay log.
+A link or replay failure fails the operation even when Verus succeeded.
+In that case the log is diagnostic evidence only. The following
+`validate.omega-proof` runs the shell and Cargo tests via
+`verify.sh --project-tests`. Standalone verification and delivery still
+build their own receiver. Pairing imports remains the driver's responsibility.
+The [runtime prefix](checks/rows/runtime.prefix) is the first 16,372 bytes
+of the generated `program.rs` including the entry line. Both builds compare
+it to the prefix extracted from the locked language library and check the
+extraction digest. Changes require fresh compiler output.
+
 ### Evidence mapping
 
-Each row below accounts for files in the original 48-file bundle.
-The current export has 36 hashed regular files and a separate versions file.
+The [original manifest](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) listed 47 files alongside versions.
+Of those 48 paths, 35 remain and 13 have replacements. Two new paths carry the selector code and graph. Six more carry the affine program.
+The current export has 42 hashed regular files and a separate versions file.
 Links, missing or extra members, wrong versions and changed bytes fail replay.
 
 | Original members | Current evidence and consumer |
 | --- | --- |
 | versions (1) | versions records the pure kernel, language, MM0 reference and generation. The trial also records each executable digest. |
 | program.rs, program.nodes, actual (3) | Same paths. Check the original goals, raw edges, emitted bytes, clock remainders and all observations. |
-| program.mm0, program.mm1, program.mmb, program.o64p (4) | The MM0, MM1 and MMB triplet covers 75 witness/sound pairs. The receiver checks the source and Rust against the same target. The language auditor separately checks the closed calculation. |
+| program.mm0, program.mm1, program.mmb (3) | Keep all three. Compile MM1 to MMB and check 75 witness/sound pairs against MM0. The receiver checks the source and Rust against the same target. |
+| program.o64p, part0.o64p, part1.o64p, part2.o64p (4) | For each base name, `verify_delivered_rust` runs the language auditor on the corresponding Rust and source. It uses ch38.goal for the main program and each independently reconstructed part's actual results for that part. The MM0 receiver separately checks the pairs. |
 | trajectory (1) | The independently computed index and final unsuccessful scan must match. |
 | partN.o64, partN.nodes, partN.rs, partN.actual (12) | Same paths for N = 0, 1, 2. Reconstruct every attempt from the ordered rules before consuming each source and result. |
-| partN.mm0, partN.mm1, partN.mmb, partN.o64p and partN.selector.{mm0,mm1,mmb} (21) | Each part now supplies a single MM0, MM1 and MMB triplet. Each pair checks the original row and all columns. Both checkers consume the same target. The independent audit checks the resolved arguments and results. |
-| selector.o64, selector.goal, selector.actual and selector.{mm0,mm1,mmb} (6) | Keep all six. Include selector.rs and selector.nodes so the fifth Rust file is available offline and the manifest binds the emitted nodes. |
+| partN.mm0, partN.mm1, partN.mmb (9) | Keep all three for each N. The receiver checks each row and its columns. Rust and C check the same target and MMB. |
+| partN.selector.{mm0,mm1,mmb} (9) | For each N and extension, partN now carries the selector columns in its sound rows. The corresponding MM0 states the claims, MM1 produces the proof and MMB carries the compiled proof. |
+| selector.o64, selector.goal, selector.actual and selector.{mm0,mm1,mmb} (6) | Keep all six. The receiver rebuilds the source and goals and checks the observed words and proof. |
+| Added selector.rs and selector.nodes (2) | The auditor checks the fifth Rust file offline. `--selectors` checks the 98 node records against the local request, including views, raw references and ten remainders on three tick rows. |
+| Added axis.mm0, axis.mm1, axis.mmb, axis.nodes, axis.rs and axis.actual (6) | Both generations use the receiver’s [fixed source](tests/axis.o64) and [expected trace](tests/axis.goal). Verify the proof and wiring, check all six digests and compare every output row. |
 
 ```text
 Receiver source and goals --> graph, constraints and observed results
@@ -58,16 +236,36 @@ Wrong graph, changed output, proof failure or missing evidence --> reject
 Each MM0 conversion assumes a board of 64 literal ok entries. The kernel
 candidate checks only MM0 and MMB under the selected genesis. The receiver
 chooses the original question. The language auditor and bootstrap use the
-language repository's own closed-calculation checks. The frozen K5 relation
-is retained there as a mathematical specification, with historical comparisons
-in a separate test workspace. Remaining proof and adoption obligations are
+language repository's own closed-calculation checks. The K5 relation
+is retained there as a mathematical specification. The separate test workspace
+uses the local language core directly. Remaining proof and adoption obligations are
 tracked by [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
 
 ## What a successful replay establishes
 
+### Affine closure in section 38.58
+
+The [v0.2.0 release condition](https://github.com/the-omega-institute/omega64mm0/issues/35)
+uses three independent two-bit coordinates over F4, with w² = w + 1.
+The [Verus proof](crates/omega64mmx-core/src/affine.rs) checks composition
+in order, closure, identity and the correspondence between packed bits
+and the scalar operation. The [Rust test](crates/omega64mmx-core/tests/affine.rs)
+uses a multiplication table to check every ordered pair of maps on each
+of 64 inputs and reconstruct the receiver's source and goals.
+
+One coordinate has 16 affine maps. For each of 16 outer maps, the 64 bits
+cover every inner map and input. Each 45-row batch compares both coefficients
+of sequential and composed evaluation. B and C each deliver 720 rows with
+1,440 MM0 theorems. All 32 difference words must vanish. Exchanging two
+zero-valued references on line 44 still changes the required wiring. Offline
+replay checks the recorded trace against local goals and audits the Rust
+source without running the supplied code.
+
+### Program and proof boundaries
+
 Before each business compilation, the pinned language auditor checks the
 emitted Rust against the source edges, independent goals and a runtime prefix
-from a manifest-checked program. This covers the main program, selector and
+from a manifest-checked program. This covers the main program, selector, affine program and
 three segments in each generation. It assumes an isolated workspace with
 stable files. The offline receiver checks the delivered bytes, targets and
 proofs. It does not rebuild the compiler or run the selector Rust.
@@ -84,10 +282,14 @@ Production checks 729 legal planes, 60 CRT triples, 2,016 Euclidean pairs
 and all 64 cell and shadow inputs. Each of six additional batches uses one
 active lane, x in 0..511 inclusive, and add and need in {0,1}. Overflow,
 a guard bit and a miss in another lane are checked separately. Other packed
-words have no exhaustive claim. The count 86,528/262,144 in the independent
-history test assumes three equally weighted six-bit indices. An address
-in two three-bit blocks changes under Morton interleaving (56 maps to 42,
-42 maps to 38).
+words have no exhaustive claim. The selector checks row 39, including
+the literal operands of `minus 512 343 0`. For three independent uniform
+six-bit indices, group histories by the first index below eight. This
+gives 8×64×64 + 56×8×64 + 56×56×8 = 86,528 of 262,144, equal to the
+row result times 512. An independent test enumerates all triples.
+Morton interleaving sends the two-block address 56 to 42 and 42 to 38.
+Thus row 59 at the interleaved address selects the original 56, while
+row 74 at the original address selects the one that interleaves to 38.
 
 The `--finite-check` exit codes distinguish verified evidence (0), invalid
 evidence (1), usage errors (2), an empty required singleton (3), missing
@@ -115,15 +317,17 @@ GCD and termination at zero. `--finite-check` consumes the compiler's
 all 2,016 inputs and 6,404 steps. Only `(55,34)` takes eight steps. Offline
 replay checks the delivered main graph's nodes 25 and 26, including node
 25's reference to node 24 and all nine steps. The trace check is an
-independent Rust replay of these concrete inputs.
+independent Rust replay of these concrete inputs. On the selector graph,
+nodes 54 and 73 return the same word. Node 74 must reference 73.
+Substituting 54 or changing the final remainder on node 95 fails replay.
 
-The [language proof](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/native_proof.rs)
+The [language proof](https://github.com/the-omega-institute/omega64lang/blob/7858a4a4253aaa1d85840c19c81b51987e6adfba/crates/omega64lang-core/src/native_proof.rs)
 covers the generated domain checks and evaluation for all 33 word operations.
 For B and C, the production auditor binds the verified runtime bytes and
 canonical statements of the main program, selector and three segments to
 independent sources and checked goals before compiling the same bytes. The
 graph proof composes verified rows along prior references under that binding.
-The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/business_render.rs)
+The [entry proof](https://github.com/the-omega-institute/omega64lang/blob/7858a4a4253aaa1d85840c19c81b51987e6adfba/crates/omega64lang-core/src/business_render.rs)
 proves that the complete Rust file consists of the receiver's prefix up to
 the unique entry in the reference file and the exact statements for the
 parsed operands. Every parse in the accepted entry grammar has the same
@@ -136,7 +340,7 @@ reference and reports the first incompatible slot. It also reconstructs the runt
 row wrapper, then compares it with both the generated Rust and the verified
 implementation. A second read of the source and goal bytes binds unique nodes
 and observations to execution for a fixed mnemonic table. The production
-[business verdict](https://github.com/the-omega-institute/omega64lang/blob/202a7143f088198e9e75fbf4fa332ad48f4f14be/crates/omega64lang-core/src/business_verdict.rs)
+[business verdict](https://github.com/the-omega-institute/omega64lang/blob/7858a4a4253aaa1d85840c19c81b51987e6adfba/crates/omega64lang-core/src/business_verdict.rs)
 accepts exactly when the source and goals parse, the graph is closed,
 the operand layouts agree, the reference has a unique entry, and the Rust
 bytes equal its prefix followed by the canonical statements. On success
@@ -211,7 +415,16 @@ alternatives for all 64 seeds in B and C. Each must pass its own
 Rust binding and both proof checkers. The original source must then
 reject the alternate target and, independently, the alternate Rust
 paired with the original proof. Equal-valued rewiring preserves the MMB.
-The in-memory errors and the 16,384 binary changes have separate counts.
+For each generation the [replay driver](tests/receiver.rs) checks the
+generated declarations against the [same six families](tests/native.rs)
+and submits every changed target to the production byte adapter and
+receiver library. The first four families reuse the original MMB and Rust.
+The other two supply the alternative MMB and Rust against the original
+source. Expect a row 0 name error, a source error, two MMB expression
+mismatches and two row 3 name errors respectively. The `native-verdicts`
+file records the seed, family, index within the family, first differing
+MM0 byte and actual rejection. Both generations must agree on all 16,512
+records. The 16,384 binary changes remain a separate count.
 
 The 98-row selector also tests the following changes on the original binary.
 
@@ -223,7 +436,7 @@ The 98-row selector also tests the following changes on the original binary.
 | Row 20 changes the borrow at bit 3 | 49446 | C125 UTerm 125 |
 
 At row 74 a rewire from row 73 to equal-valued row 54 preserves the stripped
-binary. The original question rejects the changed target at byte 249668
+binary. The original question rejects the changed target at zero-based byte 214700
 and the changed Rust at row 74. Removing or reversing direction changes
 the proof as well. Each alternative must pass on its own first. A weaker
 mask admits 40 alongside 42 while the shifted result stays one. The first
@@ -339,7 +552,7 @@ target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SO
 ```
 
 Use the independently selected source and the genesis of the
-[MM0 candidate](https://github.com/the-omega-institute/omega64mm0/commit/d3a424595574eda50ce776bdfe8d350abb42733c).
+[pinned MM0 verifier](https://github.com/the-omega-institute/omega64mm0/commit/dff407b0dd02a31917eb22912208b707689fd3e5).
 The two earlier modes only compare the question. This mode also requires
 the compiled MMB (up to 32 MiB). Both proof modes run `graph_views` on
 the source slots. For example, `meet $0 0 0` rejects a reference to a
@@ -518,12 +731,17 @@ positions in the chapter and its selector extension.
 | Same blocks, high block larger | preceding pattern and 73, 74 | {42} |
 | Same blocks, low block larger | complementary pattern and 79, 80 | {21} |
 
-The reverse pattern needs the extension. The shift example at 40 through
-46 allows an unrelated row at 44. Changing the second plane from (42,42)
-to (40,40) adds address 40 while the final right shift still returns 1.
-The call verifies the joint assertion internally. A public success contract
-for the executable adapter and replay of the complete chapter on this
-protocol remain open.
+The selector checks `book_source` on the 75 original rows and the 98-row
+extension. The check uses the production parser and fixes the raw slots
+at 40 through 46, 49 through 74 and, for the extension, 79 and 80.
+It requires `count $43 0 0` at 44 and the strong plane (42,42) at 41.
+The weaker (40,40) adds address 40 while the right shift still returns 1.
+
+Given that check on the same source, the public success contract of
+[`consume`](checks/rows/receive.rs) supplies the exact words above at every
+address below 64. The general receiver can still verify other programs
+against their own premises. File selection, serialization, independent
+enumeration and the comparison with actual execution remain separate.
 
 ### Shifts
 

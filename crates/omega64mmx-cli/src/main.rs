@@ -94,7 +94,7 @@ fn trajectory(dir: &Path, prepare: bool) -> Result<(), String> {
 
 // Preserve every book row and reference. The extra rows probe the
 // reverse direction and word boundaries absent from the book program.
-// verus-boundary ba66c5d42bcf5c9ebf8cde38c4b00bd89aea76f721972656f9625bd15859b263 Preserves every original row and backward reference, then appends independently chosen arithmetic and direction cases.
+// verus-boundary 1a772ced28a0a766e06b095caca958ae6e009b3ff145b33ffd94f6c2136a3531 Builds the extension and calls the verified graph check on both source texts. Input selection and serialization remain external.
 fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
     use std::fmt::Write;
     let mut source = String::new();
@@ -177,10 +177,13 @@ fn selector_inputs(src: &str, goals: &str) -> Result<(String, String), String> {
         writeln!(target, "{goal}").unwrap();
     }
     claims::verify(&source, &target)?;
+    if !omega64mmx_core::claims::book_source(src.as_bytes(), false) {
+        return Err("section 38.25 book graph mismatch".into());
+    }
     Ok((source, target))
 }
 
-// verus-boundary c0dfd49e2fbc01387273509703d22524496ba4c0f7b00955c5013d009ce19e95 Writes fresh selector input files or compares submitted files against the local source and goals.
+// verus-boundary 7279dbc16ff362dcb2ba9fa6be4350d394bffae76d06a817044084ff793f123f Writes the selector inputs or checks the node file and outputs against the local request.
 fn selectors(root: &Path, produce: bool) -> Result<(), String> {
     let (source, goal) = selector_inputs(
         include_str!("../../../tests/ch38.o64"),
@@ -199,6 +202,8 @@ fn selectors(root: &Path, produce: bool) -> Result<(), String> {
     }
     if !produce {
         compare(&root.join("selector.actual"), &goal)?;
+        tick::verify_file(&root.join("selector.nodes"), &source, &goal)
+            .map_err(|(_, error)| error)?;
         let mask = goal
             .lines()
             .nth(71)
@@ -228,11 +233,20 @@ mod selector_tests {
         .unwrap_err()
         .contains("node 74"));
         let reversed = SRC.replace("plane 32 32 0\nmeet $72 $73", "plane 32 0 0\nmeet $72 $73");
-        let changed = include_str!("../../../tests/ch38.goal").replace(
-            "meet 4398048608256 18446744069414584320 0 4398046511104",
-            "meet 4398048608256 4294967295 0 2097152",
+        let changed = GOAL.replace(
+            "plane 32 32 0 18446744069414584320\nmeet 4398048608256 18446744069414584320 0 4398046511104",
+            "plane 32 0 0 4294967295\nmeet 4398048608256 4294967295 0 2097152",
         );
-        assert!(selector_inputs(&reversed, &changed).is_err());
+        assert_ne!(reversed, SRC);
+        assert!(changed.lines().take(73).eq(GOAL.lines().take(73)));
+        assert!(changed.lines().skip(73).eq(goal.lines().skip(79).take(2)));
+        assert_eq!(
+            selector_inputs(&reversed, &changed).unwrap_err(),
+            "section 38.25 graph mismatch at node 73"
+        );
+        let wrong_total = goal.replace("minus 512 343 0 169", "minus 512 343 0 170");
+        assert_ne!(goal, wrong_total);
+        assert!(super::claims::verify(&src, &wrong_total).is_err());
         let weak = goal.replace("4398046511104\n", "5497558138880\n");
         assert_eq!(
             super::claims::verify(&src, &weak).unwrap_err(),
@@ -304,6 +318,36 @@ mod selector_tests {
                     .unwrap(),
                 mask
             );
+        }
+    }
+    #[test]
+    fn shifted_selector_uses_the_original_graph() {
+        let (src, goal) = selector_inputs(SRC, GOAL).unwrap();
+        let book = omega64mmx_core::claims::book_source;
+        assert!(book(SRC.as_bytes(), false) && book(src.as_bytes(), true));
+        assert!(!book(SRC.as_bytes(), true) && !book(src.as_bytes(), false));
+        assert!(!book(src.lines().take(97).collect::<Vec<_>>().join("\n").as_bytes(), true));
+        for (line, changed, node) in [
+            ("minus 512 343 0", "minus 513 344 0", 39),
+            ("plane 42 42 0", "plane 40 40 0", 41),
+            ("count $43 0 0", "count $42 0 0", 44),
+            ("count $43 0 0", "count 7932808202039 0 0", 44),
+            ("meet $42 $43 0", "meet $42 $42 0", 45),
+            ("shr $45 42 0", "shr $45 42 1", 46),
+            ("meet $72 $73 0", "meet $72 $54 0", 74),
+            ("meet $72 $73 0", "meet $72 $72 0", 74),
+            ("plane 32 32 0\nmeet $72", "plane 32 0 0\nmeet $72", 73),
+            ("meet $72 $79 0", "meet $72 $73 0", 80),
+        ] {
+            let altered = src.replace(line, changed);
+            assert_ne!(altered, src);
+            assert!(!book(altered.as_bytes(), true), "accepted altered selector node {node}");
+            if node < 75 {
+                let changed_book = SRC.replace(line, changed);
+                assert_ne!(changed_book, SRC);
+                assert!(!book(changed_book.as_bytes(), false), "accepted altered book node {node}");
+            }
+            assert!(super::claims::verify(&altered, &goal).is_err(), "accepted altered node {node}");
         }
     }
     #[test]

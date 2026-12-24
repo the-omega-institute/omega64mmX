@@ -272,6 +272,7 @@
         "kind": "baseline-tool-identity",
         "inputs": [
           "tool:verus",
+          "tool:verus-compiler",
           "input:proof-verus-launcher"
         ]
       },
@@ -319,6 +320,7 @@
         "kind": "verus-library-verification",
         "inputs": [
           "tool:verus",
+          "tool:verus-compiler",
           "input:proof-verus-launcher"
         ]
       }
@@ -430,8 +432,16 @@
       ]
     },
     {
-      "id": "verus",
+      "id": "verus-compiler",
       "program": ".chrono-harness/bin/verus",
+      "resolution": "PATH-once",
+      "version_argv": [
+        "--version"
+      ]
+    },
+    {
+      "id": "verus",
+      "program": "./checks/verus.sh",
       "resolution": "PATH-once",
       "version_argv": [
         "--version"

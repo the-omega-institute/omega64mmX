@@ -307,6 +307,7 @@ fn morton_syndrome_is_a_predicate_on_the_chosen_layout() {
         let (g, p) = (index / 8, index % 8);
         let w = pack(g, p);
         assert_eq!(seen >> w & 1, 0);
+        assert_eq!(v[74] >> index & 1 == 1, w == 38);
         seen |= 1 << w;
         assert_eq!(syndrome(w), pack(0, g ^ p));
         assert_eq!(syndrome(w) == 0, v[0] >> index & 1 == 1);
@@ -408,7 +409,8 @@ fn finite_boundaries() {
         }
     }
     assert_eq!(n, 86528);
-    assert_eq!(n, 169 * 512);
+    let parsed = omega64mmx_core::arithmetic_source::parse(SOURCE.as_bytes()).unwrap();
+    assert_eq!(n, parsed[39].result * 512);
     assert_eq!(calc("shadow", [u64::MAX, 0, 0]), 0x0e38_e38e_38e3_8e38);
     let (rows, _, _) = trace(SOURCE);
     let value = |word| {

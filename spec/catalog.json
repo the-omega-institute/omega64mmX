@@ -33,7 +33,7 @@
     "binary": [60, 74],
     "beforeDirection": 72
   },
-  "rules": "omega64mm0@e9d4734c37c8a189145b9a2d697d7d2c33ed90b2/spec/judgments.md",
+  "rules": "omega64mm0@dff407b0dd02a31917eb22912208b707689fd3e5/spec/judgments.md",
   "domainByInstructionId": [1, 2, 4, 4, 3, 3, 6, 5, 5, 7, 8, 7, 9, 9, 23, 10, 10, 10, 10, 11, 12, 23, 22, 13, 13, 14, 14, 30, 31, 33, 33, 15, 15, 21, 4, 16, 18, 17, 20, 24, 15, 15, 21, 19, 4, 21, 29, 23, 30, 15, 15, 15, 15, 15, 15, 21, 21, 21, 21, 21, 15, 15, 26, 15, 15, 26, 15, 15, 26, 21, 21, 19, 21, 15, 21],
   "formulasZeroBasedInclusive": {
     "38.20.2 A": [0, 5],

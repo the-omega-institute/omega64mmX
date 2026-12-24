@@ -1,17 +1,136 @@
+# Use the same pinned sources and export order in verification and delivery.
+kernel=dff407b0dd02a31917eb22912208b707689fd3e5
+compiler=7858a4a4253aaa1d85840c19c81b51987e6adfba
+
+run_verus() { .chrono-harness/bin/verus "$@"; }
+
+check_row_prefix() (
+    printf '%s  %s\n' '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434' "$1" | sha256sum -c - || return $?
+    cmp "$1" checks/rows/runtime.prefix
+)
+
+prepare_imports() (
+    dir=$1
+    # Select by target before checking the pin, so a second build at a
+    # different revision cannot disappear from the uniqueness check.
+    artifact() {
+        require_revision "$1" "$2" || return $?
+        fields=$(jq -r --arg name "${1}_core" '
+            select(.reason == "compiler-artifact" and
+                .target.name == $name and .target.kind == ["lib"])
+            | (.package_id, .target.src_path, (.filenames[] | select(endswith(".rlib"))))
+            | if type == "string" and length > 0 and index("\n") == null and index("\u0000") == null
+              then . else error("invalid field for \($name)") end
+        ' "$dir/release.json") || return $?
+        if ! {
+            IFS= read -r package && IFS= read -r source_file &&
+                IFS= read -r library && ! IFS= read -r extra
+        } <<EOF
+$fields
+EOF
+        then
+            printf '%s_core: expected one source and one rlib\n' "$1" >&2
+            return 1
+        fi
+        case "$package" in
+            "git+https://github.com/the-omega-institute/$1.git?rev=$2#$1-core@"?*) ;;
+            *) printf '%s_core: unexpected Cargo package\n' "$1" >&2; return 1 ;;
+        esac
+    }
+    artifact omega64mm0 "$kernel" || return $?
+    kernel_source=$source_file kernel_library=$library
+    artifact omega64lang "$compiler" || return $?
+    language_source=$source_file language_library=$library
+    # Link the independent meet proof to the receiver's release artifact.
+    rustc --edition=2021 --test "${kernel_source%/src/lib.rs}/tests/cases.rs" \
+        --extern "omega64mm0_core=$kernel_library" -o "$dir/genesis-reference" || return $?
+    check_genesis_reference "$dir/genesis-reference" || return $?
+    prove() {
+        run_verus --crate-type=lib --edition=2021 --no-cheating \
+            --no-external-by-default --num-threads 2 --compile "$@"
+    }
+    prove --crate-name omega64mm0_core --export "$dir/kernel.vir" \
+        "$kernel_source" -o "$dir/libomega64mm0_core.rlib" || return $?
+    prove --crate-name omega64lang_core --export "$dir/language.vir" \
+        "$language_source" -o "$dir/libomega64lang_core.rlib" || return $?
+    prove --crate-name omega64mmx_core --export "$dir/receiver.vir" \
+        crates/omega64mmx-core/src/lib.rs -o "$dir/libomega64mmx_core.rlib" || return $?
+    rustc --edition=2021 checks/rows/prefix.rs \
+        --extern "omega64lang_core=$language_library" -o "$dir/prefix" || return $?
+    "$dir/prefix" > "$dir/runtime" || return $?
+    check_row_prefix "$dir/runtime" || return $?
+    sha256sum "$dir/kernel.vir" "$dir/libomega64mm0_core.rlib" \
+        "$dir/language.vir" "$dir/libomega64lang_core.rlib" \
+        "$dir/receiver.vir" "$dir/libomega64mmx_core.rlib"
+)
+
+# Keep the host's compiler arguments and the original report intact.
+verify_rows() (
+    dir=$1
+    shift
+    set -- "$@" --edition=2021 --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" \
+        --import "omega64mm0_core=$dir/kernel.vir" \
+        --extern "omega64mmx_core=$dir/libomega64mmx_core.rlib" \
+        --import "omega64mmx_core=$dir/receiver.vir" \
+        --extern "omega64lang_core=$dir/libomega64lang_core.rlib" \
+        --import "omega64lang_core=$dir/language.vir" \
+        -C opt-level=3
+    printf 'receiver Verus argument <%s>\n' "$@" >&2
+    run_verus "$@"
+)
+
+build_receiver() (
+    dir=$1
+    shift
+    prepare_imports "$dir" || return $?
+    if [ "$#" = 0 ]; then
+        verify_rows "$dir" --crate-type=lib --no-cheating --no-external-by-default \
+            --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib" || return $?
+    else
+        # Keep the runner's -o file and dep-info intact. rustc --extern
+        # requires a lib*.rlib name for the same receiver in this build.
+        # A later link or replay failure makes the outer operation fail.
+        # Preserve the compiler exit and inputs before handing off the library.
+        code=0
+        verify_rows "$dir" "$@" >&3 || code=$?
+        printf 'row proof exit %s\n' "$code" || return $?
+        [ "$code" = 0 ] || return "$code"
+        sha256sum -- "${11}" || return $?
+        cat -- "${11}.d" || return $?
+        cp -- "${11}" "$dir/libreceive.rlib" || return $?
+        cmp "${11}" "$dir/libreceive.rlib" || return $?
+    fi
+    verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
+    link_receiver() {
+        rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \
+            --extern "receive=$dir/libreceive.rlib" \
+            --extern "omega64mm0_core=$dir/libomega64mm0_core.rlib" "$@"
+    }
+    link_receiver checks/rows/main.rs -o "$dir/omega64mmx-receive" || return $?
+    if [ "${mode-}" = --k3 ]; then
+        link_receiver --extern "omega64mmx_core=$dir/libomega64mmx_core.rlib" \
+            tests/receiver.rs -o "$dir/native-k3" || return $?
+    fi
+)
+
 # Record the locally built checkers, independently of the supplied bundle.
 checker_record() (
     versions || exit 1
     sha256sum Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml \
-        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs \
+        crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-core/src/affine.rs \
         crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs \
         crates/omega64mmx-cli/Cargo.toml \
         crates/omega64mmx-cli/src/main.rs \
-        crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs \
+        crates/omega64mmx-cli/src/joint.rs \
+        checks/rows/receive.rs checks/rows/target.rs checks/rows/clock.rs checks/rows/division.rs \
+        checks/rows/product.rs checks/rows/hamilton.rs checks/rows/lanes.rs \
+        checks/rows/transition.rs checks/rows/counts.rs checks/rows/crt.rs \
+        checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs checks/rows/runtime.prefix \
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         crates/omega64mmx-cli/src/tick.rs \
-        tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256 || exit 1
+        tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256 || exit 1
     CDPATH='' cd -P "$1" || exit 1
-    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64-audit genesis-reference; do
+    for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
             printf 'invalid local checker %s\n' "$name" >&2
             exit 1
@@ -22,7 +141,7 @@ checker_record() (
         printf '%s\n' 'invalid local genesis.mm0' >&2
         exit 1
     }
-    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-question omega64-audit genesis-reference genesis.mm0
+    sha256sum omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference genesis.mm0
 )
 
 check_local_tools() {
@@ -148,6 +267,17 @@ bootstrap_digest_text() {
     case "$1" in *[!0123456789abcdef]*) return 1 ;; esac
 }
 
+# A standard export carries only the C label. A bootstrap bundle also
+# requires the generation and executable digest selected by the receiver.
+offline_identity() {
+    generation= boot_digest=
+    [ "$#" != 0 ] || return 0
+    [ "$#" = 2 ] || return 2
+    case "$1" in B|C) ;; *) return 2 ;; esac
+    bootstrap_digest_text "$2" || return 2
+    generation=$1 boot_digest=$2
+}
+
 bootstrap_manifest() (
     seen=' '
     while IFS= read -r line || [ -n "$line" ]; do
@@ -183,10 +313,10 @@ bootstrap_error() {
     return 1
 }
 
-require_language_pin() {
-    [ "${#1}" = 40 ] || { bootstrap_error 'expected a pinned omega64lang commit'; return 1; }
-    case "$1" in
-        *[!0123456789abcdef]*) bootstrap_error 'expected a pinned omega64lang commit'; return 1 ;;
+require_revision() {
+    [ "${#2}" = 40 ] || { bootstrap_error "expected a pinned $1 commit"; return 1; }
+    case "$2" in
+        *[!0123456789abcdef]*) bootstrap_error "expected a pinned $1 commit"; return 1 ;;
     esac
 }
 
@@ -283,6 +413,8 @@ verify_delivered_rust() (
         audit_business "$auditor" "$base.o64" "$base.actual" "$base.rs" \
             "$reference_program" || return $?
     done
+    audit_business "$auditor" "$repo/tests/axis.o64" "$repo/tests/axis.goal" \
+        "$1/axis.rs" "$reference_program" || return $?
 )
 
 compile_rust() (

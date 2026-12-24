@@ -1,5 +1,7 @@
 //! Join the receiver and the pure checker on one immutable target.
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#[cfg(verus_keep_ghost)]
+#[path = "../../../checks/rows/ordinary.rs"]
+pub mod ordinary;
 use omega64mm0_core::verify_strict;
 use omega64lang_core::{business_graph::RawNode, business_render as render};
 use omega64mmx_core::arithmetic_question::GraphOp;
@@ -318,6 +320,7 @@ proof fn line_format(q: Question, cs: Seq<Column>, w: bool)
 }
 
 pub open spec fn actual(t: text::Expected, k: int, q: Question, cs: Seq<Column>, w: bool) -> bool {
+    &&& t.hyp.0@==seq![40u8,32u8]+(board_name()+premise(64))+seq![32u8,41u8]
     &&& t.labels@[k].0@==label(q,w)
     &&& t.rows@[k].0@==seq![40u8,32u8]+formula(cs,q.op,w)+seq![32u8,41u8]
 }
@@ -401,12 +404,72 @@ pub open spec fn restored(t: text::Expected, rs: Seq<Row>, n: usize) -> bool {
     }
 }
 
+// Both protocols must account for every byte after genesis, with the
+// same literal premise independently spelled by the receiver.
+pub open spec fn fixed_target(t:text::Expected)->bool {
+    &&& t.bodies@.len()==126 && t.labels@.len()==t.rows@.len()
+    &&& t.source.0@==omega64mm0_core::GENESIS@+text::theorems(t,0)
+    &&& t.hyp.0@==seq![40u8,32u8]+(board_name()+premise(64))+seq![32u8,41u8]
+}
+
+proof fn literal_slots(n:int)
+    requires 0<=n,
+    ensures text::literal_board(n)==board_name()+premise(n),
+    decreases n,
+{
+    if n>0 {
+        literal_slots(n-1);
+        statement_tokens();
+    }
+    assert(ext_equal(text::literal_board(n),board_name()+premise(n)));
+}
+
+pub proof fn recover_target(t:text::Expected)
+    requires text::canonical_text(t),t.bodies@.len()==126,
+    ensures fixed_target(t),
+{
+    text::fixed_theorems(t);
+    literal_slots(64);
+}
+
 pub open spec fn received(t: text::Expected, src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize) -> bool {
+    &&& fixed_target(t)
     &&& t.source.0@==target && t.rows@.len()==2*n && t.bodies@.len()==126
     &&& file::accepted(mmb,t) && file::expanded(t) && text::canonical_text(t)
     &&& text::remaining(t,2*n,Seq::empty())
     &&& forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs)
         ==> restored(t,rs,n)
+}
+
+// Count the three primitives, every definition and all theorem pairs.
+pub open spec fn billed(t:text::Expected,mmb:Seq<u8>)->bool {
+    &&& t.names@.len()==3+t.bodies@.len()
+    &&& t.bodies@.len()+t.rows@.len()<=file::proof_commands(mmb)
+    &&& exists |c:Seq<usize>,left:usize| #[trigger] file::recorded(mmb,t,c)
+        && #[trigger] file::settled(mmb,t,left)
+        && c.len()==t.names@.len()+t.rows@.len()
+        && file::total_cost(c)+left==64*mmb.len()
+        && file::debit(c,64*mmb.len())==Some(left as nat)
+        && file::proof_commands(mmb)+2*t.bodies@.len()+65*t.rows@.len()<=file::total_cost(c)
+}
+
+pub proof fn recover_cost(t:text::Expected,mmb:Seq<u8>)
+    requires file::accepted(mmb,t),
+    ensures billed(t,mmb),
+{
+    file::sound(mmb,t);
+    let left=choose |left:usize| #[trigger] file::settled(mmb,t,left);
+    file::account(mmb,t,left);
+    let c=choose |c:Seq<usize>| #[trigger] file::recorded(mmb,t,c)
+        && c.len()==t.names@.len()+t.rows@.len()
+        && file::total_cost(c)+left==64*mmb.len() && file::debit(c,64*mmb.len())==Some(left as nat);
+    file::inspect_expansion(t);
+    let d=choose |d:Seq<omega64mm0_core::conversion::Definition>| #[trigger] file::complete_library(t,d);
+    assert(file::proof_commands(mmb)+2*t.bodies@.len()+65*t.rows@.len()<=file::total_cost(c));
+}
+
+pub open spec fn accounted(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)->bool {
+    exists |t:text::Expected| #[trigger] received(t,src,target,mmb,n) && billed(t,mmb)
 }
 
 proof fn restore_parse(t: text::Expected, rs: Seq<Row>, n: usize)
@@ -435,6 +498,7 @@ proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
         all_rows(omega64mm0_core::GENESIS@,src,target,n),
         omega64mm0_core::checked(target,mmb,(2*n) as usize),
     ensures exists |t:text::Expected| #[trigger] received(t,src,target,mmb,n),
+        accounted(src,target,mmb,n),
 {
     let t=choose |t:text::Expected| t.source.0@==target && t.rows@.len()==(2*n) as usize
         && #[trigger] file::accepted(mmb,t) && file::expanded(t)
@@ -453,7 +517,9 @@ proof fn restore_layout(src: Seq<u8>, target: Seq<u8>, mmb: Seq<u8>, n: usize)
         implies restored(t,rs,n) by {
         restore_parse(t,rs,n);
     }
+    recover_target(t);
     assert(received(t,src,target,mmb,n));
+    recover_cost(t,mmb);
 }
 
 spec fn args(c:Column)->Seq<u8> {
@@ -962,6 +1028,37 @@ pub open spec fn exact_rows(t:text::Expected,src:Seq<u8>,n:usize)->bool {
     forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs) ==> exact_parse(t,rs,n)
 }
 
+proof fn single_wiring(t:text::Expected,i:int,r:Row,q:Question,s:Seq<u8>,p:Seq<u64>)
+    requires same_row(r,q),arithmetic(t,i,q),denotes(s,p,r),
+    ensures row_wiring(r,q),
+{
+        if shift(r.original) || board_op(r.original) || matrix(r.original) || field_op(r.original) || count_op(r.original) || division_op(r.original)
+            || transition(r.original) || component(r.original) || r.original==GraphOp::Crt || r.original==GraphOp::Tick || r.original==GraphOp::Times {
+            if shift(r.original) {
+                checked_shift(t,i,q,r.original==GraphOp::Shl,r.left,r.right);
+            } else if r.original==GraphOp::Times {
+                checked_product(t,i,q,r.left,r.right);
+            } else if transition(r.original) {
+                checked_transition(t,i,q,r.original==GraphOp::Step,r.left,r.right,r.third);
+            } else if component(r.original) {
+                checked_component(t,i,q,r.left,r.right,r.third,r.original!=GraphOp::Mulq);
+            } else if r.original==GraphOp::Crt {
+                checked_crt(t,i,q,r.left,r.right,r.third);
+            } else if r.original==GraphOp::Tick {
+                checked_tick(t,i,q,r.left,r.right);
+            } else if division_op(r.original) {
+                checked_division(t,i,q,r.original,r.left,r.right);
+            } else if count_op(r.original) {
+                checked_count(t,i,q,r.original,r.left);
+            } else if field_op(r.original) {
+                checked_field(t,i,q,r.original,r.left,r.right);
+            } else if matrix(r.original) {
+                checked_matrix(t,i,q,r.original,r.left);
+            } else {
+                checked_board(t,i,q,r.original==GraphOp::Plane,r.left,r.right);
+            }
+        }
+}
 proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Seq<u64>,rs:Seq<Row>)
     requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<n<=4096,t.rows@.len()==2*n,parsed(src,src.len() as int,prior,rs),restored(t,rs,n),
@@ -975,35 +1072,9 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
     assert forall |i:int| 0<=i<n implies #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i]) by {
         assert(same_row(rs[i],qs[i]));
         checked_word(t,mmb,n,i,qs[i]);
-        if shift(rs[i].original) || board_op(rs[i].original) || matrix(rs[i].original) || field_op(rs[i].original) || count_op(rs[i].original) || division_op(rs[i].original)
-            || transition(rs[i].original) || component(rs[i].original) || rs[i].original==GraphOp::Crt || rs[i].original==GraphOp::Tick || rs[i].original==GraphOp::Times {
-            parsed_row(src,src.len() as int,prior,rs,i);
-            let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
-            assert(denotes(s,prior.take(i),rs[i]));
-            if shift(rs[i].original) {
-                checked_shift(t,i,qs[i],rs[i].original==GraphOp::Shl,rs[i].left,rs[i].right);
-            } else if rs[i].original==GraphOp::Times {
-                checked_product(t,i,qs[i],rs[i].left,rs[i].right);
-            } else if transition(rs[i].original) {
-                checked_transition(t,i,qs[i],rs[i].original==GraphOp::Step,rs[i].left,rs[i].right,rs[i].third);
-            } else if component(rs[i].original) {
-                checked_component(t,i,qs[i],rs[i].left,rs[i].right,rs[i].third,rs[i].original!=GraphOp::Mulq);
-            } else if rs[i].original==GraphOp::Crt {
-                checked_crt(t,i,qs[i],rs[i].left,rs[i].right,rs[i].third);
-            } else if rs[i].original==GraphOp::Tick {
-                checked_tick(t,i,qs[i],rs[i].left,rs[i].right);
-            } else if division_op(rs[i].original) {
-                checked_division(t,i,qs[i],rs[i].original,rs[i].left,rs[i].right);
-            } else if count_op(rs[i].original) {
-                checked_count(t,i,qs[i],rs[i].original,rs[i].left);
-            } else if field_op(rs[i].original) {
-                checked_field(t,i,qs[i],rs[i].original,rs[i].left,rs[i].right);
-            } else if matrix(rs[i].original) {
-                checked_matrix(t,i,qs[i],rs[i].original,rs[i].left);
-            } else {
-                checked_board(t,i,qs[i],rs[i].original==GraphOp::Plane,rs[i].left,rs[i].right);
-            }
-        }
+        parsed_row(src,src.len() as int,prior,rs,i);
+        let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rs[i]);
+        single_wiring(t,i,rs[i],qs[i],s,prior.take(i));
     }
     assert(rs.len()==n && qs.len()==n);
     assert(exists |questions:Seq<Question>| {
@@ -1054,7 +1125,7 @@ proof fn resolved(src:Seq<u8>,ps:Seq<u64>,rs:Seq<Row>,i:int,a:Operand,value:u64)
 }
 
 // Use raw slots to recover the edges and the two checked rows for the result.
-proof fn source_board(t:text::Expected,src:Seq<u8>,ps:Seq<u64>,rs:Seq<Row>,i:int,q:Question)
+pub proof fn source_board(t:text::Expected,src:Seq<u8>,ps:Seq<u64>,rs:Seq<Row>,i:int,q:Question)
     requires parsed(src,src.len() as int,ps,rs),0<=i<rs.len(),
         same_row(rs[i],q),arithmetic(t,i,q),row_wiring(rs[i],q),
     ensures claims::board_row(rs,i),
@@ -1380,6 +1451,8 @@ pub open spec fn exact_execution(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>
     let stmts=render::canonical_statements(nodes);
     let goals=events(rows);
     &&& graph::closed(nodes,goals)
+    &&& forall |i:int| 0<=i<nodes.len() ==>
+        #[trigger] graph::front_operands(goals[i],nodes[i].refs)
     &&& full_trace(stmts,goals,prior)
     &&& forall |i:int| 0<=i<rows.len() ==> {
         let g=#[trigger] goals[i];
@@ -1387,6 +1460,13 @@ pub open spec fn exact_execution(nodes:Seq<RawNode>,rows:Seq<Row>,prior:Seq<u64>
     }
     &&& forall |trace:Seq<graph::Observation>,out:Seq<u64>|
         #[trigger] full_trace(stmts,trace,out) ==> trace==goals && out==prior
+}
+
+proof fn complete_observations(stmts:Seq<graph::Statement>,goals:Seq<graph::Observation>,prior:Seq<u64>)
+    requires graph::observations(stmts,prior,goals),
+    ensures full_trace(stmts,goals,prior),
+{
+    assert(graph::run_prefix(stmts,goals,prior,stmts.len() as int));
 }
 
 proof fn complete_calls(src:Seq<u8>,rows:Seq<Row>,prior:Seq<u64>,nodes:Seq<RawNode>)
@@ -1411,7 +1491,7 @@ proof fn complete_calls(src:Seq<u8>,rows:Seq<Row>,prior:Seq<u64>,nodes:Seq<RawNo
     graph::checked_trace(nodes,stmts,goals);
     assert(ext_equal(prior,Seq::new(goals.len(),|i:int| goals[i].out)));
     assert(graph::observations(stmts,prior,goals));
-    assert(full_trace(stmts,goals,prior));
+    complete_observations(stmts,goals,prior);
     assert forall |trace:Seq<graph::Observation>,out:Seq<u64>|
         #[trigger] full_trace(stmts,trace,out) implies trace==goals && out==prior by {
         graph::graph_equivalence(nodes,stmts,goals,trace,out);
@@ -1505,11 +1585,86 @@ pub open spec fn paired_execution(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,
     }
 }
 
+proof fn event_operands(row:Row,s:Seq<u8>,prior:Seq<u64>)
+    requires denotes(s,prior,row),
+    ensures
+        !transition(row.original) && row.original!=GraphOp::Crt &&
+            row.original!=GraphOp::Spin && row.original!=GraphOp::Mulq ==> row.third==0,
+        row.original==GraphOp::Neg ==> row.left==0 && row.op==Operation::Sub,
+        row.original==GraphOp::Minus ==> row.op==Operation::Sub,
+        row.original==GraphOp::Plus ==> row.op==Operation::Add,
+        row.original==GraphOp::Xor ==> row.op==Operation::Xor,
+        row.original==GraphOp::Or ==> row.op==Operation::Or,
+        row.original==GraphOp::And || row.original==GraphOp::Meet ==> row.op==Operation::And,
+{
+    assert(graph_value(row.original,row.x,row.y,row.z,prior)==Some((row.op,row.left,row.right,row.third)));
+}
+
+proof fn confirm_fields(t:text::Expected,i:int,row:Row,q:Question)
+    requires same_row(row,q),arithmetic(t,i,q),row_wiring(row,q),
+        !transition(row.original) && row.original!=GraphOp::Crt &&
+            row.original!=GraphOp::Spin && row.original!=GraphOp::Mulq ==> row.third==0,
+        matches!(row.original,GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow |
+        GraphOp::Plane | GraphOp::No11 | GraphOp::Shl | GraphOp::Shr),
+    ensures confirms(t,i,row,event(row)),
+{
+    match row.original {
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow |
+        GraphOp::Plane | GraphOp::No11 | GraphOp::Shl | GraphOp::Shr => {
+            assert(confirms(t,i,row,event(row)));
+        },
+        _=>{},
+    }
+}
+
+proof fn confirm_special(t:text::Expected,i:int,row:Row,q:Question)
+    requires same_row(row,q),arithmetic(t,i,q),row_wiring(row,q),
+        !transition(row.original) && row.original!=GraphOp::Crt &&
+            row.original!=GraphOp::Spin && row.original!=GraphOp::Mulq ==> row.third==0,
+        !matches!(row.original,GraphOp::Plus|GraphOp::Minus|GraphOp::Neg|GraphOp::Or|
+            GraphOp::Xor|GraphOp::Meet|GraphOp::And),
+    ensures confirms(t,i,row,event(row)),
+{
+    match row.original {
+        GraphOp::Step | GraphOp::Hit | GraphOp::Dot | GraphOp::Spin | GraphOp::Mulq |
+        GraphOp::Crt => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Tick | GraphOp::Times | GraphOp::Quot | GraphOp::Rem | GraphOp::Div |
+        GraphOp::Mod => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Count | GraphOp::Eyes | GraphOp::Shell | GraphOp::Pinch |
+        GraphOp::Coherence | GraphOp::Transpose => { assert(confirms(t,i,row,event(row))); },
+        GraphOp::Zoom | GraphOp::Cell | GraphOp::Conj | GraphOp::Shadow |
+        GraphOp::Plane | GraphOp::No11 | GraphOp::Shl | GraphOp::Shr => confirm_fields(t,i,row,q),
+        _=>{},
+    }
+}
+
 proof fn confirm_row(t:text::Expected,i:int,row:Row,q:Question,s:Seq<u8>,prior:Seq<u64>)
     requires denotes(s,prior,row),same_row(row,q),arithmetic(t,i,q),row_wiring(row,q),
     ensures confirms(t,i,row,event(row)),
 {
-    assert(graph_value(row.original,row.x,row.y,row.z,prior)==Some((row.op,row.left,row.right,row.third)));
+    event_operands(row,s,prior);
+    match row.original {
+        GraphOp::Plus | GraphOp::Minus | GraphOp::Neg | GraphOp::Or |
+        GraphOp::Xor | GraphOp::Meet | GraphOp::And => {
+            assert(q.left==row.left && q.right==row.right);
+            assert(confirms(t,i,row,event(row)));
+        },
+        _ => confirm_special(t,i,row,q),
+    }
+}
+
+proof fn exact_question_at(t:text::Expected,rows:Seq<Row>,n:usize,i:int)
+    requires exact_parse(t,rows,n), 0<=i<rows.len(),
+    ensures exists |q:Question| #[trigger] same_row(rows[i],q) && arithmetic(t,i,q) && row_wiring(rows[i],q),
+{
+    let qs=choose |qs:Seq<Question>| {
+        &&& qs.len()==n
+        &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rows[i],qs[i])
+    };
+    assert(0<=i<n);
+    assert(same_row(rows[i],qs[i]));
+    assert(arithmetic(t,i,qs[i]));
+    assert(row_wiring(rows[i],qs[i]));
 }
 
 proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,n:usize)
@@ -1532,18 +1687,14 @@ proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,refer
         assert(trace==events(rows));
         assert(exact_parse(t,rows,n));
         assert(rows.len()==n);
-        let qs=choose |qs:Seq<Question>| {
-            &&& qs.len()==n
-            &&& forall |i:int| 0<=i<n ==> #[trigger] same_row(rows[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rows[i],qs[i])
-        };
         assert forall |i:int| 0<=i<rows.len() implies #[trigger] confirms(t,i,rows[i],trace[i]) by {
             parsed_row(src,src.len() as int,prior,rows,i);
             let s=choose |s:Seq<u8>| #[trigger] denotes(s,prior.take(i),rows[i]);
             assert(denotes(s,prior.take(i),rows[i]));
-            assert(same_row(rows[i],qs[i]));
-            assert(row_wiring(rows[i],qs[i]));
+            exact_question_at(t,rows,n,i);
+            let q=choose |q:Question| #[trigger] same_row(rows[i],q) && arithmetic(t,i,q) && row_wiring(rows[i],q);
             assert(trace[i]==event(rows[i]));
-            confirm_row(t,i,rows[i],qs[i],s,prior.take(i));
+            confirm_row(t,i,rows[i],q,s,prior.take(i));
         }
     }
     assert(trace_rows(t,src,nodes));
@@ -1575,14 +1726,17 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 6dacaffd396bebaec4a783ec1c2816a425d3820d102c52fb46b54980b4acefb6 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
-pub fn verify(
-    genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
-) -> Result<usize, Failure> {
-    let rows = match check_rows(genesis, source, target) {
-        Err(e) => return Err(Failure::Question(e)),
-        Ok(rows) => rows,
-    };
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires 0<rows.len()<=4096,
+        exists |p:Seq<u64>| #[trigger] parsed(_source@,_source@.len() as int,p,rows@),
+    ensures result.is_ok() ==> {
+        &&& typed(result.unwrap()@)
+        &&& forall |j:int| 0<=j<rows.len() ==> #[trigger] raw(rows@[j],result.unwrap()@[j])
+        &&& rust.is_some() ==> rust_bound(_source@,rust.unwrap().0@,rust.unwrap().1@,rows.len())
+    },
+))]
+pub fn render_rows(_source: &[u8], rows: &[omega64mmx_core::arithmetic_source::Row],
+    rust: Option<(&[u8], &[u8])>) -> Result<Vec<RawNode>, Failure> {
     let mut nodes = Vec::<RawNode>::new();
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -1661,9 +1815,33 @@ pub fn verify(
             assert(emitted(program@,reference@,nodes@));
             assert(graph::view_prefix(nodes@,_views@));
             assert(typed(nodes@));
-            bind_all(source@,program@,reference@,rows@,rows.len(),nodes@);
+            bind_all(_source@,program@,reference@,rows@,rows.len(),nodes@);
         }
     }
+    Ok(nodes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_ok() ==> {
+        &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
+        &&& accounted(source@,target@,mmb@,out.unwrap())
+        &&& 126+2*out.unwrap()<=file::proof_commands(mmb@)
+        &&& file::proof_commands(mmb@)+252+130*out.unwrap()<=64*mmb.len()
+        &&& 3*126 + 132*out.unwrap() <= 64*mmb.len()
+        &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap()) && board_evidence(source@)
+        &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
+        &&& rust.is_some() && reference::established(genesis@) ==>
+            paired_execution(source@,target@,mmb@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
+    },
+))]
+pub fn verify(
+    genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
+) -> Result<usize, Failure> {
+    let rows = match check_rows(genesis, source, target) {
+        Err(e) => return Err(Failure::Question(e)),
+        Ok(rows) => rows,
+    };
+    let _nodes = render_rows(source, &rows, rust)?;
     let theorems = verify_strict(genesis, target, mmb);
     let verdict = pair_results(Ok(rows.len()), theorems);
     match &verdict {
@@ -1685,8 +1863,8 @@ pub fn verify(
             }
         }
         assert(out.is_ok() ==> {
-            &&& typed(nodes@)
-            &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows@[i],nodes@[i])
+            &&& typed(_nodes@)
+            &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows@[i],_nodes@[i])
             &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
             &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap()) && board_evidence(source@)
             &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())

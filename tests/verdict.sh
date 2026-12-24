@@ -2,7 +2,261 @@
 set -eu
 . ./checks/verdict.sh
 
-# Offline checks all five delivered Rust files and preserves the first failure.
+# Only the receiver selects the generation and executable identity.
+(
+    digest=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    for expected in B C; do
+        offline_identity "$expected" "$digest"
+        [ "$generation" = "$expected" ] && [ "$boot_digest" = "$digest" ] || exit 1
+    done
+    offline_identity
+    [ -z "$generation" ] && [ -z "$boot_digest" ] || exit 1
+    invalid() {
+        rc=0
+        offline_identity "$@" || rc=$?
+        [ "$rc" = 2 ]
+    }
+    invalid B
+    invalid D "$digest"
+    invalid "" "$digest"
+    invalid C "${digest%?}"
+    invalid B "${digest%?}F"
+    invalid C "$digest" extra
+)
+
+# Every import must bind both the source and the rlib to one pinned artifact.
+# A failed import must stop the consumer even in a caller testing its status.
+(
+    kernel=1111111111111111111111111111111111111111
+    compiler=2222222222222222222222222222222222222222
+    jq() {
+        [ "$#" = 6 ] && [ "$1 $2 $3" = '-r --arg name' ] &&
+            [ "$6" = '/work dir/release.json' ] || return 98
+        case "$4" in
+            omega64mm0_core) repo=omega64mm0 rev=1111111111111111111111111111111111111111 ;;
+            omega64lang_core) repo=omega64lang rev=2222222222222222222222222222222222222222 ;;
+            *) return 98 ;;
+        esac
+        fault=
+        if [ "$4" = "$target" ]; then fault=$scenario; fi
+        case "$fault" in
+            missing) return 0 ;;
+            revision) rev=${rev%?}3 ;;
+            longer) rev=${rev}a ;;
+            abbreviated) rev=${rev%?} ;;
+            origin) repo=other ;;
+        esac
+        printf 'git+https://github.com/the-omega-institute/%s.git?rev=%s#%s-core@0.1.0\n' "$repo" "$rev" "${4%_core}"
+        printf '/locked dir/%s/src/lib.rs\n' "$4"
+        [ "$fault" != no_library ] || return 0
+        printf '/built dir/lib%s.rlib\n' "$4"
+        case "$fault" in
+            duplicate) printf 'other package\n/other/src/lib.rs\n/other.rlib\n' ;;
+            two_libraries) printf '/other.rlib\n' ;;
+            command) printf 'read failed\n' >&2; return 5 ;;
+        esac
+    }
+    rustc() {
+        if [ "$2" = --test ]; then
+            [ "$#" = 7 ] && [ "$3" = '/locked dir/omega64mm0_core/tests/cases.rs' ] &&
+                [ "$4" = --extern ] && [ "$5" = 'omega64mm0_core=/built dir/libomega64mm0_core.rlib' ] &&
+                [ "$7" = '/work dir/genesis-reference' ] || return 97
+            printf 'reference\n'
+        else
+            [ "$#" = 6 ] && [ "$2" = checks/rows/prefix.rs ] && [ "$3" = --extern ] &&
+                [ "$4" = 'omega64lang_core=/built dir/libomega64lang_core.rlib' ] &&
+                [ "$6" = '/work dir/prefix' ] || return 97
+            printf 'prefix\n'
+            return 123
+        fi
+    }
+    check_genesis_reference() { [ "$1" = '/work dir/genesis-reference' ]; }
+    run_verus() {
+        [ "$#" = 14 ] && [ "$1 $2 $3 $4 $5 $6 $7 $8" = '--crate-type=lib --edition=2021 --no-cheating --no-external-by-default --num-threads 2 --compile --crate-name' ] || return 98
+        case "$9" in
+            omega64mm0_core|omega64lang_core) [ "${12}" = "/locked dir/$9/src/lib.rs" ] || return 96 ;;
+            omega64mmx_core) [ "${12}" = crates/omega64mmx-core/src/lib.rs ] || return 96 ;;
+            *) return 96 ;;
+        esac
+        printf '%s\n' "$9"
+        if [ "$9" = omega64lang_core ]; then return "$verus_status"; fi
+    }
+    sha256sum() { return 95; }
+    cmp() { return 94; }
+    check_import() {
+        status=0
+        report=$(prepare_imports '/work dir' 2>&1) || status=$?
+        [ "$status" = "$1" ] && [ "$report" = "$2" ] || {
+            printf '%s %s: expected %s %s, got %s %s\n' "$target" "$scenario" "$1" "$2" "$status" "$report" >&2
+            exit 1
+        }
+    }
+    verus_status=0
+    for target in omega64lang_core omega64mm0_core; do
+        for scenario in revision longer origin; do
+            check_import 1 "$target: unexpected Cargo package"
+        done
+        for scenario in missing duplicate no_library two_libraries; do
+            check_import 1 "$target: expected one source and one rlib"
+        done
+        scenario=command
+        check_import 5 'read failed'
+        (
+            scenario=abbreviated
+            case "$target" in
+                omega64mm0_core) kernel=${kernel%?} ;;
+                omega64lang_core) compiler=${compiler%?} ;;
+            esac
+            check_import 1 "expected a pinned ${target%_core} commit"
+        )
+    done
+    scenario=valid
+    check_import 123 'reference
+omega64mm0_core
+omega64lang_core
+omega64mmx_core
+prefix'
+    verus_status=124
+    check_import 124 'reference
+omega64mm0_core
+omega64lang_core'
+)
+(
+    sha256sum() {
+        [ "$*" = '-c -' ] && IFS= read -r expected &&
+            [ "$expected" = '10b3ea571f0ce699dc4d7f1cf081e4882185eaaad0fdbbc5f23da85c14b0d434  /work dir/runtime' ] || return 98
+        return "$digest_exit"
+    }
+    cmp() {
+        [ "$#" = 2 ] && [ "$1" = '/work dir/runtime' ] && [ "$2" = checks/rows/runtime.prefix ] || return 99
+        return "$prefix_exit"
+    }
+    for code in 0 1 124; do
+        status=0 digest_exit=0 prefix_exit=$code
+        check_row_prefix '/work dir/runtime' || status=$?
+        [ "$status" = "$code" ] || exit 1
+    done
+    status=0 digest_exit=1 prefix_exit=0
+    check_row_prefix '/work dir/runtime' || status=$?
+    [ "$status" = 1 ]
+)
+
+# The receiver invocation preserves the original contract, imports and failure.
+(
+    run_verus() {
+        [ "$#" = 18 ] && [ "$1 $2 $3" = '--no-cheating --no-external-by-default checks/rows/receive.rs' ] || return 98
+        [ "$4" = --edition=2021 ] || return 98
+        shift 4
+        for pair in mm0:kernel mmx:receiver lang:language; do
+            lib=omega64${pair%:*}_core
+            [ "$1" = --extern ] && [ "$2" = "$lib=/work dir/lib$lib.rlib" ] &&
+                [ "$3" = --import ] && [ "$4" = "$lib=/work dir/${pair#*:}.vir" ] || return 98
+            shift 4
+        done
+        [ "$1 $2" = '-C opt-level=3' ] || return 98
+        printf 'original report\n'
+        return "$code"
+    }
+    for code in 0 1 124; do
+        status=0
+        report=$(verify_rows '/work dir' --no-cheating --no-external-by-default checks/rows/receive.rs 2>/dev/null) || status=$?
+        [ "$status" = "$code" ] && [ "$report" = 'original report' ] || exit 1
+    done
+)
+
+# The scheduled proof must feed the executable without re-proving or
+# selecting another receiver. Keep the JSON stream separate from replay.
+(
+    prepare_imports() {
+        [ "$#" = 1 ] && [ "$1" = '/work dir' ] || return 91
+        printf 'imports\n'
+        return "$imports"
+    }
+    run_verus() {
+        [ "$#" = 27 ] && [ "$6 $7" = '--output-json --compile' ] &&
+            [ "$8" = '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.rlib.d' ] &&
+            [ "$9" = checks/rows/receive.rs ] && [ "${10}" = -o ] &&
+            [ "${11}" = 'state dir/rows.rlib' ] && [ "${12}" = -Zchecksum-hash-algorithm=sha256 ] ||
+            return 92
+        printf 'verifying receiver\n' >&2
+        printf '{"original":true}\n'
+        return "$proof"
+    }
+    sha256sum() {
+        [ "$#" = 2 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib' ] || return 95
+        printf 'library\n'
+        return "$digest"
+    }
+    cat() {
+        [ "$#" = 2 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib.d' ] || return 96
+        printf 'dependencies\n'
+        return "$deps"
+    }
+    cmp() {
+        [ "$#" = 2 ] && [ "$1" = 'state dir/rows.rlib' ] &&
+            [ "$2" = '/work dir/libreceive.rlib' ] || return 97
+        printf 'compare\n'
+        return "$compare"
+    }
+    cp() {
+        [ "$#" = 3 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib' ] &&
+            [ "$3" = '/work dir/libreceive.rlib' ] || return 93
+        printf 'copy\n'
+        return "$copy"
+    }
+    readlink() { [ "$*" = '-f .chrono-harness/bin/verus' ] && printf '/tools/verus\n'; }
+    dirname() { [ "$*" = /tools/verus ] && printf '/tools\n'; }
+    rustc() {
+        [ "$#" = 13 ] && [ "$3" = -L ] && [ "$4" = '/work dir' ] && [ "$6" = /tools ] &&
+            [ "$7" = --extern ] && [ "$8" = 'receive=/work dir/libreceive.rlib' ] &&
+            [ "${10}" = 'omega64mm0_core=/work dir/libomega64mm0_core.rlib' ] &&
+            [ "${11}" = checks/rows/main.rs ] && [ "${13}" = '/work dir/omega64mmx-receive' ] || return 94
+        printf 'link\n'
+        return "$link"
+    }
+    scheduled() {
+        build_receiver '/work dir' --crate-type=lib --no-cheating --no-external-by-default \
+            --num-threads 2 --output-json --compile '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.rlib.d' \
+            checks/rows/receive.rs -o 'state dir/rows.rlib' -Zchecksum-hash-algorithm=sha256
+    }
+    check_build() {
+        code=0
+        log=$(scheduled 3>&1 2>/dev/null) || code=$?
+        [ "$code" = "$1" ] && [ "$log" = "$2" ] || {
+            printf 'scheduled receiver returned %s: %s\n' "$code" "$log" >&2
+            exit 1
+        }
+    }
+    imports=0 proof=0 copy=0 link=0 compare=0 digest=0 deps=0
+    original='imports
+{"original":true}'
+    proved="$original
+row proof exit 0
+library"
+    ready="$proved
+dependencies
+copy
+compare"
+    link=2 check_build 2 "$ready
+link"
+    check_build 0 "$ready
+link"
+    imports=5 check_build 5 imports
+    proof=124 check_build 124 "$original
+row proof exit 124"
+    digest=6 check_build 6 "$proved"
+    deps=7 check_build 7 "$proved
+dependencies"
+    copy=1 check_build 1 "$proved
+dependencies
+copy"
+    compare=1 check_build 1 "$ready"
+    # Leave the original stream on fd 3 and suppress the rest.
+    report=$(scheduled 3>&1 >/dev/null 2>&1)
+    [ "$report" = '{"original":true}' ]
+)
+
+# Offline checks all six delivered Rust files and preserves the first failure.
 (
     repo=$PWD
     tools='/own tools'
@@ -16,6 +270,7 @@ set -eu
             "$bundle/part0.o64|$bundle/part0.actual|$bundle/part0.rs") part=part0 ;;
             "$bundle/part1.o64|$bundle/part1.actual|$bundle/part1.rs") part=part1 ;;
             "$bundle/part2.o64|$bundle/part2.actual|$bundle/part2.rs") part=part2 ;;
+            "$repo/tests/axis.o64|$repo/tests/axis.goal|$bundle/axis.rs") part=axis ;;
             *) return 99 ;;
         esac
         printf '%s\n' "$part"
@@ -27,7 +282,17 @@ set -eu
 selector
 part0
 part1
-part2' ] || exit 1
+part2
+axis' ] || exit 1
+    rejected=axis
+    status=0
+    report=$(verify_delivered_rust "$bundle") || status=$?
+    [ "$status" = 124 ] && [ "$report" = 'program
+selector
+part0
+part1
+part2
+axis' ] || exit 1
     rejected=selector
     status=0
     report=$(verify_delivered_rust "$bundle") || status=$?
@@ -46,7 +311,7 @@ part1' ] || exit 1
 (
     versions() { printf 'kernel pinned\n'; }
     sha256sum() {
-        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/bin/omega64mmx-question.rs crates/omega64mmx-cli/src/joint.rs crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs crates/omega64mmx-cli/src/tick.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal spec/catalog.json spec/replay.sha256' ] || return 98
+        [ "$*" = 'Cargo.toml Cargo.lock crates/omega64mmx-core/Cargo.toml crates/omega64mmx-core/src/lib.rs crates/omega64mmx-core/src/claims.rs crates/omega64mmx-core/src/affine.rs crates/omega64mmx-core/src/arithmetic_question.rs crates/omega64mmx-core/src/arithmetic_source.rs crates/omega64mmx-cli/Cargo.toml crates/omega64mmx-cli/src/main.rs crates/omega64mmx-cli/src/joint.rs checks/rows/receive.rs checks/rows/target.rs checks/rows/clock.rs checks/rows/division.rs checks/rows/product.rs checks/rows/hamilton.rs checks/rows/lanes.rs checks/rows/transition.rs checks/rows/counts.rs checks/rows/crt.rs checks/rows/ordinary.rs checks/rows/main.rs checks/rows/prefix.rs checks/rows/runtime.prefix crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs crates/omega64mmx-cli/src/tick.rs tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256' ] || return 98
         printf 'partial digest\n'
         printf 'missing input\n' >&2
         return 1
@@ -314,9 +579,9 @@ pair 124' ] || exit 1
 # digest written in the delivery. The source checkout must agree with it.
 (
     revision=0123456789abcdef0123456789abcdef01234567
-    require_language_pin "$revision"
+    require_revision omega64lang "$revision"
     for invalid in '' trial-delivery2 dev "${revision%?}" "${revision}a" "${revision%?}G"; do
-        if require_language_pin "$invalid" >/dev/null 2>&1; then exit 1; fi
+        if require_revision omega64lang "$invalid" >/dev/null 2>&1; then exit 1; fi
     done
     git() {
         [ "$*" = '-C /lang checkout --detach 0123456789abcdef0123456789abcdef01234567' ] ||
