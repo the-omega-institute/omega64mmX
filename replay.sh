@@ -186,7 +186,7 @@ finite_cases() (
         if [ "$batch" = finite ]; then
             mv "$output/actual" "$corpus/finite.actual"
             mv "$output/program.nodes" "$corpus/finite.nodes"
-            "$tools/omega64mmx-cli" --finite-check "$corpus"
+            bounded_run "$tools/omega64mmx-cli" --finite-check "$corpus"
             cmp "$expected" "$corpus/finite.actual"
         else
             cmp "$expected" "$output/actual"
@@ -276,7 +276,8 @@ prepare_bootstrap() {
 
 check_pair() {
     run_bootstrap_pair replay_generation > "$destination/status" 2>&1
-    [ "$pair_status" = 0 ] || { cat "$destination/status" >&2; return 1; }
+    # Keep a deadline (124) apart from a wrong answer for the caller too.
+    [ "$pair_status" = 0 ] || { cat "$destination/status" >&2; return "$pair_status"; }
     (
         for generation in B C; do
             case "$generation" in B) other=C ;; C) other=B ;; esac

@@ -575,6 +575,67 @@ C exit 0
 pair 124' ] || exit 1
 )
 
+# A deadline is not a finding about the finite domain. Drive the production
+# functions of replay.sh, which runs when loaded, and let no status replace
+# another. Only the mocked deadline answers here, so nothing waits.
+(
+    eval "$(sed -n '/^finite_cases() (/,/^)$/p; /^check_pair() {/,/^}$/p' replay.sh)"
+    destination=$(mktemp -d)
+    trap 'rm -rf -- "$destination"' EXIT
+    genesis=/fixed/genesis.mm0
+    mm1=true boot_digest=pinned boot_source_digest=source
+    # Reached without the deadline, the checker would claim success.
+    tools=$destination
+    printf '#!/bin/sh\nexit 0\n' > "$tools/omega64mmx-cli"
+    chmod +x "$tools/omega64mmx-cli"
+    timeout() {
+        [ "$#" = 6 ] && [ "$*" = "-k 2 30 $tools/omega64mmx-cli --finite-check $work/finite" ] || return 98
+        printf 'finding %s\n' "$checker_exit"
+        return "$checker_exit"
+    }
+    compile_input() { mkdir "$3" && : > "$3/program.nodes"; }
+    verify_business() { :; }
+    compile_rust() { :; }
+    run_rust() { :; }
+    cmp() { :; }
+    expect_compiler_rejection() { :; }
+    select_bootstrap_compiler() { :; }
+    expect_receiver_failure() { :; }
+    expect_failure() { :; }
+    replay_generation() {
+        generation=$1
+        work="$destination/$checker_exit$1"
+        mkdir "$work"
+        finite_cases
+    }
+    # 1 invalid, 3 empty, 4 unknown, 5 out of range, 6 counterexample.
+    for checker_exit in 0 1 3 4 5 6 124; do
+        # Run outside a conditional so errexit behaves as in production.
+        set +e
+        report=$(check_pair 2>&1)
+        status=$?
+        set -e
+        expected=
+        for generation in B C; do
+            expected="$expected$generation started
+finding $checker_exit
+"
+            if [ "$checker_exit" = 0 ]; then
+                for batch in finite lane0 lane1 lane2 lane3 lane4 lane5; do
+                    expected="$expected$generation checked $batch
+"
+                done
+            fi
+            expected="$expected$generation exit $checker_exit
+"
+        done
+        [ "$status" = "$checker_exit" ] && [ "$report" = "${expected%?}" ] || {
+            printf 'finite check %s returned %s: %s\n' "$checker_exit" "$status" "$report" >&2
+            exit 1
+        }
+    done
+)
+
 # A production label must be a complete Git object ID, independent of the
 # digest written in the delivery. The source checkout must agree with it.
 (
