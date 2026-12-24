@@ -89,8 +89,16 @@ build_receiver() (
     else
         # Keep the runner's -o file and dep-info intact. rustc --extern
         # requires a lib*.rlib name for the same receiver in this build.
-        verify_rows "$dir" "$@" >&3 || return $?
+        # A later link or replay failure makes the outer operation fail.
+        # Preserve the compiler exit and inputs before handing off the library.
+        code=0
+        verify_rows "$dir" "$@" >&3 || code=$?
+        printf 'row proof exit %s\n' "$code" || return $?
+        [ "$code" = 0 ] || return "$code"
+        sha256sum -- "${11}" || return $?
+        cat -- "${11}.d" || return $?
         cp -- "${11}" "$dir/libreceive.rlib" || return $?
+        cmp "${11}" "$dir/libreceive.rlib" || return $?
     fi
     verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
     link_receiver() {

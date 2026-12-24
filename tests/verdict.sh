@@ -174,13 +174,29 @@ omega64lang_core'
     }
     run_verus() {
         [ "$#" = 27 ] && [ "$6 $7" = '--output-json --compile' ] &&
-            [ "$8" = '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.d' ] &&
+            [ "$8" = '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.rlib.d' ] &&
             [ "$9" = checks/rows/receive.rs ] && [ "${10}" = -o ] &&
             [ "${11}" = 'state dir/rows.rlib' ] && [ "${12}" = -Zchecksum-hash-algorithm=sha256 ] ||
             return 92
         printf 'verifying receiver\n' >&2
         printf '{"original":true}\n'
         return "$proof"
+    }
+    sha256sum() {
+        [ "$#" = 2 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib' ] || return 95
+        printf 'library\n'
+        return "$digest"
+    }
+    cat() {
+        [ "$#" = 2 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib.d' ] || return 96
+        printf 'dependencies\n'
+        return "$deps"
+    }
+    cmp() {
+        [ "$#" = 2 ] && [ "$1" = 'state dir/rows.rlib' ] &&
+            [ "$2" = '/work dir/libreceive.rlib' ] || return 97
+        printf 'compare\n'
+        return "$compare"
     }
     cp() {
         [ "$#" = 3 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib' ] &&
@@ -198,35 +214,45 @@ omega64lang_core'
         printf 'link\n'
         return "$link"
     }
+    scheduled() {
+        build_receiver '/work dir' --crate-type=lib --no-cheating --no-external-by-default \
+            --num-threads 2 --output-json --compile '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.rlib.d' \
+            checks/rows/receive.rs -o 'state dir/rows.rlib' -Zchecksum-hash-algorithm=sha256
+    }
     check_build() {
         code=0
-        log=$(build_receiver '/work dir' --crate-type=lib --no-cheating --no-external-by-default \
-            --num-threads 2 --output-json --compile '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.d' \
-            checks/rows/receive.rs -o 'state dir/rows.rlib' -Zchecksum-hash-algorithm=sha256 \
-            3>&1 2>/dev/null) || code=$?
+        log=$(scheduled 3>&1 2>/dev/null) || code=$?
         [ "$code" = "$1" ] && [ "$log" = "$2" ] || {
             printf 'scheduled receiver returned %s: %s\n' "$code" "$log" >&2
             exit 1
         }
     }
-    imports=0 proof=0 copy=0 link=0
-    proved='imports
+    imports=0 proof=0 copy=0 link=0 compare=0 digest=0 deps=0
+    original='imports
 {"original":true}'
-    check_build 0 "$proved
+    proved="$original
+row proof exit 0
+library"
+    ready="$proved
+dependencies
 copy
+compare"
+    link=2 check_build 2 "$ready
+link"
+    check_build 0 "$ready
 link"
     imports=5 check_build 5 imports
-    proof=124 check_build 124 "$proved"
+    proof=124 check_build 124 "$original
+row proof exit 124"
+    digest=6 check_build 6 "$proved"
+    deps=7 check_build 7 "$proved
+dependencies"
     copy=1 check_build 1 "$proved
+dependencies
 copy"
-    link=2 check_build 2 "$proved
-copy
-link"
+    compare=1 check_build 1 "$ready"
     # Leave the original stream on fd 3 and suppress the rest.
-    report=$(build_receiver '/work dir' --crate-type=lib --no-cheating --no-external-by-default \
-        --num-threads 2 --output-json --compile '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.d' \
-        checks/rows/receive.rs -o 'state dir/rows.rlib' -Zchecksum-hash-algorithm=sha256 \
-        3>&1 >/dev/null 2>&1)
+    report=$(scheduled 3>&1 >/dev/null 2>&1)
     [ "$report" = '{"original":true}' ]
 )
 

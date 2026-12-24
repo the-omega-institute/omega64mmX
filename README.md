@@ -192,9 +192,11 @@ In the registered plan the driver runs the complete replay during
 `verify.omega-rows`. It reserves stdout for the original Verus JSON and
 sends replay output, dependency digests and compiler arguments to stderr.
 The runner checks the original JSON, library and source checksums.
-The replay links a copy of that same library under rustc's required
-`libreceive.rlib` name in the private build directory. A replay failure
-fails the operation even when Verus succeeded. The following
+The replay compares the original library to its private copy under
+rustc's required `libreceive.rlib` name before linking it. It records the
+compiler exit, library digest and original dep-info in the replay log.
+A link or replay failure fails the operation even when Verus succeeded.
+In that case the log is diagnostic evidence only. The following
 `validate.omega-proof` runs the shell and Cargo tests via
 `verify.sh --project-tests`. Standalone verification and delivery still
 build their own receiver. Pairing imports remains the driver's responsibility.
