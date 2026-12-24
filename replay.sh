@@ -319,8 +319,7 @@ case "$#:${1-}" in
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
         shift 2
         offline_identity "$@" || exit 2
-        checker=$(command -v omega64mm0-cli) ||
-            { bootstrap_error 'omega64mm0-cli not found on PATH, build it with --tools'; exit 1; }
+        checker=$(command -v omega64mm0-cli) || exit 1
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
         tools=${checker%/*}
         genesis="$tools/genesis.mm0"
