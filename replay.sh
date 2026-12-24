@@ -86,20 +86,20 @@ verify_bundle() {
             { printf '%s\n' 'archive manifest members differ' >&2; exit 1; }
         sha256sum --strict -c "$repo/spec/replay.sha256"
     ) || return 1
-    verify_business "$repo/tests/ch38.o64" "$1/program" || return 1
+    claim source "$1/program.rs" verify_business "$repo/tests/ch38.o64" "$1/program" || return 1
     "$tools/omega64mmx-cli" --tick-check "$1/program.nodes" || return 1
     "$tools/omega64mmx-cli" "$1/actual" || return 1
     addresses=$("$tools/omega64mmx-cli" --selectors "$1") || return 1
-    verify_business "$1/selector.o64" "$1/selector" || return 1
+    claim source "$1/selector.rs" verify_business "$1/selector.o64" "$1/selector" || return 1
     # Bind the independent question, not the producer's description of it.
-    verify_business "$repo/tests/axis.o64" "$1/axis" || return 1
+    claim source "$1/axis.rs" verify_business "$repo/tests/axis.o64" "$1/axis" || return 1
     "$tools/omega64mm0-cli" verify --genesis "$genesis" --target "$1/axis.mm0" \
         --proof "$1/axis.mmb" --require-witness || return 1
     cmp "$repo/tests/axis.goal" "$1/axis.actual" || return 1
     "$tools/omega64mmx-cli" --trajectory "$1" || return 1
     for segment in part0 part1 part2; do
         base="$1/$segment"
-        verify_business "$base.o64" "$base" || return 1
+        claim source "$base.rs" verify_business "$base.o64" "$base" || return 1
     done
     if [ "$mode" = --offline ]; then
         verify_delivered_rust "$1" || return $?
@@ -132,15 +132,17 @@ produce_bundle() {
     bootstrap_digest_text "$trusted_digest"
     cp -- "$out/program.rs" "$trusted_program"
     compile_rust "$out/program.rs" "$work/native" "$repo/tests/ch38.o64" "$repo/tests/ch38.goal"
-    run_rust "$work/native" > "$out/actual"
-    check_remainders "$repo/tests/ch38.goal" < "$out/actual"
+    claim output-part "$out/program.rs" run_rust "$work/native" > "$out/actual"
+    claim output-part "$out/program.rs" check_remainders "$repo/tests/ch38.goal" < "$out/actual"
+    claim output "$out/program.rs" cmp "$repo/tests/ch38.goal" "$out/actual"
     printf 'standalone Rust compiled\n'
     "$mm1" compile -W -s "$out/program.mm1" "$out/program.mmb"
     "$tools/omega64mmx-cli" --selector-inputs "$out"
     selected="$work/selected"
     compile_input --selectors "$out/selector.o64" "$genesis" "$selected"
     compile_rust "$selected/program.rs" "$work/selected-native" "$out/selector.o64" "$out/selector.goal"
-    run_rust "$work/selected-native" > "$out/selector.actual"
+    claim output-part "$selected/program.rs" run_rust "$work/selected-native" > "$out/selector.actual"
+    claim output "$selected/program.rs" cmp "$out/selector.goal" "$out/selector.actual"
     for ext in mm0 mm1 nodes rs; do
         cp "$selected/program.$ext" "$out/selector.$ext"
     done
@@ -151,7 +153,8 @@ produce_bundle() {
     for part in part0 part1 part2; do
         mv -- "$trace/$part.goal" "$work/$part.goal"
         compile_rust "$trace/$part.rs" "$work/$part" "$trace/$part.o64" "$work/$part.goal"
-        run_rust "$work/$part" > "$trace/$part.actual"
+        claim output-part "$trace/$part.rs" run_rust "$work/$part" > "$trace/$part.actual"
+        claim output "$trace/$part.rs" cmp "$work/$part.goal" "$trace/$part.actual"
         "$mm1" compile -W -s "$trace/$part.mm1" "$trace/$part.mmb"
     done
     mv "$trace"/* "$out/"
@@ -159,8 +162,8 @@ produce_bundle() {
     axis="$work/axis"
     compile_input "$repo/tests/axis.o64" "$genesis" "$axis"
     compile_rust "$axis/program.rs" "$work/axis-native" "$repo/tests/axis.o64" "$repo/tests/axis.goal"
-    run_rust "$work/axis-native" > "$out/axis.actual"
-    cmp "$repo/tests/axis.goal" "$out/axis.actual"
+    claim output-part "$axis/program.rs" run_rust "$work/axis-native" > "$out/axis.actual"
+    claim output "$axis/program.rs" cmp "$repo/tests/axis.goal" "$out/axis.actual"
     for ext in mm0 mm1 nodes rs; do
         mv -- "$axis/program.$ext" "$out/axis.$ext"
     done
@@ -186,7 +189,7 @@ finite_cases() (
         if [ "$batch" = finite ]; then
             mv "$output/actual" "$corpus/finite.actual"
             mv "$output/program.nodes" "$corpus/finite.nodes"
-            "$tools/omega64mmx-cli" --finite-check "$corpus"
+            bounded_run "$tools/omega64mmx-cli" --finite-check "$corpus"
             cmp "$expected" "$corpus/finite.actual"
         else
             cmp "$expected" "$output/actual"
@@ -276,7 +279,13 @@ prepare_bootstrap() {
 
 check_pair() {
     run_bootstrap_pair replay_generation > "$destination/status" 2>&1
-    [ "$pair_status" = 0 ] || { cat "$destination/status" >&2; return 1; }
+    # A failed check still reports what the others established. A pair that
+    # exited 0 passes only with every claim about every Rust file.
+    for generation in B C; do
+        rust_evidence "$generation" || [ "$pair_status" != 0 ] || pair_status=1
+    done >> "$destination/status" 2>&1
+    # Keep a deadline (124) apart from a wrong answer for the caller too.
+    [ "$pair_status" = 0 ] || { cat "$destination/status" >&2; return "$pair_status"; }
     (
         for generation in B C; do
             case "$generation" in B) other=C ;; C) other=B ;; esac
@@ -300,6 +309,8 @@ publish_result() {
 }
 
 generation=
+# Only a generation's own replay keeps its process log.
+boot_log=/dev/null
 mode=${1-}
 require_revision omega64lang "$compiler"
 require_revision omega64mm0 "$kernel"

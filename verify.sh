@@ -5,6 +5,9 @@ case "$#:${1-}" in
     0:|1:--verify-only|1:--project-tests) ;;
     *) exit 2 ;;
 esac
+# The Verus reports name the checked functions and library contracts. Name the
+# unproved host functions too. rust-contracts rejects any that lack this mark.
+git grep -nE '^ *// verus-boundary [0-9a-f]{64} ' -- '*.rs'
 sh tests/verdict.sh
 cargo test --locked --workspace
 # The registered plan already ran replay in verify.omega-rows.

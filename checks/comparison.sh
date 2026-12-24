@@ -149,6 +149,28 @@ sed '2s/\$0/0/' "$pair.o64" > "$pair.literal"
 expect_failure carry-literal 1 'Name(1)' omega64mmx-receive \
     "$genesis" "$pair.literal" "$pair/program.mm0" "$pair/program.mmb" "$pair/program.rs"
 
+# 42 + 0 yields the word of 6 * 7 and contains no multiplication. Rename the
+# accepted addition to the product's row. Both proof checkers still accept
+# it with unchanged MMB bytes. The receiver has to notice the missing product.
+product="$work/product"
+sum="$work/sum"
+printf '%s\n' 'times 6 7 0' > "$product.o64"
+printf '%s\n' 'plus 42 0 0' > "$sum.o64"
+for base in "$product" "$sum"; do
+    compile_input "$base.o64" "$genesis" "$base"
+    "$mm1" compile -W -s "$base/program.mm1" "$base/program.mmb"
+    verify_business "$base.o64" "$base/program"
+done
+for ext in mm0 mm1; do
+    sed 's/row0op22ref0x42y0z0/row0op23ref0x6y7z0/' "$sum/program.$ext" > "$work/shortcut.$ext"
+done
+"$mm1" compile -W -s "$work/shortcut.mm1" "$work/shortcut.mmb"
+cmp "$sum/program.mmb" "$work/shortcut.mmb"
+omega64mm0-cli verify --genesis "$genesis" --target "$work/shortcut.mm0" --proof "$work/shortcut.mmb" --require-witness
+mm0-c "$work/shortcut.mmb" < "$work/shortcut.mm0"
+expect_failure product-shortcut 1 'Slots(0)' omega64mmx-receive \
+    "$genesis" "$product.o64" "$work/shortcut.mm0" "$work/shortcut.mmb" "$product/program.rs"
+
 # The manifest fixes the exact 98-row binary. Check the active instruction.
 edit_body() {
     cp "$out/selector.mmb" "$work/body.mmb"

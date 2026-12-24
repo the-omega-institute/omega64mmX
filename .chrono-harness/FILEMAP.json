@@ -865,22 +865,14 @@
       ]
     },
     {
-      "path": "crates/omega64mmx-cli/src/bin/omega64mmx-question.rs",
-      "owner": "omega-core",
-      "surface": "product",
+      "path": "crates/omega64mmx-cli/tests/question.rs",
+      "owner": "omega-certificate",
+      "surface": "test",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:omega-certificate"
-        },
-        {
-          "kind": "test-execution",
-          "to": "test:rust-proof-policy-tests"
-        },
-        {
-          "kind": "runtime-input",
-          "to": "project:omega-core"
         }
       ]
     },
@@ -1643,18 +1635,6 @@
     },
     {
       "path": "spec/replay.sha256",
-      "owner": "omega-certificate",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:omega-certificate"
-        }
-      ]
-    },
-    {
-      "path": "spec/arithmetic.requests",
       "owner": "omega-certificate",
       "surface": "test",
       "cost": "unmeasured",
