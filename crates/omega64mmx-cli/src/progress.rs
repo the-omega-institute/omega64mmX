@@ -6,8 +6,8 @@ use std::{
 
 use omega64mmx_core::claims::{decreases, packed_rank as rank, ranked_transition};
 
-// The caller supplies independent rules and runs the existing frozen proof
-// checks. This module checks the source, resolved rows and ordered control
+// The caller supplies independent rules and separately checks each part's MM0
+// proof and Rust. This module checks the source, resolved rows and ordered control
 // against those rules. Progress uses the sum of the six exponents and the
 // number of remaining rules, independent of the high state tag.
 const MAX_ROWS: usize = 4096;
@@ -217,7 +217,7 @@ fn lanes(word: u64) -> [u64; 6] {
 
 // The supplied state and rule have already passed the six-lane domain check.
 // A global miss cancels every lane update, including an apparent overflow.
-// verus-boundary bb2a3fe66628d0b614c2c7dbec8631adfffc64f49e79475506518b761a19a154 Replays the finite packed-lane transition from parsed words. Frozen K5 certificates independently check the submitted observations.
+// verus-boundary bb2a3fe66628d0b614c2c7dbec8631adfffc64f49e79475506518b761a19a154 Replays the finite packed-lane transition from parsed words. The row receiver separately checks the MM0 proof and Rust source of each part.
 fn transition(state: u64, rule: &Rule) -> Result<Option<u64>, &'static str> {
     let before = lanes(state);
     let need = lanes(rule.need);
