@@ -417,6 +417,74 @@ verify_delivered_rust() (
         "$1/axis.rs" "$reference_program" || return $?
 )
 
+# Four claims about each delivered Rust file stay apart: its source, its
+# structure, its semantics and its output. A record names the exact bytes and
+# the exit status of the check that just ran. A part can refute a claim but
+# cannot establish it.
+record_claim() (
+    bytes=$(bootstrap_digest "$2") || return 1
+    printf 'claim %s %s %s\n' "$1" "$bytes" "$3" >> "$boot_log"
+)
+
+claim() (
+    name=$1 rust=$2
+    shift 2
+    status=0
+    "$@" || status=$?
+    record_claim "$name" "$rust" "$status" || return 1
+    return "$status"
+)
+
+# The auditor settles the rendered rows and goals before it binds the runtime.
+# Its own words say how far it got. Unknown words establish nothing.
+record_audit() {
+    case "$2:$3" in
+        0:*'business structural audit and goal closure OK. All 33 word operations bound to Verus source.'*)
+            record_claim structure "$1" 0 && record_claim semantics "$1" 0 ;;
+        0:*) ;;
+        *:'audit: machine source'*|*:'audit: runtime differs from verified arithmetic source'*)
+            record_claim structure "$1" 0 && record_claim semantics "$1" "$2" ;;
+        *) record_claim structure "$1" "$2" ;;
+    esac
+}
+
+# Print what the recorded checks established about one generation's bundle.
+# Fail unless all four claims hold for all six files.
+rust_evidence() (
+    generation=$1 out="$destination/$1/bundle" work="$scratch/$1"
+    log="$destination/$1/processes"
+    [ -f "$log" ] || log=/dev/null
+    missing=0
+    for name in program selector part0 part1 part2 axis; do
+        # After a failure a file can still be where the compiler wrote it.
+        case "$name" in
+            selector) built="$work/selected/program.rs" ;;
+            axis) built="$work/axis/program.rs" ;;
+            *) built="$work/ordered/$name.rs" ;;
+        esac
+        rust="$out/$name.rs"
+        [ -f "$rust" ] || rust=$built
+        bytes=missing
+        if [ -f "$rust" ]; then bytes=$(bootstrap_digest "$rust") || return 1; fi
+        line="$generation $name.rs $bytes"
+        for wanted in source structure semantics output; do
+            result='not run'
+            while read -r tag claim observed status; do
+                case "$tag $observed $claim $status" in
+                    "claim $bytes $wanted 0") result=passed ;;
+                    "claim $bytes $wanted-part 0") ;;
+                    "claim $bytes $wanted "*|"claim $bytes $wanted-part "*) result="failed $status"; break ;;
+                esac
+            done < "$log"
+            [ "$result" = passed ] || missing=1
+            line="$line, $wanted $result"
+        done
+        printf '%s\n' "$line"
+    done
+    printf '%s\n' "$generation semantics passed means that the runtime matches text taken from the arithmetic source proved with Verus. The code that takes out and compares that text is not itself proved (omega64lang#34). Printing is outside the proof."
+    return "$missing"
+)
+
 compile_rust() (
     [ "$#" = 4 ] || return 2
     [ "$(bootstrap_digest "$business_audit")" = "$audit_digest" ] || return 125
@@ -424,8 +492,10 @@ compile_rust() (
     observed=$(bootstrap_digest "$1") || return 1
     printf 'business %s %s [%s] [%s] [%s]\n' "$audit_digest" "$business_audit" "$3" "$4" "$1" >> "$boot_log" || return 1
     status=0
-    audit_business "$business_audit" "$3" "$4" "$1" "$trusted_program" || status=$?
+    report=$(audit_business "$business_audit" "$3" "$4" "$1" "$trusted_program" 2>&1) || status=$?
+    printf '%s\n' "$report"
     printf 'business exit %s\n' "$status" >> "$boot_log" || return 1
+    record_audit "$1" "$status" "$report" || return 1
     [ "$status" = 0 ] || return "$status"
     [ "$(bootstrap_digest "$1")" = "$observed" ] || return 125
     [ "$(bootstrap_digest "$boot_rustc")" = "$boot_rustc_digest" ] ||

@@ -608,6 +608,7 @@ pair 124' ] || exit 1
         mkdir "$work"
         finite_cases
     }
+    rust_evidence() { :; }
     # 1 invalid, 3 empty, 4 unknown, 5 out of range, 6 counterexample.
     for checker_exit in 0 1 3 4 5 6 124; do
         # Run outside a conditional so errexit behaves as in production.
@@ -703,6 +704,126 @@ rustc' ]; else [ "$report" = audit ]; fi
         report=$(compile_rust '/a b.rs' /bin/out /source /goal) || status=$?
         [ "$status" = 125 ] && [ -z "$report" ] || exit 1
     done
+)
+
+# Each delivered Rust file has four separate claims. Drive the production
+# generation and break one claim about part1 at a time. The table must name
+# that claim, keep the others apart and leave the original status in place.
+(
+    eval "$(sed -n '/^replay_generation() {/,/^}$/p; /^check_pair() {/,/^}$/p' replay.sh)"
+    top=$(mktemp -d)
+    trap 'rm -rf -- "$top"' EXIT
+    mkdir "$top/checks"
+    : > "$top/checks/comparison.sh"
+    cd "$top"
+    handoff=/handoff
+    business_audit=/tool/audit audit_digest=auditor
+    boot_rustc=/tool/rustc boot_rustc_digest=compiler boot_digest=pinned boot_source_digest=source
+    trusted_program=/approved trusted_digest=reference
+    date() { printf '0\n'; }
+    sha256sum() { printf 'observed\n'; }
+    sh() { [ "$1 $2 $3" = "replay.sh --offline $out" ]; }
+    for stub in select_bootstrap_compiler bundle_checksums bootstrap_rejections finite_cases \
+        expect_receiver_failure expect_failure; do
+        eval "$stub() { :; }"
+    done
+    # Every test file holds its own digest.
+    bootstrap_digest() {
+        case "$1" in
+            /tool/audit) printf 'auditor\n' ;;
+            /tool/rustc) printf 'compiler\n' ;;
+            /approved) printf 'reference\n' ;;
+            *) cat -- "$1" ;;
+        esac
+    }
+    bounded_run() {
+        case "$*" in
+            *' /tool/audit --business '*)
+                case "$fault:$9" in
+                    structure:*/part1.rs) printf 'audit: business Rust row 3: line 9\n' >&2; return 1 ;;
+                    semantics:*/part1.rs) printf 'audit: machine source -> native Rust prefix: line 16\n' >&2; return 1 ;;
+                    unstated:*/part1.rs) printf 'OK\n' ;;
+                    *) printf '%s\n' 'business structural audit and goal closure OK. All 33 word operations bound to Verus source. External print excluded.' ;;
+                esac ;;
+            *' /tool/rustc '*) ;;
+            *part1) if [ "$fault" = output ]; then return 124; fi ;;
+        esac
+    }
+    cmp() { [ "$fault:$2" != "words:$out/part1.actual" ]; }
+    verify_business() { [ "$fault:$2" != "source:$out/part1" ]; }
+    produce_bundle() {
+        selected="$work/selected"
+        mkdir "$out" "$selected" "$work/ordered"
+        cp "$destination/versions" "$out/versions"
+        for name in program selector part0 part1 part2 axis; do
+            case "$name" in
+                selector) rust="$selected/program.rs" ;;
+                part?) rust="$work/ordered/$name.rs" ;;
+                *) rust="$out/$name.rs" ;;
+            esac
+            printf 'bytes-%s\n' "$name" > "$rust"
+            compile_rust "$rust" "$work/$name" /source /goal > /dev/null
+            claim output-part "$rust" run_rust "$work/$name"
+            [ "$fault:$name" = unread:part1 ] ||
+                claim output "$rust" cmp /goal "$out/$name.actual"
+            if [ "$rust" != "$out/$name.rs" ]; then cp "$rust" "$out/$name.rs"; fi
+        done
+    }
+    verify_bundle() {
+        for name in program selector axis part0 part1 part2; do
+            claim source "$1/$name.rs" verify_business /source "$1/$name" || return 1
+        done
+    }
+    # Arguments: fault, status of the replay, status of each generation, rows.
+    # Columns: source, structure, semantics, output. P passed, - not run,
+    # a number is the status of the check that failed.
+    check_table() {
+        fault=$1 code=$2 ended=$3
+        shift 3
+        destination="$top/$fault"
+        scratch="$destination/scratch"
+        mkdir "$destination" "$scratch"
+        printf 'versions\n' > "$destination/versions"
+        # Run outside a conditional so errexit behaves as in production.
+        set +e
+        (check_pair) > /dev/null 2>&1
+        status=$?
+        set -e
+        [ "$status" = "$code" ] || { cat "$destination/status" >&2; exit 1; }
+        for generation in B C; do
+            [ "$(grep -c "^$generation .*\.rs " "$destination/status")" = 6 ] || exit 1
+            for row do
+                name=${row%%:*} bytes=bytes-${row%%:*} marks=${row#*:}
+                line=
+                for claim in source structure semantics output; do
+                    mark=${marks%%,*} marks=${marks#*,}
+                    case "$mark" in P) mark=passed ;; -) mark='not run' ;; *) mark="failed $mark" ;; esac
+                    line="$line, $claim $mark"
+                done
+                [ -f "$destination/$generation/bundle/$name.rs" ] ||
+                    [ -f "$scratch/$generation/ordered/$name.rs" ] || bytes=missing
+                grep -qxF "$generation $name.rs $bytes$line" "$destination/status" || {
+                    printf '%s: expected %s %s.rs%s\n' "$fault" "$generation" "$name" "$line" >&2
+                    cat "$destination/status" >&2
+                    exit 1
+                }
+            done
+            grep -qxF "$generation exit $ended" "$destination/status" || exit 1
+        done
+        # A pass never appears without the premise it depends on.
+        [ "$(grep -c 'not itself proved' "$destination/status")" = 2 ] || exit 1
+    }
+    check_table none 0 0 program:P,P,P,P selector:P,P,P,P part0:P,P,P,P part1:P,P,P,P part2:P,P,P,P axis:P,P,P,P
+    check_table source 1 1 program:P,P,P,P selector:P,P,P,P part0:P,P,P,P part1:1,P,P,P part2:-,P,P,P axis:P,P,P,P
+    check_table structure 1 1 program:-,P,P,P selector:-,P,P,P part0:-,P,P,P part1:-,1,-,- part2:-,-,-,- axis:-,-,-,-
+    check_table semantics 1 1 program:-,P,P,P selector:-,P,P,P part0:-,P,P,P part1:-,P,1,- part2:-,-,-,- axis:-,-,-,-
+    check_table output 124 124 program:-,P,P,P selector:-,P,P,P part0:-,P,P,P part1:-,P,P,124 part2:-,-,-,- axis:-,-,-,-
+    check_table words 1 1 program:-,P,P,P selector:-,P,P,P part0:-,P,P,P part1:-,P,P,1 part2:-,-,-,- axis:-,-,-,-
+    # Every command succeeded, but the auditor never said that it bound the
+    # runtime. Silence is not a pass and must stop the replay.
+    check_table unstated 1 0 program:P,P,P,P selector:P,P,P,P part0:P,P,P,P part1:P,-,-,P part2:P,P,P,P axis:P,P,P,P
+    # So must a program that ran while nobody compared its words.
+    check_table unread 1 0 program:P,P,P,P selector:P,P,P,P part0:P,P,P,P part1:P,P,P,- part2:P,P,P,P axis:P,P,P,P
 )
 
 # libtest returns success even when an exact filter selects no cases.
