@@ -428,10 +428,10 @@ The 98-row selector also tests the following changes on the original binary.
 
 | Change | Byte offset | C instruction |
 | --- | --- | --- |
-| Row 74 bit 21 selects meet11 instead of meet10 | 76780 | 12BEB UTerm 8 |
-| Row 84 changes the initial addition | 81499 | 13E5A UTerm 117 |
-| Row 84 changes the final reference | 81635 | 13EE2 URef 1 |
-| Row 20 changes the borrow at bit 3 | 49446 | C125 UTerm 125 |
+| Row 74 bit 21 selects meet11 instead of meet10 | 75844 | 12843 UTerm 8 |
+| Row 84 changes the initial addition | 80395 | 13A0A UTerm 117 |
+| Row 84 changes the final reference | 80531 | 13A92 URef 1 |
+| Row 20 changes the borrow at bit 3 | 49069 | BFAC UTerm 125 |
 
 At row 74 a rewire from row 73 to equal-valued row 54 preserves the stripped
 binary. The original question rejects the changed target at zero-based byte 214700
