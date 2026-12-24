@@ -962,6 +962,14 @@ pub open spec fn exact_rows(t:text::Expected,src:Seq<u8>,n:usize)->bool {
     forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs) ==> exact_parse(t,rs,n)
 }
 
+proof fn pack_questions(t:text::Expected,rs:Seq<Row>,qs:Seq<Question>,n:usize)
+    requires rs.len()==n,qs.len()==n,
+        forall |i:int| 0<=i<n ==> #[trigger] same_row(rs[i],qs[i]) && arithmetic(t,i,qs[i]) && row_wiring(rs[i],qs[i]),
+    ensures exact_parse(t,rs,n),
+{
+    reveal(exact_parse);
+}
+
 proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Seq<u64>,rs:Seq<Row>)
     requires reference::established(omega64mm0_core::GENESIS@),text::canonical_text(t),
         0<n<=4096,t.rows@.len()==2*n,parsed(src,src.len() as int,prior,rs),restored(t,rs,n),
@@ -1005,15 +1013,7 @@ proof fn certify_parse(t:text::Expected,src:Seq<u8>,mmb:Seq<u8>,n:usize,prior:Se
             }
         }
     }
-    assert(rs.len()==n && qs.len()==n);
-    assert(exists |questions:Seq<Question>| {
-        &&& questions.len()==n
-        &&& forall |j:int| 0<=j<n ==> #[trigger] same_row(rs[j],questions[j])
-            && arithmetic(t,j,questions[j]) && row_wiring(rs[j],questions[j])
-    }) by {
-        let witness=qs;
-        assert(witness.len()==n);
-    }
+    pack_questions(t,rs,qs,n);
 }
 
 proof fn exact_graph(t:text::Expected,src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,n:usize)
@@ -1549,20 +1549,45 @@ proof fn pair_trace(src:Seq<u8>,target:Seq<u8>,mmb:Seq<u8>,program:Seq<u8>,refer
     assert(trace_rows(t,src,nodes));
 }
 
-proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:usize,nodes:Seq<RawNode>)
-    requires 0<rows.len()==n,nodes.len()==rows.len(),emitted(program,reference,nodes),typed(nodes),
+// Both modes check the operand tags and layouts for every parse of the supplied bytes.
+pub open spec fn source_nodes(src:Seq<u8>,n:usize,nodes:Seq<RawNode>) -> bool {
+    &&& typed(nodes)
+    &&& nodes.len()==n
+    &&& exists |ps:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,ps,rs)
+    &&& forall |ps:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,ps,rs) ==> {
+        &&& rs.len()==n
+        &&& forall |i:int| 0<=i<n ==> #[trigger] raw(rs[i],nodes[i])
+    }
+}
+
+pub open spec fn typed_source(src:Seq<u8>,n:usize) -> bool {
+    exists |nodes:Seq<RawNode>| #[trigger] source_nodes(src,n,nodes)
+}
+
+proof fn bind_nodes(src:Seq<u8>,rows:Seq<Row>,n:usize,nodes:Seq<RawNode>)
+    requires rows.len()==n,nodes.len()==rows.len(),typed(nodes),
         forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows[i],nodes[i]),
         exists |prior:Seq<u64>| #[trigger] parsed(src,src.len() as int,prior,rows),
-    ensures rust_bound(src,program,reference,n),
+    ensures source_nodes(src,n,nodes),typed_source(src,n),
 {
     let ps=choose |prior:Seq<u64>| #[trigger] parsed(src,src.len() as int,prior,rows);
     assert forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs)
-        implies rs.len()==n && translation(program,reference,prior,rs,nodes) by {
+        implies rs.len()==n && (forall |i:int| 0<=i<n ==> #[trigger] raw(rs[i],nodes[i])) by {
         parsed_unique(src,src.len() as int,ps,prior,rows,rs);
-        assert forall |i:int| 0<=i<rs.len() implies #[trigger] raw(rs[i],nodes[i]) by {
+        assert forall |i:int| 0<=i<n implies #[trigger] raw(rs[i],nodes[i]) by {
             assert(equal_row(rows[i],rs[i]));
             assert(raw(rows[i],nodes[i]));
         }
+    }
+    assert(source_nodes(src,n,nodes));
+}
+
+proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,n:usize,nodes:Seq<RawNode>)
+    requires n>0,emitted(program,reference,nodes),source_nodes(src,n,nodes),
+    ensures rust_bound(src,program,reference,n),
+{
+    assert forall |prior:Seq<u64>,rs:Seq<Row>| #[trigger] parsed(src,src.len() as int,prior,rs)
+        implies rs.len()==n && translation(program,reference,prior,rs,nodes) by {
         assert forall |i:int| 0<=i<rs.len() implies #[trigger] applies(rs,nodes,prior,i) by {
             parsed_row(src,src.len() as int,prior,rs,i);
             assert(raw(rs[i],nodes[i]));
@@ -1575,7 +1600,19 @@ proof fn bind_all(src:Seq<u8>,program:Seq<u8>,reference:Seq<u8>,rows:Seq<Row>,n:
 }
 }
 
-// verus-boundary 6dacaffd396bebaec4a783ec1c2816a425d3820d102c52fb46b54980b4acefb6 在同一目标上配对核验，并按选项用同一行图检查 Rust。verify.sh 导入三库契约检查返回处的联合断言。
+/// The arithmetic and trace conclusions require the independent genesis check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_ok() ==> {
+        let n = out.unwrap();
+        &&& joined(genesis@,source@,target@,mmb@,n)
+        &&& typed_source(source@,n)
+        &&& reference::established(genesis@) ==>
+            certified(source@,target@,mmb@,n) && board_evidence(source@)
+        &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,n)
+        &&& rust.is_some() && reference::established(genesis@) ==>
+            paired_execution(source@,target@,mmb@,rust.unwrap().0@,rust.unwrap().1@,n)
+    },
+))]
 pub fn verify(
     genesis: &[u8], source: &[u8], target: &[u8], mmb: &[u8], rust: Option<(&[u8], &[u8])>,
 ) -> Result<usize, Failure> {
@@ -1642,6 +1679,12 @@ pub fn verify(
         Ok(views) => views,
         Err(error) => return Err(Failure::Layout(error)),
     };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(graph::view_prefix(nodes@,_views@));
+        assert(typed(nodes@));
+        bind_nodes(source@,rows@,rows.len(),nodes@);
+    }
     if let Some((program, reference)) = rust {
         let names = omega64mmx_core::arithmetic_source::rust_names();
         let head = match render::check_program(program, reference, &nodes, &names) {
@@ -1659,9 +1702,7 @@ pub fn verify(
             assert(render::sole_entry(reference@,head@.len() as int));
             assert(render::exact_entry(program@.skip(head@.len() as int),nodes@,table));
             assert(emitted(program@,reference@,nodes@));
-            assert(graph::view_prefix(nodes@,_views@));
-            assert(typed(nodes@));
-            bind_all(source@,program@,reference@,rows@,rows.len(),nodes@);
+            bind_all(source@,program@,reference@,rows.len(),nodes@);
         }
     }
     let theorems = verify_strict(genesis, target, mmb);
@@ -1684,15 +1725,7 @@ pub fn verify(
                 pair_trace(source@,target@,mmb@,program@,reference@,rows.len());
             }
         }
-        assert(out.is_ok() ==> {
-            &&& typed(nodes@)
-            &&& forall |i:int| 0<=i<rows.len() ==> #[trigger] raw(rows@[i],nodes@[i])
-            &&& joined(genesis@,source@,target@,mmb@,out.unwrap())
-            &&& reference::established(genesis@) ==> certified(source@,target@,mmb@,out.unwrap()) && board_evidence(source@)
-            &&& rust.is_some() ==> rust_bound(source@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
-            &&& rust.is_some() && reference::established(genesis@) ==>
-                paired_execution(source@,target@,mmb@,rust.unwrap().0@,rust.unwrap().1@,out.unwrap())
-        });
+        assert(typed_source(source@,rows.len()));
     }
     out
 }
