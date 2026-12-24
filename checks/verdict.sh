@@ -79,19 +79,19 @@ verify_rows() (
     run_verus "$@"
 )
 
-registered_rows() (
-    dir=$1
-    shift
-    cargo build --release --locked --workspace --message-format=json-render-diagnostics > "$dir/release.json" || return $?
-    prepare_imports "$dir" >&2 || return $?
-    verify_rows "$dir" "$@"
-)
-
 build_receiver() (
     dir=$1
+    shift
     prepare_imports "$dir" || return $?
-    verify_rows "$dir" --crate-type=lib --no-cheating --no-external-by-default \
-        --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib" || return $?
+    if [ "$#" = 0 ]; then
+        verify_rows "$dir" --crate-type=lib --no-cheating --no-external-by-default \
+            --num-threads 2 --compile checks/rows/receive.rs -o "$dir/libreceive.rlib" || return $?
+    else
+        # Keep the runner's -o file and dep-info intact. rustc --extern
+        # requires a lib*.rlib name for the same receiver in this build.
+        verify_rows "$dir" "$@" >&3 || return $?
+        cp -- "${11}" "$dir/libreceive.rlib" || return $?
+    fi
     verus_dir=$(dirname "$(readlink -f .chrono-harness/bin/verus)")
     link_receiver() {
         rustc --edition=2021 -O -L "$dir" -L "$verus_dir" \

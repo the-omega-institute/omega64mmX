@@ -4,7 +4,6 @@ set -eu
 if [ "${9-}" != checks/rows/receive.rs ]; then
     exec .chrono-harness/bin/verus "$@"
 fi
-. ./checks/verdict.sh
-dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
-registered_rows "$dir" "$@"
+# Keep stdout exclusively for the original Verus report. Replay owns the
+# private build directory and consumes the library before removing it.
+exec sh replay.sh --registered-rows "$@" 3>&1 >&2

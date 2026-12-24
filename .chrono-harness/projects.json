@@ -113,7 +113,9 @@
         "execute": {
           "operation": "validate.omega-proof",
           "tool": "omega-verify",
-          "argv": []
+          "argv": [
+            "--project-tests"
+          ]
         }
       }
     }

@@ -164,6 +164,72 @@ omega64lang_core'
     done
 )
 
+# The scheduled proof must feed the executable without re-proving or
+# selecting another receiver. Keep the JSON stream separate from replay.
+(
+    prepare_imports() {
+        [ "$#" = 1 ] && [ "$1" = '/work dir' ] || return 91
+        printf 'imports\n'
+        return "$imports"
+    }
+    run_verus() {
+        [ "$#" = 27 ] && [ "$6 $7" = '--output-json --compile' ] &&
+            [ "$8" = '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.d' ] &&
+            [ "$9" = checks/rows/receive.rs ] && [ "${10}" = -o ] &&
+            [ "${11}" = 'state dir/rows.rlib' ] && [ "${12}" = -Zchecksum-hash-algorithm=sha256 ] ||
+            return 92
+        printf 'verifying receiver\n' >&2
+        printf '{"original":true}\n'
+        return "$proof"
+    }
+    cp() {
+        [ "$#" = 3 ] && [ "$1" = -- ] && [ "$2" = 'state dir/rows.rlib' ] &&
+            [ "$3" = '/work dir/libreceive.rlib' ] || return 93
+        printf 'copy\n'
+        return "$copy"
+    }
+    readlink() { [ "$*" = '-f .chrono-harness/bin/verus' ] && printf '/tools/verus\n'; }
+    dirname() { [ "$*" = /tools/verus ] && printf '/tools\n'; }
+    rustc() {
+        [ "$#" = 13 ] && [ "$3" = -L ] && [ "$4" = '/work dir' ] && [ "$6" = /tools ] &&
+            [ "$7" = --extern ] && [ "$8" = 'receive=/work dir/libreceive.rlib' ] &&
+            [ "${10}" = 'omega64mm0_core=/work dir/libomega64mm0_core.rlib' ] &&
+            [ "${11}" = checks/rows/main.rs ] && [ "${13}" = '/work dir/omega64mmx-receive' ] || return 94
+        printf 'link\n'
+        return "$link"
+    }
+    check_build() {
+        code=0
+        log=$(build_receiver '/work dir' --crate-type=lib --no-cheating --no-external-by-default \
+            --num-threads 2 --output-json --compile '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.d' \
+            checks/rows/receive.rs -o 'state dir/rows.rlib' -Zchecksum-hash-algorithm=sha256 \
+            3>&1 2>/dev/null) || code=$?
+        [ "$code" = "$1" ] && [ "$log" = "$2" ] || {
+            printf 'scheduled receiver returned %s: %s\n' "$code" "$log" >&2
+            exit 1
+        }
+    }
+    imports=0 proof=0 copy=0 link=0
+    proved='imports
+{"original":true}'
+    check_build 0 "$proved
+copy
+link"
+    imports=5 check_build 5 imports
+    proof=124 check_build 124 "$proved"
+    copy=1 check_build 1 "$proved
+copy"
+    link=2 check_build 2 "$proved
+copy
+link"
+    # Leave the original stream on fd 3 and suppress the rest.
+    report=$(build_receiver '/work dir' --crate-type=lib --no-cheating --no-external-by-default \
+        --num-threads 2 --output-json --compile '--emit=link=state dir/rows.rlib,dep-info=state dir/rows.d' \
+        checks/rows/receive.rs -o 'state dir/rows.rlib' -Zchecksum-hash-algorithm=sha256 \
+        3>&1 >/dev/null 2>&1)
+    [ "$report" = '{"original":true}' ]
+)
+
 # Offline checks all six delivered Rust files and preserves the first failure.
 (
     repo=$PWD

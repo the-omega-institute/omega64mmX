@@ -316,6 +316,9 @@ case "$#:${1-}" in
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
     0:) ;;
+    13:--registered-rows)
+        shift
+        [ "$9" = checks/rows/receive.rs ] && [ "${10}" = -o ] && [ -n "${11}" ] || exit 2 ;;
     3:--bootstrap)
         case "$2" in /*) delivery=$2 ;; *) delivery=$repo/$2 ;; esac
         case "$3" in /*) destination=$3 ;; *) destination=$repo/$3 ;; esac
@@ -338,8 +341,13 @@ git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-instit
 git -C "$work/omega64mm0" checkout -q --detach "$kernel"
 cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
-cargo build --locked --release --bin omega64mmx-cli --message-format=json-render-diagnostics > "$work/release.json"
-build_receiver "$work"
+if [ "$mode" = --registered-rows ]; then
+    cargo build --locked --release --workspace --message-format=json-render-diagnostics > "$work/release.json"
+    build_receiver "$work" "$@"
+else
+    cargo build --locked --release --bin omega64mmx-cli --message-format=json-render-diagnostics > "$work/release.json"
+    build_receiver "$work"
+fi
 bin="$work/omega64mm0/target/release"
 curl -fsSL "https://codeload.github.com/the-omega-institute/mm0/tar.gz/$reference" -o "$work/mm0.tar.gz"
 printf '%s  %s\n' "$digest" "$work/mm0.tar.gz" | sha256sum -c -

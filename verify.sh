@@ -2,13 +2,13 @@
 set -eu
 case "$#:${1-}" in
     1:--version) echo 'omega-verify 1'; exit 0 ;;
-    0:|1:--verify-only) ;;
+    0:|1:--verify-only|1:--project-tests) ;;
     *) exit 2 ;;
 esac
 sh tests/verdict.sh
 cargo test --locked --workspace
-# A full replay builds and verifies its own receiver from the locked libraries.
-# Only the standalone check needs a separate build here.
+# The registered plan already ran replay in verify.omega-rows.
+if [ "${1-}" = --project-tests ]; then exit 0; fi
 if [ "$#" = 0 ]; then
     exec sh replay.sh
 fi

@@ -188,9 +188,16 @@ a fresh directory. [The build](checks/verdict.sh) supplies the same three
 pairs to the scheduled check and the delivered receiver. The first failed
 step stops the build.
 
-The driver sends dependency digests and the final compiler arguments to
-standard error. The runner checks the receiver's original JSON, library and
-source checksums. Pairing the imports is the host driver's responsibility.
+In the registered plan the driver runs the complete replay during
+`verify.omega-rows`. It reserves stdout for the original Verus JSON and
+sends replay output, dependency digests and compiler arguments to stderr.
+The runner checks the original JSON, library and source checksums.
+The replay links a copy of that same library under rustc's required
+`libreceive.rlib` name in the private build directory. A replay failure
+fails the operation even when Verus succeeded. The following
+`validate.omega-proof` runs the shell and Cargo tests via
+`verify.sh --project-tests`. Standalone verification and delivery still
+build their own receiver. Pairing imports remains the driver's responsibility.
 The [runtime prefix](checks/rows/runtime.prefix) is the first 16,372 bytes
 of the generated `program.rs` including the entry line. Both builds compare
 it to the prefix extracted from the locked language library and check the
