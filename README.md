@@ -169,9 +169,7 @@ For example, if rows 0 and 1 both produce 55, replacing `tick $0 34 0`
 with `tick $1 34 0` keeps both bodies and changes both names. The receiver
 rejects the new target when given the original source.
 
-The standalone question command below describes the single-operation
-format. It does not cover the compiler's multi-step proofs. The new
-success contract covers accepted inputs. The file adapter, runtime
+The success contract covers accepted inputs. The file adapter, runtime
 extraction, rustc and external execution remain separate obligations.
 The pins here are integration candidates. Adoption and freeze remain open.
 
@@ -388,7 +386,7 @@ reflexivity and missing proof.
 
 ### Six families of receiver errors
 
-The [receiver test](crates/omega64mmx-cli/src/bin/omega64mmx-question.rs)
+The [receiver test](crates/omega64mmx-cli/tests/question.rs)
 `native_k3_preserves_six_rejection_families` runs during workspace checks.
 For each s from 0 to 63 it independently constructs the two declarations
 per row for `plus(s,0)`, `plus(64,0)`, `plus(0,s)`, `plus($0,$1)`.
@@ -457,62 +455,39 @@ stripped MMB unchanged. The target, Rust and original trajectory must
 reject substitution. A high-lane miss also changes the proof, which
 both checkers reject under the original target.
 
-## Independent arithmetic questions
+## Original question and input rules
 
-Build the receiver's checker with
-`cargo build --locked --release --bin omega64mmx-question`.
-Call it with a receiver-selected genesis, the receiver's ordered request file,
-and the submitted MM0 target.
+Build the trusted tools with `sh replay.sh --tools NEW_BIN` and
+give the receiver your own copy of the original source.
 
 ```sh
-target/release/omega64mmx-question RECEIVER_GENESIS.mm0 spec/arithmetic.requests TARGET.mm0
+omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 ```
 
-Each request line has five fields in the order `name add|sub left right result`.
-Names start with a lowercase ASCII letter and use lowercase ASCII letters,
-digits or underscores. Each name is unique. The three unsigned decimal words
-cover the full u64 range. Operands are ordered. The reference request file
-selects four cases, including carry and borrow out of the most significant bit.
-Acquire the genesis and requests independently of the submitted bundle.
+Exit 0 means that all five files passed. The output counts the source rows
+and theorems. Every other outcome exits 1. If a row fails, the error names the
+check and the zero-based row, such as `Slots(0)`. Genesis and source each
+have a 512 KiB limit. The target and the Rust file have 16 MiB each and
+the MMB has 32 MiB.
 
-The checker reconstructs both the witness and sound theorem for every request.
-It visits all 64 columns from low to high, starts with carry or borrow zero,
-and checks the requested result. It compares the complete MM0 byte sequence,
-including the selected genesis, fixed `board(64*ok)` premise, declaration
-order and end of file. Each column has a single `ok` slot. Exit 0 establishes
-this question binding. Exit 1 reports a rejection and exit 2 reports usage.
-Requests and genesis each have a 512 KiB limit, with at most 4,096 requests and
-a 16 MiB target limit.
+An equal final word cannot replace a calculation. `plus 42 0 0` and
+`times 6 7 0` both give 42. Rename the two statements of the addition to
+`row0op23ref0x6y7z0` and the proof bytes stay the same. The kernel and MM0-C
+still accept them, because both conversions hold. The receiver looks for
+the 16 product slots in the sound statement and stops at `Slots(0)`.
+[Replay](checks/comparison.sh) repeats this case for B and C.
 
-The receiver then gives the identical target bytes and corresponding MMB to
-the pure MM0 verifier, using the same receiver-selected genesis when its
-interface requires it. Keep the inputs stable across both checks. The
-verified [match_target](crates/omega64mmx-core/src/arithmetic_question.rs)
-consumes a nonempty list of parsed questions. Success establishes the exact
-genesis prefix, then one witness and one sound line per question in order,
-ending at the last target byte. The lines share a checked name, 64 literal
-ok arguments in the premise and the same connected sequence of 64 columns.
-The witness selects the result bit. The sound line selects that bit and the
-outgoing carry or borrow. Byte comparison does not validate a proof or
-authenticate the receiver's choice of genesis. Whole-graph selection and
-archive integration are tracked in [#42](https://github.com/the-omega-institute/omega64mmX/issues/42).
+### Source rows
 
-### Arithmetic graph input
-
-Explicitly select graph mode with the receiver's original source file.
-
-```sh
-target/release/omega64mmx-question --o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0
-```
-
-Graph mode accepts 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
+A source has 1 through 4,096 rows of `plus`, `minus`, `neg`, `meet`,
 `and`, `or`, `xor`, `shl`, `shr`, `plane`, `no11`, `pinch`, `coherence`, `transpose`,
 `zoom`, `cell`, `conj`, `shadow`, `count`, `eyes`, `shell`, `quot`, `rem`, `div`, `mod`,
 `times`, `tick`, `crt`, `dot`, `spin`, `mulq`, `step` and `hit`.
 Each row has three ordered slots. Operands can be unsigned decimal words,
 `0x` hexadecimal words or decimal references such as `$0` to earlier rows.
 Blank lines and `#` comments consume no row index. Unused slots must contain
-literal zero. Source and target byte limits are the same as in request mode.
+literal zero. The receiver checks padding in operand order before reporting
+extra fields.
 
 The receiver computes each row independently from the source and resolves
 references using the earlier rows it computed. It preserves each raw slot
@@ -521,84 +496,25 @@ and its reference bit in the required
 Each row's witness precedes its sound theorem. `plus`, `minus` and `neg` use
 22, 24 and 32. `meet`, `and`, `or` and `xor` use 21, 25, 26 and 27.
 `shl` and `shr` use 28 and 29. The distance must resolve to a word below 64.
-`meet` and `and` share the bit table and have distinct names. Neg keeps the original `x,0,0` slots in the name and
-uses `0 - x` in the arithmetic columns. The bit mask uses bit 0 for the first
-slot and numbers both rows and references from zero.
+`meet` and `and` share the bit table and have distinct names. Neg keeps the
+original `x,0,0` slots in the name and uses `0 - x` in the arithmetic columns.
+The reference mask has weights 1, 2 and 4 for the three slots. Rows and
+references are numbered from zero. Verus proves that equal names from
+`graph_name` imply equal row numbers, operations and all three original
+operands, including each reference tag.
 
-Pair graph-mode acceptance with pure verification of the MMB against the
-same MM0 bytes. The verified core preserves the raw operand identity,
-checks earlier-row resolution and computes the wrapping word result.
-`crt`, `spin`, `mulq`, `step` and `hit` use the third slot. For other operations the
-third slot must be literal zero. The reference mask has weights 1, 2 and 4.
-Verus proves that equal names from `graph_name` imply equal row numbers,
-operations and all three original operands, including each reference tag.
+`crt`, `spin`, `mulq`, `step` and `hit` use the third slot. For other
+operations it must be literal zero. The receiver runs `graph_views` on the
+source slots. For example, `meet $0 0 0` rejects a reference to a `plus`
+output with a `Layout` error even if its value is zero.
 
-In graph mode the CLI validates UTF-8 and passes the original source bytes
-to [check_graph](crates/omega64mmx-core/src/arithmetic_source.rs). Verus
-proves that success accounts for every source line and matches exactly
-the supplied genesis and all ordered theorem pairs through EOF. Blank lines
-and comments contribute no results. The source relation checks each numeric
-token against its mathematical value, resolves references from earlier
-results and requires every unused slot to be a literal zero. The
-`recover_questions` theorem shows that any valid parse of the same
-source bytes yields the same row count, names, operations, inputs and
-results for the matching target. The receiver checks padding in operand
-order before reporting extra fields.
+The reference check of the receiver build also verifies the 16 combined
+arithmetic names and 12 bitwise definitions. For bitwise rows both theorems
+use the same board. Each operand bit pair selects a definition with two
+complementary slots. `logic_from_checked` establishes the whole 64-bit
+result from the checked sound theorem.
 
-### Verify the same target and its proof
-
-```sh
-target/release/omega64mmx-question --verify-o64 RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb
-```
-
-Use the independently selected source and the genesis of the
-[pinned MM0 verifier](https://github.com/the-omega-institute/omega64mm0/commit/dff407b0dd02a31917eb22912208b707689fd3e5).
-The two earlier modes only compare the question. This mode also requires
-the compiled MMB (up to 32 MiB). Both proof modes run `graph_views` on
-the source slots. For example, `meet $0 0 0` rejects a reference to a
-`plus` output even if its value is zero. The CLI reads the target once.
-[The adapter](crates/omega64mmx-cli/src/joint.rs) passes that slice to both
-checks. Only the receiver sees the program. The pure checker sees genesis,
-target and proof. Exit 0 requires both to succeed and the proof to have
-exactly two theorems per source row.
-
-The registered core check proves the success equivalence of `pair_results`.
-[verify.sh](verify.sh) reads the source and rlib paths from one
-locked Cargo release artifact. It links the upstream genesis reference
-test to that rlib, then requires the exact test to run and pass. This checks
-the fixed tables with an independent meet proof for this build. A missing,
-ignored or renamed test fails the check. Verus verifies the three libraries
-and imports their contracts to check the joint assertion on the returned
-verdict. This establishes
-`bound_graph` and `checked` for the same target and the compiled genesis.
-For every valid parse of those source bytes, one sequence of strictly
-increasing offsets partitions the target after genesis into consecutive
-witness and sound pairs, all the way to EOF. Each pair uses the same
-64 columns. The receiver's bit shifts agree with the kernel's successive
-division by two. For arithmetic, the 65 flags start at zero and connect each column to
-the next. The input and output slots satisfy the kernel's column equations.
-The receiver also proves the spelling and delimiter conditions for
-both declarations. Starting after the 126 definitions in genesis, each
-ordered pair identifies the actual theorem names and restored conclusions
-in the kernel's accepted layout. The final suffix is empty.
-
-The reference check also verifies the 16 combined arithmetic names and
-12 bitwise definitions. For bitwise rows both theorems use the same board.
-Each operand bit pair selects a definition with two complementary slots.
-`logic_from_checked` establishes the whole 64-bit result from the checked
-sound theorem. For arithmetic, given reference success on this build,
-`from_joined` proves that each sound row
-spells the kernel's request for that source row. It calls `from_checked`
-on the accepted target and proof. The 64-bit result and all 65 carry or
-borrow flags equal the kernel's canonical word. This includes negation as
-subtraction from zero. The joint assertion is checked at the adapter's
-return. The fixed reference is a separate build premise.
-
-### Multiplication and Euclidean steps
-
-For `times x y 0` (23), the receiver splits `y` into two 32-bit parts
-without moving the high part. It checks the sum of the two partial products
-modulo 2^64. The theorem name and Rust call keep the original operands.
+### Transitions, signed components and residues
 
 The transition operations `step x y z` (7) and `hit x y z` (8) use six
 10-bit lanes with values from 0 to 511. Only `x` may carry a four-bit header.
@@ -606,61 +522,46 @@ Each reference must point to a previous Prime result. Invalid input bits
 reject the row. If any lane of `x` is below the corresponding lane of `z`,
 the state stays at `x` and `hit` returns 0 even if adding `y` elsewhere
 would overflow. Otherwise each updated lane must fit and `hit` returns 1.
-The MM0 inputs for `step` are `x, 0` on a miss or `x - z, y` on a hit.
-For `hit`, the inputs to bitwise AND report sufficiency of the low three
-and high three lanes. A single row alone cannot establish termination.
+A single row alone cannot establish termination.
 
 The four signed 16-bit components of each input run from high to low.
 `mulq` (33) selects component `z < 4` of the Hamilton product.
 `spin` (10) conjugates the left input first. `dot` (9) returns the scalar
 component of that conjugated product and requires a literal zero in slot 3.
-The two MM0 addends sum the contributions from left components 0 and 1,
-then 2 and 3, retaining their signs and positions. The signed result lies
-between −4294967296 and 4294967296. A `Signed` result can feed `times`.
-A reference in a `crt` slot requires a `Word`, even when both values are zero.
+The signed result lies between −4294967296 and 4294967296. A `Signed`
+result can feed `times`. A reference in a `crt` slot requires a `Word`,
+even when both values are zero.
 
 For `crt x y z` (13), each operand is a literal or a previous Word result.
-The residues must satisfy `x < 3`, `y < 4` and `z < 5`. With
-`s = 40*x + 45*y + 36*z`, both theorems check the subtraction
-`s - (s / 60) * 60` using integer division. The result is below 60
+The residues must satisfy `x < 3`, `y < 4` and `z < 5`. The result is below 60
 and has the three requested residues. For example, `crt 0 0 1` returns 36.
 
-For `tick x y 0` (14), `y` must be positive. The two addends are one
-and the number of Euclidean divisions left after the first remainder.
-The divisor strictly decreases, and the last division counts even when
-its remainder is zero. For example, `tick 64 8 0` gives 1.
-The row checks the operands and step count. Checking the sequence of
-remainders in `program.nodes` is a separate obligation.
+For `tick x y 0` (14), `y` must be positive. The divisor strictly decreases,
+and the last division counts even when its remainder is zero. For example,
+`tick 64 8 0` gives 1. The remainder sequence recorded in `program.nodes`
+is checked separately.
 
 ### Quotients and remainders
 
 Both conventions require a nonzero divisor `y` and a literal zero in
 slot three. The first two operands may refer to earlier Word results.
+The quotient is the integer part of `t / y`.
 
 | Operations | Dividend | Adjusted dividend t | Remainder | Pair for x = 8, y = 4 |
 | --- | --- | --- | --- | --- |
 | 11 quot, 12 rem | x > 0 | x - 1 | 1 through y | (1, 4) |
 | 30 div, 31 mod | Any word | x | 0 through y - 1 | (2, 0) |
 
-For a quotient, let `h = t / 2` with integer division. The receiver checks
-the sum of `2 * (h / y)` and the bit indicating `2 * (h % y) + t % 2 >= y`.
-For a remainder it checks the difference `x - (t / y) * y`.
-`checked_division` recovers the exact integer value from the checked word.
-The intermediate products fit in a word, including when `x` is maximal.
-
 ### Counting bits and empty slots
 
-The second and third operands must be literal zero. The receiver derives
-the two arithmetic inputs independently from the first operand. It checks
-the sum or difference and the carry or borrow in the MM0 columns.
-`checked_count` proves that the integer result lies between 0 and 64,
-so the checked word also gives the exact count.
+The second and third operands must be literal zero. Each result lies
+between 0 and 64.
 
-| Operation | First operand | Arithmetic checked |
+| Operation | First operand | Result |
 | --- | --- | --- |
-| 4 count | A literal or a Board or Matrix reference | For `w = x`, add the low bit to the number of ones in `w >> 1`. |
-| 17 shell | A literal or a Cell reference below 64 | Apply the same split to `w = x >> 3`. |
-| 6 eyes | A literal or a Slots reference | Subtract the number of nonzero two-bit groups in bits 0 to 59 from 30. Bits 60 to 63 do not contribute. |
+| 4 count | A literal or a Board or Matrix reference | Number of ones in `x` |
+| 17 shell | A literal or a Cell reference below 64 | Number of ones in `x >> 3` |
+| 6 eyes | A literal or a Slots reference | Number of zero two-bit groups in bits 0 to 59. Bits 60 to 63 do not contribute. |
 
 ### Cells and frame slots
 
@@ -716,11 +617,10 @@ even though shifting the result right by 42 gives 1.
 
 ### Two paths in §38.25
 
-With the same-build reference, `joint::from_joined` proves that the received
-source has a parse and that every parse satisfies the board equations.
-`joint::section_38_25` uses that evidence, a parse of the same source, and
-an address below 64. Each conclusion depends on its own exact opcode,
-literal and reference pattern in [claims.rs](crates/omega64mmx-core/src/claims.rs).
+[`consume`](checks/rows/receive.rs) gives `claims::conclusions` for the
+accepted graph, for every starting row, selector row and address below 64.
+Each conclusion depends on its own exact opcode, literal and reference
+pattern in [claims.rs](crates/omega64mmx-core/src/claims.rs).
 The proof works at any valid starting row. The table gives zero-based
 positions in the chapter and its selector extension.
 
@@ -758,18 +658,14 @@ the question even when the result stays zero. The stem and the Rust call
 retain the original operand and distance slots. `checked_shift` derives
 the result from the checked board and this wiring for every valid distance.
 
-## Checking the generated Rust file
+### The generated Rust file
 
-```sh
-target/release/omega64mmx-question --verify-rust RECEIVER_GENESIS.mm0 RECEIVER_SOURCE.o64 TARGET.mm0 PROOF.mmb PROGRAM.rs
-```
-
-This mode requires the same proof checks and a complete Rust file of at most
-16 MiB. The receiver derives the runtime from the locked language library's
-`native_proof.rs` with `business_runtime::proved_prefix` and appends only
-the entry marker to the reference. A supplied program cannot select this
-prefix. Runtime extraction, including removal of proof annotations and
-the external print, remains a host assumption.
+The receiver requires a complete Rust file. Its first bytes must equal the
+[runtime prefix](checks/rows/runtime.prefix) built into the receiver, which
+the build compares to `business_runtime::proved_prefix` of the locked
+language library. A supplied program cannot select this prefix. Runtime
+extraction, including removal of proof annotations and the external print,
+remains a host assumption.
 
 The receiver parses the source once. For every valid parse, `rust_bound`
 requires the same original opcode, all three raw operands or reference indices,
@@ -780,19 +676,16 @@ remain distinct. For every row, `parsed_row` identifies the earlier results.
 The decoded call satisfies `args_match` on those results, including the
 single input of negation on the right side of subtraction from zero.
 For the thirty-three supported operations, `exact_execution` derives each row
-guard and a full trace from the parsed operands and the corresponding
-arithmetic or bitwise equations. The language library's `checked_trace` and `graph_equivalence`
+guard and a full trace from the parsed operands. The language library's
+`checked_trace` and `graph_equivalence`
 show that the expected sequence is a run and every complete normal run
 has those arguments and results in order. A truncated prefix cannot be
-a full run. With the same-build reference premise, `paired_execution`
-matches every complete run to a single accepted layout for this target
-and proof. Each event has the requested operands and result, including
-the reversed position of the input for subtraction from zero.
+a full run. For the same rows `consume` proves that every result equals
+`checked_output`, the word fixed by the verified MM0 target and proof.
 This concerns the straight-line statement semantics. Ordered
 rules, natural termination and the serialized clock trace have separate obligations.
 
-The receiver checks the Rust file without executing it.
-The assertion covers the adapter's successful return. It does not certify
+The receiver checks the Rust file without executing it. It does not certify
 the Rust compiler, printing, or execution of the full runtime.
 
 File selection, the producer's parser and emitter, compilation of every
