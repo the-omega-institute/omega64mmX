@@ -1,6 +1,6 @@
 # Use the same pinned sources and export order in verification and delivery.
 kernel=dff407b0dd02a31917eb22912208b707689fd3e5
-compiler=3589845d09de9bad6667129d076c503721259a24
+compiler=b0b49c82b276b827530547e5c99782743f219f8c
 
 run_verus() { .chrono-harness/bin/verus "$@"; }
 
