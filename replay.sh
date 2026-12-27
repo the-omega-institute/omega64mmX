@@ -3,7 +3,7 @@ set -eu
 . ./checks/verdict.sh
 repo=$(pwd -P)
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
-compiler_source=a916e14fbf4356cfbf6479dfb089cbb453892e76d13d72df637491242904ed4b
+compiler_source=e1f90da4fbf869e28145534b46885de216e939e0410f855e1789e440fc9977dd
 reference=f5e4a27485eb932f4321b7d71fed8462958ebe7c
 digest=2be833469879688ffff787477dc9c373ad28040511205726aa972f8d90c6ea6b
 bundle_artifacts='program.nodes program.rs program.mm0 program.mm1 program.mmb actual trajectory
@@ -319,7 +319,8 @@ case "$#:${1-}" in
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
         shift 2
         offline_identity "$@" || exit 2
-        checker=$(command -v omega64mm0-cli) || exit 1
+        checker=$(command -v omega64mm0-cli) ||
+            { bootstrap_error 'omega64mm0-cli not found on PATH, build it with --tools'; exit 1; }
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
         tools=${checker%/*}
         genesis="$tools/genesis.mm0"
