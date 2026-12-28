@@ -85,7 +85,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 逐行查证
 
-以去注释后的零基序号连接 [源操作和前行引用](tests/ch38.o64)、[展开输入和期望](tests/ch38.goal) 与 [目录](spec/catalog.json)。formulasZeroBasedInclusive 给出公式所在小节，domainByInstructionId 数组第 i 项给出第 i 行在 [K0 域表](https://github.com/the-omega-institute/omega64mm0/blob/2b4d25d80e1f60c864180e64abf5964afb4ea23d/spec/judgments.md#L64-L96) 的规则号。例 11 行读第 9 行的结果，规则 7 在再次失配时保留原字。独立模型还原质指数向量所指整数 12 和 130。
+以去注释后的零基序号连接 [源操作和前行引用](tests/ch38.o64)、[展开输入和期望](tests/ch38.goal) 与 [目录](spec/catalog.json)。formulasZeroBasedInclusive 给出公式所在小节，domainByInstructionId 数组第 i 项给出第 i 行在 [K0 域表](https://github.com/the-omega-institute/omega64mm0/blob/05dfdb5322481e192915ddcb288464fcfa9b178d/spec/judgments.md#L64-L96) 的规则号。例 11 行读第 9 行的结果，规则 7 在再次失配时保留原字。独立模型还原质指数向量所指整数 12 和 130。
 
 原 49 行有 23 次引用，使用 28 种操作。扩展到 75 行后有 47 次引用、29 种操作，尚缺 and、xor、shl、neg。正例涵盖双次变焦、命中后失配、两种除法和两种乘法顺序。另测进借位、溢出、零除、非互素不相容和约束重复或矛盾。只对独立且相容的 k 个二元线性条件使用 2^k × 2^(6−k)。完整枚举范围限于指定的 64 个地址、60 种余数组合、2016 对时钟输入及三代吸收的 64³ 种情形。计数没有涵盖全部 u64 输入和所有指令分支。
 
@@ -186,7 +186,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 `program.nodes` 的 `tick` 行在原十二列后追加普通余数序列，末项为零。接收者按独立源码和目标解析前行引用，绑定节点号、物理行号、操作和实参，逐步检查余数、除数严格下降、最大公约数不变以及自然停在零。生产 `--finite-check` 同时读取实际 `finite.nodes`、有限批源码、目标和观察结果，复算 2,016 对输入的 6,404 步。只有 `(55,34)` 需要八步。离线复验交付主图零基节点 25、26 的九步，节点 25 从节点 24 取被除数。这些具体轨迹由 Rust 独立重放。
 
-[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/4a3b34a7f3799038282c9338efd36de3f87fa240/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/4a3b34a7f3799038282c9338efd36de3f87fa240/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。在该入口语法下，行数、操作码以及三个槽位中的字面量或引用都有唯一解析。语言仓闭合检查后，接收端用生成的域检查、元数和求值函数复验图与目标的投影。证明覆盖复验成功与图闭合的双向等价，并从已核实的操作数构造数值轨迹。审计器检查引用的视图，并报告首个不兼容的槽位。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。接收端再次读取源码和目标字节。[业务判决](https://github.com/the-omega-institute/omega64lang/blob/4a3b34a7f3799038282c9338efd36de3f87fa240/crates/omega64lang-core/src/business_verdict.rs)使用固定的助记符表。字节判决成功当且仅当源码和目标符合语法，图闭合且所有引用的视图相容，参考文件入口唯一，并且 Rust 逐字节等于该入口前的前缀与规范语句的拼接。成功时，规范入口有完整正常轨迹，且所有完整正常轨迹都与唯一的目标观测逐行相符。与冻结解析器的等价性、所有合法输入都能编译、运行时重建与提取、打印和外部工具仍在这项证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与闭合检查共同核对实际轨迹。
+[语言仓证明](https://github.com/the-omega-institute/omega64lang/blob/fe99a220e74945eca9af7e732c3d85bb0ec05140/crates/omega64lang-core/src/native_proof.rs) 覆盖生成 Rust 的 33 种字运算的有效域与求值。图证明在规范语句与已核验闭合图的绑定成立时，沿前行引用逐步组合。[入口证明](https://github.com/the-omega-institute/omega64lang/blob/fe99a220e74945eca9af7e732c3d85bb0ec05140/crates/omega64lang-core/src/business_render.rs)证明整个 Rust 文件由参考文件唯一入口之前的前缀和解析后操作数对应的规范语句组成。在该入口语法下，行数、操作码以及三个槽位中的字面量或引用都有唯一解析。语言仓闭合检查后，接收端用生成的域检查、元数和求值函数复验图与目标的投影。证明覆盖复验成功与图闭合的双向等价，并从已核实的操作数构造数值轨迹。审计器检查引用的视图，并报告首个不兼容的槽位。审计器另从固定的 `.o64` 谓词、机器指令和行包装重建运行时代码，与生成的 Rust 及已验证的实现逐字节比较。接收端再次读取源码和目标字节。[业务判决](https://github.com/the-omega-institute/omega64lang/blob/fe99a220e74945eca9af7e732c3d85bb0ec05140/crates/omega64lang-core/src/business_verdict.rs)使用固定的助记符表。字节判决成功当且仅当源码和目标符合语法，图闭合且所有引用的视图相容，参考文件入口唯一，并且 Rust 逐字节等于该入口前的前缀与规范语句的拼接。成功时，规范入口有完整正常轨迹，且所有完整正常轨迹都与唯一的目标观测逐行相符。与冻结解析器的等价性、所有合法输入都能编译、运行时重建与提取、打印和外部工具仍在这项证明范围外。科研核心证明下降检查通过的命中满足六个槽位的更新等式、保留高位标记且指数和严格下降。未命中时剩余规则数下降。独立重放与闭合检查共同核对实际轨迹。
 
 ## 三段有序轨迹
 
