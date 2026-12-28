@@ -8,7 +8,7 @@ publish.workspace = true
 omega64mmx-core = { path = "../omega64mmx-core" }
 # checks/verdict.sh links the receiver against the kernel library of this build.
 omega64mm0-core = { git = "https://github.com/the-omega-institute/omega64mm0.git", rev = "05dfdb5322481e192915ddcb288464fcfa9b178d" }
-omega64lang-core = { git = "https://github.com/the-omega-institute/omega64lang.git", rev = "fe99a220e74945eca9af7e732c3d85bb0ec05140" }
+omega64lang-core = { git = "https://github.com/the-omega-institute/omega64lang.git", rev = "d720092ab915b842b06fe3d62f4544862c1eed6d" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
