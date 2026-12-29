@@ -210,12 +210,12 @@ Of those 48 paths, 35 remain and 13 have replacements. Two new paths carry the s
 The current export has 42 hashed regular files and a separate versions file.
 Links, missing or extra members, wrong versions and changed bytes fail replay.
 
-| Original members | Current evidence and consumer |
+| Historical archive members | Current evidence and consumer |
 | --- | --- |
 | versions (1) | versions records the pure kernel, language, MM0 reference and generation. The trial also records each executable digest. |
 | program.rs, program.nodes, actual (3) | Same paths. Check the original goals, raw edges, emitted bytes, clock remainders and all observations. |
 | program.mm0, program.mm1, program.mmb (3) | Keep all three. Compile MM1 to MMB and check 75 witness/sound pairs against MM0. The receiver checks the source and Rust against the same target. |
-| program.o64p, part0.o64p, part1.o64p, part2.o64p (4) | For each base name, `verify_delivered_rust` runs the language auditor on the corresponding Rust and source. It uses ch38.goal for the main program and each independently reconstructed part's actual results for that part. The MM0 receiver separately checks the pairs. |
+| program.o64p, part0.o64p, part1.o64p, part2.o64p (4) | The four retired certificates are absent from the current archive. For each base name, `verify_delivered_rust` audits the corresponding Rust and source. The main program uses the receiver's ch38.o64 and ch38.goal. Each ordered part uses its source and independently checked actual results. The receiver checks MM0 and MMB on the same source. |
 | trajectory (1) | The independently computed index and final unsuccessful scan must match. |
 | partN.o64, partN.nodes, partN.rs, partN.actual (12) | Same paths for N = 0, 1, 2. Reconstruct every attempt from the ordered rules before consuming each source and result. |
 | partN.mm0, partN.mm1, partN.mmb (9) | Keep all three for each N. The receiver checks each row and its columns. Rust and C check the same target and MMB. |
