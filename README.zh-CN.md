@@ -108,12 +108,12 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 [原清单](https://github.com/the-omega-institute/omega64mmX/blob/52df0fa614e62a1af48ffb7eb11941b5f6290ad3/spec/replay.sha256) 包含 47 件，另有 versions。保留 35 个路径，替代 13 件，另增两件选择器产物和六件闭合计算产物。新包有 42 个固定摘要和单独的 versions，共 43 个普通文件。缺件、多件、链接、摘要和版本错误均拒绝。
 
-| 原文件和件数 | 当前证据与验收 |
+| 历史归档文件和件数 | 当前证据与验收 |
 | --- | --- |
 | versions，1 | 记录纯 MM0 核验器、语言、MM0 参考版本和代次。双代试跑另记录编译器可执行文件摘要。 |
 | program.rs、program.nodes、actual，3 | 保留原路径，核对实际 Rust、原始接线、时钟余数和全部观测。 |
 | program.mm0、program.mm1、program.mmb，3 | 三件保留。将 MM1 编译成 MMB，对照 MM0 核验 75 对 witness 和 sound。接收方重建原题并核对 Rust。 |
-| program.o64p、part0.o64p、part1.o64p、part2.o64p，4 | 离线入口 `verify_delivered_rust` 逐份调用语言审计器核对同名 Rust 和源码。主程序使用 ch38.goal，分段使用接收方按规则复算并核对过的各段 actual。MM0 接收方另行核对每对证明。 |
+| program.o64p、part0.o64p、part1.o64p、part2.o64p，4 | 四份退役证书已退出当前交付包。离线入口 `verify_delivered_rust` 逐份核对同名 Rust 和源码。主程序使用接收方的 ch38.o64 和 ch38.goal。各有序分段使用自己的源码和经接收方独立核对的 actual。接收方基于同一源码核对 MM0 与 MMB。 |
 | trajectory，1 | 保留索引，逐项复算边界和最终未命中扫描。 |
 | 三段各自的 .o64、.nodes、.rs、.actual，12 | 原路径保留。由规则重建段内每一次尝试、先前引用和目标。 |
 | 三段各自的 .mm0、.mm1、.mmb，9 | 三件逐段保留。接收方核对原始行和全部列。Rust 和 C 检查同一目标和 MMB。 |
