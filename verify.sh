@@ -2,6 +2,9 @@
 set -eu
 case "$#:${1-}" in
     1:--version) echo 'omega-verify 1'; exit 0 ;;
+    1:--k3)
+        [ -n "${CHRONO_ARTIFACT_DIRECTORY-}" ] && [ -d "$CHRONO_ARTIFACT_DIRECTORY" ] || exit 2
+        exec mise exec -- sh replay.sh --k3 "$CHRONO_ARTIFACT_DIRECTORY/result" ;;
     0:|1:--verify-only|1:--project-tests) ;;
     *) exit 2 ;;
 esac

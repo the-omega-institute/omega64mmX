@@ -459,6 +459,12 @@
   "semantic_fields": [],
   "artifacts": [
     {
+      "path": ".chrono-harness/state/k3-runs/",
+      "owner": "host",
+      "kind": "evidence",
+      "tracked": false
+    },
+    {
       "path": ".chrono-harness/state/",
       "owner": "host",
       "kind": "evidence",

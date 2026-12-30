@@ -110,6 +110,13 @@
       "manifest": "crates/omega64mmx-core/tests/cases.rs",
       "tests_for": "omega-core",
       "actions": {
+        "k3": {
+          "operation": "verify.omega-k3",
+          "tool": "omega-verify",
+          "argv": [
+            "--k3"
+          ]
+        },
         "execute": {
           "operation": "validate.omega-proof",
           "tool": "omega-verify",
