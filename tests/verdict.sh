@@ -256,6 +256,58 @@ copy"
     [ "$report" = '{"original":true}' ]
 )
 
+# Keep the Cargo output and the installed checkers bound to the same build.
+(
+    eval "$(sed -n '/^clone_language() {/,/^}$/p; /^prepare_checkers() {/,/^}$/p' replay.sh)"
+    scratch=$(mktemp -d)
+    trap 'rm -rf -- "$scratch"' EXIT
+    work=$scratch
+    git() {
+        case "$*" in
+            "init -q $scratch/omega64lang") mkdir "$scratch/omega64lang" ;;
+            "-C $scratch/omega64lang fetch -q --depth=1 https://github.com/the-omega-institute/omega64lang.git $compiler") ;;
+            "-C $scratch/omega64lang rev-parse HEAD^{tree}") printf 'known-tree\n' ;;
+            *) return 98 ;;
+        esac
+    }
+    checkout_language_revision() {
+        [ "$1" = "$scratch/omega64lang" ] && [ "$2" = "$compiler" ]
+    }
+    CARGO_BUILD_TARGET_DIR=$scratch/alternate
+    cargo() {
+        [ "$PWD" = "$scratch/omega64lang" ] && [ "$1 $2 $3" = 'build --release --locked' ] ||
+            return 98
+        target=$CARGO_BUILD_TARGET_DIR
+        if [ "${4-}" = --target-dir ]; then target=$5; shift 2; fi
+        [ "$#" = 5 ] && [ "$4 $5" = '--bin omega64-audit' ] || return 98
+        mkdir -p "$target/release"
+        printf 'built auditor\n' > "$target/release/omega64-audit"
+    }
+    bootstrap_digest() {
+        [ "$(cat "$1")" = 'built auditor' ] || return 1
+        printf 'audit digest\n'
+    }
+    clone_language || {
+        printf '%s\n' 'replay could not read the audit executable from the Cargo output' >&2
+        exit 1
+    }
+
+    bin=$scratch/kernel
+    mkdir -p "$bin" "$scratch/omega64mm0/spec" "$work/receiver-target/release"
+    for path in "$bin/omega64mm0-cli" "$work/mm0-c" "$work/omega64mmx-receive" \
+        "$work/genesis-reference" "$scratch/omega64mm0/spec/genesis.mm0"; do
+        printf '%s\n' "${path##*/}" > "$path"
+    done
+    printf 'built research CLI\n' > "$work/receiver-target/release/omega64mmx-cli"
+    checker_record() {
+        [ "$(cat "$1/omega64-audit")" = 'built auditor' ] &&
+            [ "$(cat "$1/omega64mmx-cli")" = 'built research CLI' ] || return 1
+        printf 'record of installed tools\n'
+    }
+    prepare_checkers "$scratch/tools"
+    [ "$(cat "$scratch/tools/checker.receipt")" = 'record of installed tools' ]
+)
+
 # Offline checks all six delivered Rust files and preserves the first failure.
 (
     repo=$PWD
