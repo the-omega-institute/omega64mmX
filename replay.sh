@@ -35,7 +35,8 @@ select_bootstrap_compiler() {
 
 prepare_checkers() {
     mkdir -- "$1"
-    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" target/release/omega64mmx-cli \
+    cp -- "$bin/omega64mm0-cli" "$work/mm0-c" \
+        "$work/receiver-target/release/omega64mmx-cli" \
         "$work/omega64mmx-receive" "$business_audit" "$work/genesis-reference" "$1/"
     cp -- "$work/omega64mm0/spec/genesis.mm0" "$1/"
     checker_record "$1" > "$1/checker.receipt"
@@ -240,7 +241,8 @@ clone_language() {
     checkout_language_revision "$language" "$compiler"
     tree=$(git -C "$language" rev-parse 'HEAD^{tree}')
     printf 'omega64lang commit %s tree %s\n' "$compiler" "$tree"
-    (cd "$language" && cargo build --release --locked --bin omega64-audit)
+    (cd "$language" && cargo build --release --locked \
+        --target-dir "$language/target" --bin omega64-audit)
     business_audit="$language/target/release/omega64-audit"
     audit_digest=$(bootstrap_digest "$business_audit")
 }
@@ -351,13 +353,17 @@ if [ "$mode" != --tools ]; then prepare_bootstrap; fi
 git init -q "$work/omega64mm0"
 git -C "$work/omega64mm0" fetch -q --depth=1 https://github.com/the-omega-institute/omega64mm0.git "$kernel"
 git -C "$work/omega64mm0" checkout -q --detach "$kernel"
-cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml"
+# Keep every installed executable in this replay's private build directories.
+cargo build --locked --release --manifest-path "$work/omega64mm0/Cargo.toml" \
+    --target-dir "$work/omega64mm0/target"
 (cd "$work/omega64mm0" && sha256sum -c spec/K0.sha256)
 if [ "$mode" = --registered-rows ]; then
-    cargo build --locked --release --workspace --message-format=json-render-diagnostics > "$work/release.json"
+    cargo build --locked --release --workspace --target-dir "$work/receiver-target" \
+        --message-format=json-render-diagnostics > "$work/release.json"
     build_receiver "$work" "$@"
 else
-    cargo build --locked --release --bin omega64mmx-cli --message-format=json-render-diagnostics > "$work/release.json"
+    cargo build --locked --release --bin omega64mmx-cli --target-dir "$work/receiver-target" \
+        --message-format=json-render-diagnostics > "$work/release.json"
     build_receiver "$work"
 fi
 bin="$work/omega64mm0/target/release"
