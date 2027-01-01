@@ -85,7 +85,7 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 逐行查证
 
-以去注释后的零基序号连接 [源操作和前行引用](tests/ch38.o64)、[展开输入和期望](tests/ch38.goal) 与 [目录](spec/catalog.json)。formulasZeroBasedInclusive 给出公式所在小节，domainByInstructionId 数组第 i 项给出第 i 行在 [K0 域表](https://github.com/the-omega-institute/omega64mm0/blob/2b4d25d80e1f60c864180e64abf5964afb4ea23d/spec/judgments.md#L64-L96) 的规则号。例 11 行读第 9 行的结果，规则 7 在再次失配时保留原字。独立模型还原质指数向量所指整数 12 和 130。
+以去注释后的零基序号连接 [源操作和前行引用](tests/ch38.o64)、[展开输入和期望](tests/ch38.goal) 与 [目录](spec/catalog.json)。formulasZeroBasedInclusive 给出公式所在小节，domainByInstructionId 数组第 i 项给出第 i 行在 [K0 域表](https://github.com/the-omega-institute/omega64mm0/blob/05dfdb5322481e192915ddcb288464fcfa9b178d/spec/judgments.md#L64-L96) 的规则号。例 11 行读第 9 行的结果，规则 7 在再次失配时保留原字。独立模型还原质指数向量所指整数 12 和 130。
 
 原 49 行有 23 次引用，使用 28 种操作。扩展到 75 行后有 47 次引用、29 种操作，尚缺 and、xor、shl、neg。正例涵盖双次变焦、命中后失配、两种除法和两种乘法顺序。另测进借位、溢出、零除、非互素不相容和约束重复或矛盾。只对独立且相容的 k 个二元线性条件使用 2^k × 2^(6−k)。完整枚举范围限于指定的 64 个地址、60 种余数组合、2016 对时钟输入及三代吸收的 64³ 种情形。计数没有涵盖全部 u64 输入和所有指令分支。
 
