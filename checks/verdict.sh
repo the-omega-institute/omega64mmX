@@ -38,9 +38,16 @@ EOF
         esac
     }
     artifact omega64mm0 "$kernel" || return $?
-    kernel_source=$source_file kernel_library=$library
+    kernel_package=$package kernel_source=$source_file kernel_library=$library
     artifact omega64lang "$compiler" || return $?
-    language_source=$source_file language_library=$library
+    language_package=$package language_source=$source_file language_library=$library
+    # The replay removes its private Cargo target after the links finish.
+    log_cargo_link_input() {
+        printf 'Cargo link input <%s> source <%s>\n' "$1" "$2" >&2 || return $?
+        sha256sum -- "$3" >&2
+    }
+    log_cargo_link_input "$kernel_package" "$kernel_source" "$kernel_library" || return $?
+    log_cargo_link_input "$language_package" "$language_source" "$language_library" || return $?
     # Link the independent meet proof to the receiver's release artifact.
     rustc --edition=2021 --test "${kernel_source%/src/lib.rs}/tests/cases.rs" \
         --extern "omega64mm0_core=$kernel_library" -o "$dir/genesis-reference" || return $?
