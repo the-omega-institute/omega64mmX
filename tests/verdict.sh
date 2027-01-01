@@ -81,7 +81,18 @@ set -eu
         printf '%s\n' "$9"
         if [ "$9" = omega64lang_core ]; then return "$verus_status"; fi
     }
-    sha256sum() { return 95; }
+    sha256sum() {
+        [ "$#" = 2 ] && [ "$1" = -- ] || return 95
+        case "$2" in
+            '/built dir/libomega64mm0_core.rlib')
+                digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+            '/built dir/libomega64lang_core.rlib')
+                [ "$digest_status" = 0 ] || return "$digest_status"
+                digest=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+            *) return 95 ;;
+        esac
+        printf '%s  %s\n' "$digest" "$2"
+    }
     cmp() { return 94; }
     check_import() {
         status=0
@@ -111,15 +122,27 @@ set -eu
         )
     done
     scenario=valid
-    check_import 123 'reference
+    digest_status=0
+    kernel_input='Cargo link input <git+https://github.com/the-omega-institute/omega64mm0.git?rev=1111111111111111111111111111111111111111#omega64mm0-core@0.1.0> source </locked dir/omega64mm0_core/src/lib.rs>
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  /built dir/libomega64mm0_core.rlib'
+    language_input='Cargo link input <git+https://github.com/the-omega-institute/omega64lang.git?rev=2222222222222222222222222222222222222222#omega64lang-core@0.1.0> source </locked dir/omega64lang_core/src/lib.rs>'
+    inputs="$kernel_input
+$language_input
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  /built dir/libomega64lang_core.rlib"
+    check_import 123 "$inputs
+reference
 omega64mm0_core
 omega64lang_core
 omega64mmx_core
-prefix'
+prefix"
     verus_status=124
-    check_import 124 'reference
+    check_import 124 "$inputs
+reference
 omega64mm0_core
-omega64lang_core'
+omega64lang_core"
+    digest_status=5
+    check_import 5 "$kernel_input
+$language_input"
 )
 (
     sha256sum() {
