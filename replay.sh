@@ -2,6 +2,7 @@
 set -eu
 . ./checks/verdict.sh
 . ./checks/throat42.sh
+. ./checks/agency_gain.sh
 repo=$(pwd -P)
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
 compiler_source=e1f90da4fbf869e28145534b46885de216e939e0410f855e1789e440fc9977dd
@@ -224,6 +225,7 @@ replay_generation() {
     ) > "$boot_log"
     produce_bundle
     produce_throat42
+    produce_agency_gain
     { bundle_checksums "$out" && (cd "$out" && sha256sum -- versions); } > "$result/SHA256SUMS"
     verify_bundle "$out"
     bootstrap_rejections
@@ -319,9 +321,9 @@ mode=${1-}
 require_revision omega64lang "$compiler"
 require_revision omega64mm0 "$kernel"
 case "$#:${1-}" in
-    2:--offline|4:--offline|5:--throat42-offline)
+    2:--offline|4:--offline|5:--throat42-offline|5:--agency-gain-offline)
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
-        if [ "$mode" = --throat42-offline ]; then
+        if [ "$#" = 5 ]; then
             reference_program=$5
             set -- "$1" "$2" "$3" "$4"
         fi
@@ -334,6 +336,8 @@ case "$#:${1-}" in
         genesis="$tools/genesis.mm0"
         if [ "$mode" = --throat42-offline ]; then
             verify_throat42 "$bundle" "$reference_program"
+        elif [ "$mode" = --agency-gain-offline ]; then
+            verify_agency_gain "$bundle" "$reference_program"
         else
             verify_bundle "$bundle"
         fi
@@ -349,7 +353,7 @@ case "$#:${1-}" in
         [ -n "$2" ] && [ -n "$3" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 2 ;;
     2:--export|2:--tools|2:--k3)
         [ -n "$2" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || exit 2 ;;
-    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --throat42-offline DIR GENERATION EXECUTABLE_SHA256 REFERENCE_RS | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
+    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --throat42-offline DIR GENERATION EXECUTABLE_SHA256 REFERENCE_RS | --agency-gain-offline DIR GENERATION EXECUTABLE_SHA256 REFERENCE_RS | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
 work=$(mktemp -d)

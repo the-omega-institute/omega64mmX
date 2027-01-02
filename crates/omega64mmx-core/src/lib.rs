@@ -9,6 +9,7 @@ extern crate alloc;
 // Section 38.58, global affine action. Checked with the core, erased at run time.
 #[cfg(verus_keep_ghost)]
 mod affine;
+pub mod agency_gain;
 pub mod arithmetic_question;
 pub mod arithmetic_source;
 pub mod claims;

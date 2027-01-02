@@ -140,6 +140,10 @@ checker_record() (
     for question in step memory agency fold hot; do
         sha256sum "tests/observer/throat42-$question.o64" "tests/observer/throat42-$question.goal" || exit 1
     done
+    sha256sum crates/omega64mmx-core/src/agency_gain.rs checks/agency_gain.sh spec/agency_gain.sha256 || exit 1
+    for question in live cut; do
+        sha256sum "tests/observer/agency-gain-$question.o64" "tests/observer/agency-gain-$question.goal" || exit 1
+    done
     CDPATH='' cd -P "$1" || exit 1
     for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {

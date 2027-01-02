@@ -831,6 +831,9 @@ rustc' ]; else [ "$report" = audit ]; fi
     produce_throat42() {
         [ "$fault" != throat42 ] || return 124
     }
+    produce_agency_gain() {
+        [ "$fault" != agency_gain ] || return 124
+    }
     produce_bundle() {
         selected="$work/selected"
         mkdir "$out" "$selected" "$work/ordered"
@@ -905,6 +908,7 @@ rustc' ]; else [ "$report" = audit ]; fi
     # So must a program that ran while nobody compared its words.
     check_table unread 1 0 program:P,P,P,P selector:P,P,P,P part0:P,P,P,P part1:P,P,P,- part2:P,P,P,P axis:P,P,P,P
     check_table throat42 124 124 program:-,P,P,P axis:-,P,P,P
+    check_table agency_gain 124 124 program:-,P,P,P axis:-,P,P,P
 )
 
 # libtest returns success even when an exact filter selects no cases.
