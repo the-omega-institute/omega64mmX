@@ -348,6 +348,8 @@ publish_dir=
 trap 'rm -rf "$scratch"; if [ -n "$publish_dir" ]; then rm -rf -- "$publish_dir"; fi' EXIT
 trap 'exit 1' HUP INT TERM
 unset CARGO_TARGET_DIR
+. ./checks/macos/setup.sh
+prepare_macos_host
 clone_language
 if [ "$mode" != --tools ]; then prepare_bootstrap; fi
 git init -q "$work/omega64mm0"

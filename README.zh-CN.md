@@ -95,6 +95,14 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 独立复验
 
+macOS 本地候选重放会在私有临时目录构建 `checks/macos/renameat2.rs`，
+以 Darwin 的原子 `renameatx_np(RENAME_EXCL)` 实现编译器原封不动的
+`renameat2(AT_FDCWD,...,RENAME_NOREPLACE)` 调用。它不修改生成的 Rust、
+MM0、MM1 或语言源码。私有 rustc 启动器逐次核对实际 rustc 与 ABI 库摘要，
+记录 SDK、源码和工具身份；原始 Linux 引导失败仍须单独保留。
+该文件系统 FFI 是显式信任边界，生产入口运行 no-replace/保留内容/非法标志测试，
+shell 参数与摘要失败的传播另以 mock 检查。这是本地平台候选验证，不表示冻结语言版本已采用新平台。
+
 WO-0006 的 `tests/selector-j-*.o64` 是独立的 67 字状态样例，布局为
 `C,A,R[0..63],w`。`B=65` 检查非整周期容量与 13 位时钟回绕，`B=4096`
 检查浴字 63 的最高位；所有选择均由源图中的掩码和前行引用完成。
