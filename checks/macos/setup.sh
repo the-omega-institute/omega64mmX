@@ -23,7 +23,9 @@ prepare_macos_host() {
         -o "$host_bin/librenameat2.a" || return $?
     printf '%s\n' "$host_rustc" > "$host_bin/rustc-path"
     printf '%s\n' "$SDKROOT" > "$host_bin/sdk-path"
-    sha256sum "$host_rustc" "$host_bin/librenameat2.a" > "$host_bin/rustc-inputs.sha256" || return $?
+    host_sha256sum=$(command -v sha256sum) || return 1
+    printf '%s\n' "$host_sha256sum" > "$host_bin/sha256sum-path"
+    "$host_sha256sum" "$host_rustc" "$host_bin/librenameat2.a" "$host_sha256sum" > "$host_bin/rustc-inputs.sha256" || return $?
     cp checks/macos/rustc.sh "$host_bin/rustc" || return $?
     chmod +x "$host_bin/rustc" || return $?
     for utility in mv date; do

@@ -13,6 +13,7 @@ command() {
         '-v rustup') return 1 ;;
         '-v gmv') printf '/bin/mv\n' ;;
         '-v gdate') printf '/bin/date\n' ;;
+        '-v sha256sum') printf '%s/fake/sha256sum\n' "$scratch" ;;
         *) return 98 ;;
     esac
 }
@@ -37,7 +38,7 @@ cat > "$scratch/fake/sha256sum" <<'MOCK'
 #!/bin/sh
 if [ "$1" = -c ]; then
     directory=${2%/*}
-    [ "$(cat "$directory/librenameat2.a")" = 'mock archive' ]
+    [ "$(/bin/cat "$directory/librenameat2.a")" = 'mock archive' ]
 else
     for input do printf '0000000000000000000000000000000000000000000000000000000000000000  %s\n' "$input"; done
 fi
@@ -57,9 +58,11 @@ prepare_macos_host > "$scratch/host-log"
 # Wrapper checks inputs and forwards flags to the mock.
 "$scratch/host-bin/rustc" --version
 [ "$(tail -1 "$MOCK_HOST_LOG")" = "-C link-arg=$scratch/host-bin/librenameat2.a --version" ]
+env -i PATH=/usr/bin:/bin MOCK_HOST_LOG="$MOCK_HOST_LOG" "$scratch/host-bin/rustc" --version
+[ "$(wc -l < "$MOCK_HOST_LOG" | tr -d ' ')" = 4 ]
 printf 'tampered\n' >> "$scratch/host-bin/librenameat2.a"
 if "$scratch/host-bin/rustc" --version > /dev/null 2>&1; then exit 1; fi
-[ "$(wc -l < "$MOCK_HOST_LOG" | tr -d ' ')" = 3 ]
+[ "$(wc -l < "$MOCK_HOST_LOG" | tr -d ' ')" = 4 ]
 uname() { printf 'Linux\n'; }
 before=$PATH
 prepare_macos_host
