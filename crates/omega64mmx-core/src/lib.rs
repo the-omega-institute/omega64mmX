@@ -12,6 +12,7 @@ mod affine;
 pub mod arithmetic_question;
 pub mod arithmetic_source;
 pub mod claims;
+pub mod throat42;
 
 /// Return the first differing byte, including missing or trailing data.
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
