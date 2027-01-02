@@ -95,6 +95,17 @@ omega64mmx-receive genesis.mm0 source.o64 program.mm0 program.mmb program.rs
 
 ## 独立复验
 
+WO-0006 的 `tests/selector-j-*.o64` 是独立的 67 字状态样例，布局为
+`C,A,R[0..63],w`。`B=65` 检查非整周期容量与 13 位时钟回绕，`B=4096`
+检查浴字 63 的最高位；所有选择均由源图中的掩码和前行引用完成。
+正向、逆向、两种复合恒等及四规律主动/被动输出位相同分别有独立 `.goal`。
+`cargo test --locked --workspace` 中的 `selector_j` 测试用独立逐位公式核对最终
+67 字、原始每行结果及脏尾保持。实际证书与运行验收使用
+`sh checks/selector-j.sh COMPILER CHECKERS MM0_RS ABSOLUTE_NEW_OUTPUT`：三个工具输入
+分别是固定语言版本引导得到的 B/C 编译器、`replay.sh --tools` 导出的独立核验器目录、
+固定 MM0 参考版本的 `mm0-rs`。该入口核对接收器绑定、Rust/C 双证明核验和逐行实际输出，
+打印输入、工具和证书摘要；任一步失败立即退出。它不把有限样例宣传为全输入定理或物理热量结论。
+
 默认重放、导出及 K3 从固定的语言仓提交重建 B、C，再按各自的绝对路径启动。每代独立生成、编译、运行和复验六节、选择器、三段轨迹及拒绝语料。候选编译器、rustc 和生成的程序各有 30 秒调用上限及 64 MiB 单文件写入上限。
 
 用 `sh replay.sh --bootstrap B1_DELIVERY NEW_DIR` 试跑本地语言交付。新目录保留两代的包、SHA-256 清单、进程记录和 `status`。两代通过且互换包被拒绝时写入试跑回执 `replay.receipt`。标准导出以科研仓固定的语言提交作为版本身份。[B2](https://github.com/the-omega-institute/omega64mmX/issues/7) 记录首次双代交付，[B4](https://github.com/the-omega-institute/omega64mmX/issues/19) 跟踪独立编译器采用。

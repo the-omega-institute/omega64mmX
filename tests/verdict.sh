@@ -260,20 +260,20 @@ library"
 dependencies
 copy
 compare"
-    link=2 check_build 2 "$ready
-link"
+    (link=2; check_build 2 "$ready
+link")
     check_build 0 "$ready
 link"
-    imports=5 check_build 5 imports
-    proof=124 check_build 124 "$original
-row proof exit 124"
-    digest=6 check_build 6 "$proved"
-    deps=7 check_build 7 "$proved
-dependencies"
-    copy=1 check_build 1 "$proved
+    (imports=5; check_build 5 imports)
+    (proof=124; check_build 124 "$original
+row proof exit 124")
+    (digest=6; check_build 6 "$proved")
+    (deps=7; check_build 7 "$proved
+dependencies")
+    (copy=1; check_build 1 "$proved
 dependencies
-copy"
-    compare=1 check_build 1 "$ready"
+copy")
+    (compare=1; check_build 1 "$ready")
     # Leave the original stream on fd 3 and suppress the rest.
     report=$(scheduled 3>&1 >/dev/null 2>&1)
     [ "$report" = '{"original":true}' ]
@@ -619,15 +619,17 @@ B compiler identity changed during invocation' ] || exit 1
         report=$(check_remainders "$expected" < "$expected" 2>&1) || status=$?
         [ "$status" = 0 ] && [ -z "$report" ] || exit 1
         status=0
-        report=$( (
+        # Braces avoid the historical bash-3 command-substitution/case parser
+        # ambiguity; this pipeline still executes in the same subshell.
+        report=$( {
             while IFS= read -r line; do
                 case "$line" in
-                    'rem 64 8 0 8') line='rem 64 8 0 0' ;;
-                    'mod 64 8 0 0') printf '%s\n' 'mod 64 8 0 8'; break ;;
+                    ('rem 64 8 0 8') line='rem 64 8 0 0' ;;
+                    ('mod 64 8 0 0') printf '%s\n' 'mod 64 8 0 8'; break ;;
                 esac
                 printf '%s\n' "$line"
             done < "$expected"
-        ) | check_remainders "$expected" 2>&1) || status=$?
+        } | check_remainders "$expected" 2>&1) || status=$?
         [ "$status" = 1 ] || exit 1
         [ "$report" = "$generation goal row 21 (source line 26): expected rem 64 8 0 8; got rem 64 8 0 0
 $generation goal row 29 (source line 35): expected mod 64 8 0 0; got mod 64 8 0 8" ] || exit 1
