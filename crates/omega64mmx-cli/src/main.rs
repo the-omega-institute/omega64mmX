@@ -366,11 +366,39 @@ mod selector_tests {
     }
 }
 
-// verus-boundary 544e52ae8cd21d0ecb181ef5f3bbd3383082bbb617db2916031b9ec53f401f0c Dispatches the supplied bundle paths and reports external comparison failures.
+// verus-boundary e58291d8fdaa3d6c687f5514c2a51b1d4e64c23e0845cbcff847a4faca88f462 Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
     let mode = first.as_deref().and_then(|s| s.to_str());
+    if mode == Some("--throat42-nodes") {
+        let (Some(name), Some(nodes), None) = (args.next(), args.next(), args.next()) else {
+            return ExitCode::from(2);
+        };
+        macro_rules! fixture {
+            ($id:literal) => {
+                (
+                    include_str!(concat!("../../../tests/observer/throat42-", $id, ".o64")),
+                    include_str!(concat!("../../../tests/observer/throat42-", $id, ".goal")),
+                )
+            };
+        }
+        let (source, goal) = match name.to_str() {
+            Some("step") => fixture!("step"),
+            Some("memory") => fixture!("memory"),
+            Some("agency") => fixture!("agency"),
+            Some("fold") => fixture!("fold"),
+            Some("hot") => fixture!("hot"),
+            _ => return ExitCode::from(2),
+        };
+        return match tick::verify_file(Path::new(&nodes), source, goal) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err((kind, error)) => {
+                eprintln!("{error}");
+                ExitCode::from(kind as u8)
+            }
+        };
+    }
     if mode == Some("--tick-check") {
         let (Some(nodes), None) = (args.next(), args.next()) else {
             return ExitCode::from(2);

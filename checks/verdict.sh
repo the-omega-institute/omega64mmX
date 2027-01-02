@@ -136,6 +136,10 @@ checker_record() (
         crates/omega64mmx-cli/src/claims.rs crates/omega64mmx-cli/src/finite.rs crates/omega64mmx-cli/src/progress.rs \
         crates/omega64mmx-cli/src/tick.rs \
         tests/ordered.rules tests/ch38.o64 tests/ch38.goal tests/axis.o64 tests/axis.goal spec/catalog.json spec/replay.sha256 || exit 1
+    sha256sum crates/omega64mmx-core/src/throat42.rs checks/throat42.sh spec/throat42.sha256 || exit 1
+    for question in step memory agency fold hot; do
+        sha256sum "tests/observer/throat42-$question.o64" "tests/observer/throat42-$question.goal" || exit 1
+    done
     CDPATH='' cd -P "$1" || exit 1
     for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {

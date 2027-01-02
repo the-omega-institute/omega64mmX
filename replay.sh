@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 . ./checks/verdict.sh
+. ./checks/throat42.sh
 repo=$(pwd -P)
 genesis_digest=2a56278cb75031f40e541793fa6b6903673329f955861870e1b3c7fce7b849f1
 compiler_source=e1f90da4fbf869e28145534b46885de216e939e0410f855e1789e440fc9977dd
@@ -222,6 +223,7 @@ replay_generation() {
         sha256sum "$handoff/provenance" "$handoff/SHA256SUMS"
     ) > "$boot_log"
     produce_bundle
+    produce_throat42
     { bundle_checksums "$out" && (cd "$out" && sha256sum -- versions); } > "$result/SHA256SUMS"
     verify_bundle "$out"
     bootstrap_rejections
@@ -317,8 +319,12 @@ mode=${1-}
 require_revision omega64lang "$compiler"
 require_revision omega64mm0 "$kernel"
 case "$#:${1-}" in
-    2:--offline|4:--offline)
+    2:--offline|4:--offline|5:--throat42-offline)
         case "$2" in /*) bundle=$2 ;; *) bundle=./$2 ;; esac
+        if [ "$mode" = --throat42-offline ]; then
+            reference_program=$5
+            set -- "$1" "$2" "$3" "$4"
+        fi
         shift 2
         offline_identity "$@" || exit 2
         checker=$(command -v omega64mm0-cli) ||
@@ -326,7 +332,11 @@ case "$#:${1-}" in
         case "$checker" in /*) ;; *) checker=./$checker ;; esac
         tools=${checker%/*}
         genesis="$tools/genesis.mm0"
-        verify_bundle "$bundle"
+        if [ "$mode" = --throat42-offline ]; then
+            verify_throat42 "$bundle" "$reference_program"
+        else
+            verify_bundle "$bundle"
+        fi
         printf 'verified offline evidence against independent inputs\n'
         exit 0 ;;
     0:) ;;
@@ -339,7 +349,7 @@ case "$#:${1-}" in
         [ -n "$2" ] && [ -n "$3" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 2 ;;
     2:--export|2:--tools|2:--k3)
         [ -n "$2" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || exit 2 ;;
-    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
+    *) printf 'usage: sh replay.sh [--tools NEW_DIR | --export NEW_DIR | --k3 NEW_DIR | --offline BUNDLE [GENERATION EXECUTABLE_SHA256] | --throat42-offline DIR GENERATION EXECUTABLE_SHA256 REFERENCE_RS | --bootstrap B1_DELIVERY NEW_DIR]\n' >&2; exit 2 ;;
 esac
 
 work=$(mktemp -d)
