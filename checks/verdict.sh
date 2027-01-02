@@ -144,6 +144,10 @@ checker_record() (
     for question in live cut; do
         sha256sum "tests/observer/agency-gain-$question.o64" "tests/observer/agency-gain-$question.goal" || exit 1
     done
+    sha256sum crates/omega64mmx-core/src/agency_boundary.rs checks/agency_boundary.sh spec/agency_boundary.sha256 || exit 1
+    for question in cold bath; do
+        sha256sum "tests/observer/agency-boundary-$question.o64" "tests/observer/agency-boundary-$question.goal" || exit 1
+    done
     CDPATH='' cd -P "$1" || exit 1
     for name in omega64mm0-cli mm0-c omega64mmx-cli omega64mmx-receive omega64-audit genesis-reference; do
         [ -f "$name" ] && [ -x "$name" ] && [ ! -L "$name" ] || {
