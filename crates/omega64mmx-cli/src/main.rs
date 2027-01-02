@@ -382,12 +382,15 @@ mod selector_tests {
     }
 }
 
-// verus-boundary ce230e9febc9b94e56a57aab6a60272be8a446324cc298d2cf83765c2db7d77c Dispatches the supplied bundle paths and reports external comparison failures.
+// verus-boundary c2d119a1a1530e258444eff2be0775b13229b2f1e87b3b76be5521b02fdb4222 Dispatches the supplied bundle paths and reports external comparison failures.
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let first = args.next();
     let mode = first.as_deref().and_then(|s| s.to_str());
-    if matches!(mode, Some("--throat42-nodes" | "--agency-gain-nodes")) {
+    if matches!(
+        mode,
+        Some("--throat42-nodes" | "--agency-gain-nodes" | "--agency-boundary-nodes")
+    ) {
         let (Some(name), Some(nodes), None) = (args.next(), args.next(), args.next()) else {
             return ExitCode::from(2);
         };
@@ -407,6 +410,8 @@ fn main() -> ExitCode {
             (Some("--throat42-nodes"), Some("hot")) => fixture!("throat42-", "hot"),
             (Some("--agency-gain-nodes"), Some("live")) => fixture!("agency-gain-", "live"),
             (Some("--agency-gain-nodes"), Some("cut")) => fixture!("agency-gain-", "cut"),
+            (Some("--agency-boundary-nodes"), Some("cold")) => fixture!("agency-boundary-", "cold"),
+            (Some("--agency-boundary-nodes"), Some("bath")) => fixture!("agency-boundary-", "bath"),
             _ => return ExitCode::from(2),
         };
         return match tick::verify_file(Path::new(&nodes), source, goal) {
