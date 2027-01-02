@@ -53,15 +53,15 @@ fn all_four_laws_emit_old_selector_independently_of_response() {
     let source=include_str!("../../../tests/selector-j-equal-outgoing.o64");
     let goal=include_str!("../../../tests/selector-j-equal-outgoing.goal");
     let words=check(source,goal);
-    // Each law occupies 56 rows: A,r then two 27-row word-level J controls.
+    // Each law occupies 63 rows: A,r,world then two 30-row word-level J controls.
     for h in 0..4 {
         for j in 0..2 {
-            let begin=56*h+2+27*j;
-            assert_eq!(words[begin+22],(h>>j) as u64&1);
-            assert_eq!(words[begin+23],0);
-            assert_eq!(words[begin+24],1);
-            assert_eq!(words[begin+25],1);
+            let begin=63*h+3+30*j;
+            assert_eq!(words[begin+25],(h>>j) as u64&1);
             assert_eq!(words[begin+26],0);
+            assert_eq!(words[begin+27],1);
+            assert_eq!(words[begin+28],1);
+            assert_eq!(words[begin+29],0);
         }
     }
 }
